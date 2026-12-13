@@ -16,7 +16,8 @@ from unittest.mock import patch
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 from lean_develop import TYPE_PRINT_OPTIONS, DevelopSession, make_parser, start_verification, verification_status, verify_targets
 from lean_evidence import recheck_manifest
-from lean_runtime import LeanRuntime, background_options, sha256_file, write_json
+from lean_feedback import ProtocolFailure
+from lean_runtime import LeanRuntime, background_options, full_output, sha256_file, write_json
 from verify_lean_project import verify_project
 
 LEAN = os.environ.get("LEAN_VERIFY_REAL_LEAN")
@@ -273,8 +274,9 @@ class RealDevelopControls(unittest.TestCase):
 				Events.append({"event": "source changed after actual import query", "source_sha256": sha256_file(Helper), "imports_unchanged": Imports})
 				return Imports
 			with patch.object(Session, "import_identity", side_effect=actual_import_query_then_edit):
-				with self.assertRaisesRegex(ValueError, "source or configuration changed during save") as Failure:
+				with self.assertRaisesRegex(ProtocolFailure, "complete forest compilation epoch or current command executable bytes changed") as Failure:
 					Session.save(Trial["receipt"])
+			self.assertEqual(len(Events), 1)
 			self.assertFalse((Root / "Main.lean").exists())
 			self.assertFalse(Path(Trial["receipt"]).with_name("save.json").exists())
 			self.assertTrue(all(sha256_file(Item["path"]) == Item["sha256"] for Item in Receipt["import_artifacts"].values()))
@@ -373,9 +375,22 @@ class RealDevelopControls(unittest.TestCase):
 			Readable = Probe["declarations"][0]["actual_type"]
 			self.assertNotIn("⋯", Readable)
 			self.assertEqual(Readable.count("Eq"), 512)
-			with patch("lean_develop.TYPE_PRINT_OPTIONS", TYPE_PRINT_OPTIONS.replace("10000000", "1")):
+			# Changing the running verifier's policy must fail before compilation.
+			Small = TYPE_PRINT_OPTIONS.replace("10000000", "1")
+			with patch("lean_develop.TYPE_PRINT_OPTIONS", Small):
+				with self.assertRaisesRegex(ValueError, "static policy changed"):
+					Session.probe(["Long.result"], ["Main"])
+			# Limit only the generated Lean fixture, not the source-bound Python policy.
+			Prepare = Session.prepare_imports
+			def prepare_limited(Source, Directory):
+				Code = Source.read_text(encoding="utf-8")
+				self.assertIn(TYPE_PRINT_OPTIONS, Code)
+				Source.write_text(Code.replace(TYPE_PRINT_OPTIONS, Small), encoding="utf-8", newline="\n")
+				return Prepare(Source, Directory)
+			with patch.object(Session, "prepare_imports", side_effect=prepare_limited):
 				Limited = Session.probe(["Long.result"], ["Main"])
 			self.assertEqual(Limited["status"], "incomplete", Limited)
+			self.assertIn("type pretty-printing omitted terms", full_output(Limited["commands"][-1]))
 			self.assertFalse(Limited["exact_root_passed"])
 		finally:
 			Session.close()
