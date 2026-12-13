@@ -88,6 +88,14 @@ jobs:
         run: python -X utf8 -m unittest discover -s plugins/lean-verify/scripts/tests -p "test_lean_submission.py"
       - name: Test proof development adapters
         run: python -X utf8 -m unittest discover -s plugins/lean-verify/scripts/tests -p "test_lean_develop.py"
+      - name: Exercise native paths for simulated Lean commands
+        working-directory: plugins/lean-verify/scripts/tests
+        run: >-
+          python -X utf8 -m unittest
+          test_import_metadata_completion
+          test_development_metadata_cache.DevelopmentMetadataControls.test_source_epoch_change_still_calls_the_existing_fresh_local_compiler_adapter
+          test_development_metadata_cache.DevelopmentMetadataControls.test_synthetic_development_forest_epoch_rejects_current_byte_changes
+          test_development_metadata_cache.DevelopmentMetadataControls.test_trial_and_save_bind_ir_and_preserve_candidate_and_destination_guards
       - name: Test metric comparisons
         run: python -X utf8 tests/smoke_performance_metrics.py
       - name: Test skill source diagnostics

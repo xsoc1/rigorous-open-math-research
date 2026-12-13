@@ -963,7 +963,7 @@ else:
 		# complete epoch. Supply real bytes for this synthetic runtime identity;
 		# no fixture executable is launched and the production guards stay active.
 		Prefix = self.Directory / "synthetic-forest-runtime"
-		Command = Prefix / "bin" / "lean.exe"
+		Command = Prefix / "bin" / ("lean.exe" if os.name == "nt" else "lean")
 		Command.parent.mkdir(parents=True)
 		Command.write_bytes(b"synthetic command bytes; never executable or launched")
 		self.Runtime.Command = [str(Command)]
