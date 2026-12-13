@@ -251,7 +251,8 @@ class DevelopmentMetadataControls(unittest.TestCase):
 	def setUp(self):
 		self.Temp = tempfile.TemporaryDirectory(prefix="metadata-cache-pure-", dir=os.environ.get("LEAN_VERIFY_TEST_TMPDIR"))
 		self.addCleanup(self.Temp.cleanup)
-		self.Directory = Path(self.Temp.name)
+		# Match LeanRuntime: a Windows TEMP short name can differ from Source.resolve().
+		self.Directory = Path(self.Temp.name).resolve()
 		self.Runtime = PureRuntime(self.Directory)
 		self.ToolsDirectory = self.Directory / "loaded-tools"
 		self.ToolsDirectory.mkdir()
