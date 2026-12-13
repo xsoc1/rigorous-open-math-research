@@ -1,117 +1,58 @@
-# Math Research Workflow 插件
+# Math Research Workflow
 
-管理-研究-验证一体化的数学研究流水线编排插件 (工作流插件仓库旗舰).
+按委托开题、接续或核验数学工作. 新项目从调研开始, 旧项目从有证据的进度继续.
 
-## 组成
+> 用 $math-research-workflow 在指定工作区新开一个独立项目, 研究给定图族的谱隙.
+> 先开题, 找出最接近的定理, 画出依赖和缺口, 先不求解.
 
-- `.codex-plugin/plugin.json` -- 插件清单
-- `agents/openai.yaml` -- 代理配置
-- `skills/math-research-workflow/SKILL.md` -- 编排协议 (三阶段流水线 + 子 agent 分工)
-- `skills/math-research-workflow/references/workflow-design.md` -- 设计文档 (角色/交接/并行/失败处理)
-- `assets/pipeline-handoff.template.md` -- 阶段交接记录模板
-- `assets/interruption-handoff.template.md` -- 中断交接记录模板 (已试路线/未完成义务/下一步动作, 供后续 agent 续接)
-- `assets/interruption-state.template.json` -- 配额边界语义状态模板 (义务/in-flight/do-not-repeat/计分累计量/恢复动作)
-- `assets/whiteboard.template.md` -- 求解循环白板模板 (当前计划/路线历史/待回想法/未完成义务/工件索引)
-- `scripts/validate_pipeline.py` -- 确定性阶段门禁 (任务包字段/哈希绑定/运行清单/数值证据纪律/git 清洁检查)
-- `scripts/checkpoint_resume.py` -- 不可变 checkpoint 的 seal/verify/resume, canonical timestamp, next-segment advance 工具
-- `scripts/recovery_status.py` -- 最新状态检查, 幂等恢复凭据和额度快照检查, 详见 skill 内 `references/quota-interruption-recovery.md`
-- `scripts/skill_sources.py` -- `doctor.py --source-inventory --json` 的同名技能路径与哈希诊断
-- `scripts/formalization_handoff.py` -- 隔离 Stage B scope 到父 Stage C Lean 项目的 exact-copy Tier 0 scaffold 收据与 canonical consumption record
-- `scripts/doctor.py` -- 环境自检 (插件与依赖 skill 是否安装启用, 市场是否注册, config.toml 启用条目是否完好)
+**新项目**会建立本地 Git 仓库, 写入首页、调研、地图和接续入口. 短开题先读材料, 用
+`--survey`、`--finding`、`--gap` 和 `--next` 一次成稿. 原文精确回答时, 以 `--answered`
+替代 `--gap`. 长调研先建仓以便中断恢复. **已有项目**沿用原目录和问题编号, 不重复初始化.
+**一次性提问**直接处理. 不自动提交、推送或创建远端.
 
-## 依赖的 skill
+| 需要 | 入口 |
+| --- | --- |
+| 选目录、初始化、选择调研渠道 | [开题](skills/math-research-workflow/references/project-start.md) · [建仓脚本](scripts/start_project.py) |
+| 写读者首页、画研究地图 | [页面分工与实例](skills/math-research-workflow/references/project-pages.md) |
+| 交付简报、独立正文、地图和复现材料 | [交付](skills/math-research-workflow/references/delivery.md) · [格式](skills/math-research-workflow/references/delivery-format.md) |
+| 分配独立子问题、将结果用于证明 | [协作与核对](skills/math-research-workflow/references/collaboration.md) |
+| 中断恢复、保存进度和任务 | [续接](skills/math-research-workflow/references/v2-continuity.md) · [工具](scripts/research_state.py) |
+| 处理审查、形式化对照和纠错 | [核验](skills/math-research-workflow/references/v2-verification-loop.md) |
+| 解读旧任务包、checkpoint、跨根交接 | [1.x 兼容](skills/math-research-workflow/references/v1-compatibility.md) |
 
-| Skill | 阶段 | 职责 |
-| --- | --- | --- |
-| `$manage-math-research-program` | A 管理 | 程序上下文、任务包、工具库、git 同步 |
-| `$rigorous-open-math-research` | B 研究 | 契约、多路线、对抗审计、候选证明 |
-| `$lean-verify` | C 验证 | Lean 形式化、机器验证、义务级审计 |
+## 交给另一位研究者
+
+研究稿可以保留缺口. 正式提交数学成果时, 用 Lean 插件逐项核验并封装:
+每项结论对应一个定理, 地图单列引用公理, 分别派新代理盲读与核对成稿.
+只有外部已确认且无现成库证明可用的结果才可作公理.
+
+> 把本轮进展整理成中文交付包. 告诉我已经证明什么, 哪个环节仍有缺口, 哪些判断需要我参与. 保留可以复核的原始材料.
+
+模型只在交付时整理一份[选材清单](assets/handoff/brief.json), 用 `@文件名` 引用已有 TeX 段落.
+从本插件目录试用内置例子:
+
+```bash
+python scripts/deliver.py --project assets/handoff --brief brief.json --out hardy-demo --pdf
+```
+
+在新目录打开 `README.md`. “可复用成果”从事实的可选 `reuse` 字段生成.
+对照[补完后的选材](assets/handoff/solved.json): 先看直接截断为何失效, 再看平移怎样修复末端损失.
+中文 PDF 需 XeLaTeX、ctex 和 Fandol, 只编译已检查的可信输入.
+去掉 `--pdf` 只生成源文件、地图与证据, 不需要 TeX. 生成器不修改项目, 不替代整稿复核.
 
 ## 安装
 
-```text
+```bash
 codex plugin marketplace add xsoc1/rigorous-open-math-research
 codex plugin add math-research-workflow@math-research
 ```
 
-## 使用
+以上安装市场已发布版本. 本地开发版以加载的插件路径和版本为准.
+建仓工具需要 Python 3.10+ 和支持 `git init --initial-branch` 的 Git.
+`validate_pipeline.py --project <目录>` 检查当前续接数据, 不证明数学正确性.
+`doctor.py` 可诊断安装与组件来源, 不作为日常研究的强制前置.
 
-用户请求数学项目全流程 (研究 + 形式化验证 + 同步) 时, 本插件编排三阶段流水线;
-各阶段内部按子 agent 分工并行, 阶段边界强制交接契约与 git 同步.
-
-阶段 A 派发前先跑环境自检与门禁:
-
-```text
-python plugins/math-research-workflow/scripts/doctor.py
-python plugins/math-research-workflow/scripts/validate_pipeline.py --project .
-```
-
-若项目含 `blueprint-project.json`, 先从当前启用的
-`manage-math-research-program` 插件根解析 `runtime/blueprintctl.py`, 并只运行一次:
-
-```text
-py -3 <active-manage-plugin>/runtime/blueprintctl.py ensure --project .
-```
-
-后续 Blueprint validate/query/validate-submission/integrate 全部走该入口. 禁止运行或
-复制项目内 `tools/*.py`; artifact 由 layout/config 指定的独立根解析.
-
-若新实验是旧仓库内的自包含逻辑项目, 可从物理仓库根执行:
-
-```text
-python plugins/math-research-workflow/scripts/validate_pipeline.py \
-  --project <repository-root> --scope <relative-logical-root>
-```
-
-scope 根必须包含 `project.json` 或 `blueprint-project.json`; task packet, run,
-Lean, checkpoint 和所有相对路径绑定都限制在该根内. scope 外历史债务不参与本次
-裁决, 因此 scoped PASS 只证明该逻辑项目通过, 绝不等价于 whole-project PASS.
-
-若 Stage B scope 与 Stage C Lean 项目根不同, 在 Stage C 消费副本前用
-`formalization_handoff.py seal/verify/consume` 绑定源 run manifest, proof,
-scaffold, 目标 scaffold 和注册 anchors, 并生成唯一 sibling consumption record.
-`verify-consumption` 允许 Stage C 后续合法修改目标 scaffold, 但继续锁定 receipt,
-源工件, 项目身份和注册 anchor. v1 只支持字节完全相同的 Tier 0 scaffold, 不处理
-完整 `requested` 验证包, 也不升级数学或验证状态.
-
-门禁强制数值证据纪律: 数值检验只能作探索与佐证, 不得单独支撑
-`已证`/`CANDIDATE_COMPLETE_PROOF`/`FORMALLY_VERIFIED` 状态; 含数值标签的交付
-必须带严格标签或显式降级声明, 否则阶段边界 FAIL.
-
-阶段 B 求解按 OpenProver 式循环运行 (2026-08-14 蒸馏自
-arXiv:2607.09217): 求解主导者 (Planner) 维护每 run 一个紧凑 `whiteboard.md`
-(当前计划/路线历史/待回想法/未完成义务/工件索引), 并行独立 Worker 只领各自
-交付物, 审计 agent 独立复核 Worker 产出; Lean 片段经 `lean_verify` 机器验证
-后才入库, `lean_search` 先查 Mathlib 既有声明, `lean_store` 累积已验证上下文.
-2026-08-14 之后开始的求解 run 必须携带 whiteboard, 门禁硬校验.
-
-单目标 run 在全部 root obligations 闭合后进入 fast-close certificate: 用
-`completion_manifest.json` 冻结 contract, obligation graph, candidate proof,
-root anchors, dependencies 与 hashes, 再由不同 reviewer 写 hash-bound
-`completion_audit.json`. 零缺口 `PASS` 后进入 `STOP`: 除一个单独授权的 frontier
-call 外不再允许 Stage B 研究模型调用, 只完成确定性 Stage B 边界记录. 任务契约中
-已要求的 Stage C 形式化/验证是后续独立阶段, 不属于 post-close bonus. 该可选调用必须写
-`frontier_upgrade.json`, 绑定原证书, 使用 sequence 1, 正整数预算和精确停止条件.
-
-工作中断 (预算耗尽/用户叫停/环境失败) 时, 中断方先写结构化
-`interruption_state-NN.json`, 再用 `checkpoint_resume.py seal` 封存不可变
-checkpoint, 并在 handoff 中绑定两者. 恢复前 `verify` 必须返回 `READY`, 然后
-resume receipt 锁定最小读取集和首个动作. `advance` 自动版本化 checkpoint-bound
-whiteboard/closure 并生成下一段 draft, 防止续跑编辑破坏前序 hash. Typed
-`REFINES`/`SUPERSEDES` 允许新精确缺口继承旧 obligation 并自动退休旧 action.
-门禁先验证最新 sealed checkpoint 的完整 lineage, 再校验其 state 绑定的当前
-whiteboard/closure; 不会把不可变祖先误作当前状态, 也不会在最新 checkpoint
-`STALE` 时回退旧记录.
-未决 worker 先核对, 已完成/已失败动作不得因额度恢复而重跑. 计分实验绑定 prompt/harness/source/workspace/hidden gold,
-并跨 segment 累加原 wall/response/tool/token 指标. 详见
-`skills/math-research-workflow/references/quota-interruption-recovery.md`.
-
-## 常见问题: 插件"消失"或未启用
-
-- 现象: `codex plugin list` 显示 `math-research-workflow@math-research not
-  installed`, 但插件缓存与市场检出都完好.
-- 原因: 桌面应用可能在启动/设置同步时重写 `config.toml`, 抹掉
-  `[plugins."math-research-workflow@math-research"]` 启用条目.
-- 修复: 重跑 `codex plugin add math-research-workflow@math-research` (或在应用
-  插件面板重新启用), 无需重装仓库或市场. 阶段 A 的 `doctor.py` 前置检查会在
-  派发前自动发现该问题并打印修复命令.
+`$rigorous-open-math-research` 负责数学论证, `$manage-math-research-program`
+负责知识库, `$lean-verify` 负责形式化. 按问题使用, 不要求固定三阶段.
+若项目已配置 Blueprint, 正式操作只用当前 manage 插件的 `runtime/blueprintctl.py`,
+每个项目和运行时组合先 `ensure` 一次, 不执行项目内旧工具.

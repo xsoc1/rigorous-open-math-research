@@ -22,6 +22,14 @@ the selected complete route and its precise root target. All premises along
 that route must close; unused alternative routes need not. Verified fragments
 remain fragments if the root or an analytic-to-formal bridge is missing.
 
+For a formal submission, require the Lean component's `seal` for the exact
+material. An exceptional named axiom must be an independently confirmed
+external result without a callable library equivalent. Record the locator,
+confirmation and reproducible search. A fresh comparison reviewer checks
+each premise, each statement and the entire draft for omissions after blind
+readback. Results relying on those axioms are relative proofs, not closed
+strict roots. Without this check return a draft, not a submission.
+
 ## Isolate verification
 
 An author may reason, test and use compiler feedback. A verification verdict is

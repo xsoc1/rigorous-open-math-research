@@ -61,6 +61,41 @@ class RealDevelopControls(unittest.TestCase):
 		write_json(PathValue, {"targets": [{"id": "natural-addition", "file": "Main.lean", "declaration": Declaration, "expected_type": Expected}]})
 		return PathValue
 
+	def test_actual_complete_scoped_interface_query(self):
+		Root, Output, Runtime = self.project()
+		Session = DevelopSession(Runtime, 60, "cli")
+		try:
+			Result = Session.probe(["Nat.add_zero"], [], "lean-kernel-scope-dag-v1")
+			self.assertEqual(Result["status"], "checked", Result)
+			self.assertFalse(Result["exact_root_passed"])
+			Declaration = Result["declarations"][0]
+			self.assertEqual(Declaration["name"], "Nat.add_zero")
+			self.assertEqual(Declaration["type_representation"], "lean-kernel-scope-dag-v1")
+			self.assertEqual(Declaration["type_view"]["type_expression"], Declaration["type_expression"])
+			self.assertEqual(Declaration["type_view"]["compound_ppExpr_calls"], 0)
+			self.assertEqual(len(Declaration["type_representation_sha256"]), 64)
+			self.Results.append({"test": self.id(), "scoped_query": Result})
+		finally:
+			Session.close()
+
+	def test_actual_complete_scoped_batch_preserves_explicit_target_identity(self):
+		Root, Output, Runtime = self.project()
+		(Root / "Main.lean").write_text("namespace Generic\ntheorem result (n : Nat) : n + 0 = n := Nat.add_zero n\nend Generic\n", encoding="utf-8")
+		Target = {"id": "one", "file": "Main.lean", "declaration": "Generic.result", "expected_type": "∀ n : Nat, n + 0 = n", "type_representation": "lean-kernel-scope-dag-v1"}
+		Targets = Root / "targets.json"
+		write_json(Targets, {"targets": [Target]})
+		Result = verify_targets(self.arguments(Root, Output, Targets))
+		self.assertTrue(Result["exact_root_passed"], Result)
+		ManifestPath = Result["targets"][0]["manifest"]
+		Manifest = json.loads(Path(ManifestPath).read_text(encoding="utf-8"))
+		self.assertEqual(Manifest["evidence"]["contract"]["type_representation"], "lean-kernel-scope-dag-v1")
+		self.assertEqual(Manifest["target"]["type_representation"], "lean-kernel-scope-dag-v1")
+		Target.pop("type_representation")
+		write_json(Targets, {"targets": [Target]})
+		Changed = recheck_manifest(ManifestPath)
+		self.assertFalse(Changed["exact_root_passed"])
+		self.Results.append({"test": self.id(), "scoped_batch": Result, "changed_target_list": Changed})
+
 	def test_candidate_failure_revision_save_new_target_and_old_entry(self):
 		Root, Output, Runtime = self.project()
 		Candidate = Root.parent / "Candidate.lean"
@@ -352,12 +387,27 @@ class RealDevelopControls(unittest.TestCase):
 		self.assertNotIn("⋯", Target["actual_type"])
 		self.assertEqual(Target["actual_type"].count("Eq"), 512)
 		for Tree in (Target["type_expression"], Target["expected_statement"]["type_expression"]):
-			Stack, Count = [Tree], 0
-			while(Stack):
-				Node = Stack.pop()
-				if(isinstance(Node, list)):
-					Count += int(len(Node) == 2 and Node[0] == "const" and isinstance(Node[1], list) and Node[1][0] == "Eq")
-					Stack.extend(Node)
+			if(isinstance(Tree, dict)):
+				self.assertEqual(Tree["encoding"], "lean-expr-dag-v2")
+				Nodes = Tree["nodes"]
+				Stack, Count = [Tree["root"]], 0
+				ChildSlots = {"app": (1, 2), "lam": (2, 3), "forall": (2, 3), "let": (1, 2, 3), "projection": (3,), "mdata": (1,)}
+				while(Stack):
+					Index = Stack.pop()
+					Node = Nodes[Index]
+					Count += int(Node[0] == "const" and Node[1][0] == "Eq")
+					# Shared children count once for each unfolded occurrence.
+					for Slot in ChildSlots.get(Node[0], ()):
+						self.assertIs(type(Node[Slot]), int)
+						self.assertTrue(0 <= Node[Slot] < Index)
+						Stack.append(Node[Slot])
+			else:
+				Stack, Count = [Tree], 0
+				while(Stack):
+					Node = Stack.pop()
+					if(isinstance(Node, list)):
+						Count += int(len(Node) == 2 and Node[0] == "const" and isinstance(Node[1], list) and Node[1][0] == "Eq")
+						Stack.extend(Node)
 			self.assertEqual(Count, 512)
 		self.Results.append({"test": self.id(), "balanced_equality_leaves": 512, "full_probe": Probe, "limited_probe": Limited, "strict_verification": Result, "strict_actual_type": Target["actual_type"], "actual_and_expected_encoded_equality_count": 512})
 

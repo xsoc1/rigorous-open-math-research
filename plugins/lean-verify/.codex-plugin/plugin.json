@@ -1,7 +1,7 @@
 {
   "name": "lean-verify",
-  "version": "2.1.2",
-  "description": "Develop Lean proofs with local lemma discovery, actual interface probes and fresh candidate feedback, then use exact declaration, transitive axiom and intended-scope verification with durable research jobs.",
+  "version": "2.3.0",
+  "description": "Develop Lean proofs, verify exact declarations and prepare reviewed submissions with explicit external premises and full claim coverage.",
   "author": {
     "name": "xsoc1"
   },
@@ -17,7 +17,7 @@
   "interface": {
     "displayName": "Lean Verify",
     "shortDescription": "Proof development, precise targets and checked evidence",
-    "longDescription": "Develop Lean proofs with local lemma discovery, actual interface probes and fresh candidate feedback, then use exact declaration, transitive axiom and intended-scope verification with durable research jobs.",
+    "longDescription": "Develop Lean proofs, verify exact declarations and prepare reviewed submissions with explicit external premises and full claim coverage.",
     "developerName": "xsoc1",
     "category": "Developer Tools",
     "capabilities": [],

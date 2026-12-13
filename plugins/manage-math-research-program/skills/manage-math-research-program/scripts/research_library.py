@@ -804,7 +804,17 @@ def query_tools(project, query, IndexPath="index/tools.json", limit=8, IncludeAr
 		return _query_tools(project, query, IndexPath, limit, IncludeArchived, IncludeUnreviewed, IncludeStale, IncludeAffected, Context)
 
 
-def _query_tools(project, query, IndexPath, limit, IncludeArchived, IncludeUnreviewed, IncludeStale, IncludeAffected, Context=None):
+def reuse_tools(project, query, IndexPath="index/tools.json", limit=3, Context=None):
+	"""Find proof steps by obstacle or operation using the current card index."""
+	if(not 1 <= limit <= 3):
+		raise ValueError("reuse limit must be in 1..3; use query for a larger search")
+	with writer_lock(library_root(project)):
+		Result = _query_tools(project, query, IndexPath, limit, False, False, False, False, Context, Compact=True)
+	Result["trust"] = "READING_LEADS_ONLY_CHECK_ORIGINAL_AND_CONDITIONS"
+	return Result
+
+
+def _query_tools(project, query, IndexPath, limit, IncludeArchived, IncludeUnreviewed, IncludeStale, IncludeAffected, Context=None, Compact=False):
 	import research_corrections as corrections
 	import research_context as context
 	context.producer_identity()
@@ -825,6 +835,9 @@ def _query_tools(project, query, IndexPath, limit, IncludeArchived, IncludeUnrev
 	LivePaths = card_paths(project, Index["tool_roots"], Index.get("generated_readme"), Issues)
 	Stale = LivePaths ^ KnownPaths
 	Terms = query.casefold().split()
+	if(Compact and len(query) > 2000):
+		raise ValueError("query exceeds 2000 characters")
+	NoteTerms = list(dict.fromkeys(Terms))[:64] if Compact else []
 	for Row in Rows:
 		if(Row.get("pointer_state") != "CURRENT"):
 			continue
@@ -848,7 +861,9 @@ def _query_tools(project, query, IndexPath, limit, IncludeArchived, IncludeUnrev
 		Live.update({Key: Row[Key] for Key in ("correction_state", "reuse_allowed", "dependencies_known")})
 		Row = Live
 		_, Body, _ = read_metadata(Raw) if Row["metadata_status"] != "UNPARSEABLE" else ({}, Raw.decode("utf-8", errors="replace"), "UNPARSEABLE")
-		Score, Reasons = context.rank_candidate(query, Context, Row, Body, [Note for Note in ToolNotes if Note["state"] == "CURRENT"])
+		if(Compact):
+			ToolNotes = context.matching_notes(project, ToolNotes, NoteTerms, Issues)
+		Score, Reasons = context.rank_candidate(query, Context, Row, Body, [Note for Note in ToolNotes if Note["state"] == "CURRENT"], MatchBridges=Compact)
 		OldText = json.dumps([Note for Note in ToolNotes if Note["state"] == "STALE"], ensure_ascii=False).casefold()
 		if(not Score and IncludeStale and any(Term in OldText for Term in Terms)):
 			Score = 1
@@ -856,6 +871,13 @@ def _query_tools(project, query, IndexPath, limit, IncludeArchived, IncludeUnrev
 			continue
 		Lexical = any(Reason.get("basis") == "CURRENT_BYTES_OR_CURRENT_ANNOTATION" for Reason in Reasons)
 		QueryMatch = any(Reason.get("query_terms") for Reason in Reasons)
+		if(Compact):
+			if(QueryMatch):
+				Lead = context.reuse_preview(project, Row, ToolNotes, Context, Issues)
+				if(Lead is not None):
+					Hits.append(dict(Lead, score=Score, tool_id=Row["tool_id"],
+						matched_fields=[Reason["field"] for Reason in Reasons if Reason.get("query_terms")]))
+			continue
 		Hit = dict(score=Score, query_match=QueryMatch, lexical_match=Lexical, match_kind="QUERY_TEXT" if QueryMatch else "GOAL_TEXT" if Lexical else "CONTEXT_SUGGESTION", relevance_reasons=Reasons, applicability_check=context.condition_check(Context, Row), tool_id=Row["tool_id"], title=Row["title"], kind=Row.get("kind", "tool"),
 			correction_state=Row["correction_state"], reuse_allowed=Row["reuse_allowed"], dependencies=Row.get("dependencies", []),
 			dependencies_known=Row["dependencies_known"],
@@ -875,7 +897,7 @@ def _query_tools(project, query, IndexPath, limit, IncludeArchived, IncludeUnrev
 		Hits.append(Hit)
 	# Preserve direct current text matches before broad context-only suggestions,
 	# regardless of the number of matching context fields or the caller's limit.
-	Hits.sort(key=lambda Item: (not Item["query_match"], not Item["lexical_match"], -Item["score"], Item["tool_id"], Item["location"]))
+	Hits.sort(key=lambda Item: (not Item.get("query_match", True), not Item.get("lexical_match", True), -Item["score"], Item["tool_id"], Item["location"]))
 	return dict(verdict="CORRECTIONS_INVALID" if any(Item.get("state") == "CORRECTIONS_INVALID" for Item in CorrectionIssues) else "STALE_INDEX" if Stale else "RETRIEVAL_ONLY", changed_paths=sorted(Stale),
 		blocked=sum(not Row["reuse_allowed"] for Row in Rows),
 		hits=Hits[:limit], total_matches=len(Hits), issues=Issues)
@@ -944,8 +966,11 @@ def main():
 	Read.add_argument("--max-lines", type=int, default=80)
 	Read.add_argument("--start-offset", type=int)
 	Note = Sub.add_parser("annotate")
-	for name in ("project", "tool", "text-file"):
+	for name in ("project", "tool"):
 		Note.add_argument("--" + name, required=True)
+	Input = Note.add_mutually_exclusive_group(required=True)
+	Input.add_argument("--text-file")
+	Input.add_argument("--text", help="short obstacle and useful move, or failure and reopening condition")
 	Note.add_argument("--expected-sha256")
 	Note.add_argument("--author", default="unspecified")
 	Note.add_argument("--kind", default="observation")
@@ -972,6 +997,12 @@ def main():
 	Query.add_argument("--include-stale", action="store_true", help="also match historical annotations, marked STALE")
 	Query.add_argument("--include-affected", action="store_true", help="inspect quarantined, retracted and needs-review versions; never authorizes reuse")
 	Query.add_argument("--context", help="optional JSON: goal, problem_ids, objects, conditions, parameter_scope, tool_types")
+	Reuse = Sub.add_parser("reuse", help="one to three current reading leads by obstacle or operation")
+	Reuse.add_argument("--project", required=True)
+	Reuse.add_argument("--query", required=True)
+	Reuse.add_argument("--index", default="index/tools.json")
+	Reuse.add_argument("--limit", type=int, default=3)
+	Reuse.add_argument("--context", help="same optional JSON as query")
 	CardRead = Sub.add_parser("read", help="bounded current card read through the live correction gate")
 	CardRead.add_argument("--project", required=True)
 	CardRead.add_argument("--tool", required=True)
@@ -1002,7 +1033,9 @@ def main():
 			Result = read_source(Args.project, Args.source_id, Args.start_line, Args.max_lines, Args.start_offset)
 		elif(Args.command == "annotate"):
 			Result = annotate(Args.project, Args.tool, Args.expected_sha256, Args.author, Args.kind, Args.locator,
-				Path(Args.text_file).read_text(encoding="utf-8"), Args.source_id)
+				Path(Args.text_file).read_text(encoding="utf-8") if Args.text_file else Args.text, Args.source_id)
+		elif(Args.command == "reuse"):
+			Result = reuse_tools(Args.project, Args.query, Args.index, Args.limit, read_json(Path(Args.context)) if Args.context else None)
 		elif(Args.command == "index"):
 			Result = make_index(Args.project, Args.tool_root, Args.index, Args.readme, Args.from_index)
 		elif(Args.command == "card"):

@@ -1,5 +1,18 @@
 # Release history
 
+## 2.2.0 (2026-12-13)
+
+Annotate a proof step inline. Search by obstacle with `reuse` for up to three
+current leads, showing a located note, conditions, missing bridges and what
+would reopen a failed route. Existing indexes and detailed queries still work.
+
+## 2.1.1 (local development, 2026-12-12)
+
+Keep route rows inside the sectioned research map's table and preserve dated
+human notes. Mark the original initializer as legacy and report occupied
+destinations cleanly. Point new projects to workflow's survey-first start;
+keep knowledge and correction checks in their task-specific references.
+
 ## 2.1.0 (local development, 2026-10-09)
 
 Add optional task context to keyword query, weighted current-field relevance,

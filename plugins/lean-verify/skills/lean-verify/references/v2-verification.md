@@ -52,6 +52,10 @@ multiline imports. Each local dependency must resolve to its fresh output
 artifact before the importing source is compiled. An unsupported header or
 ambiguous source/artifact binding fails closed with retained diagnostic logs.
 Prepared external modules may contain only compiled artifacts.
+The generated DiscoverImports source uses `Lean.Elab.Import` and the public
+`Lean.Data.Json.FromToJson`. Its parser, header-to-import conversion and ordered
+module/component JSON output remain on the existing API route. This header is
+distinct from the development-only compound metadata producer.
 It then extracts the actual fully qualified declaration, elaborated type,
 universe parameters, type/proof dependencies, definition closure, and Lean's
 transitive axiom set. Imported theorem proofs and proofs used inside definitions
@@ -59,6 +63,10 @@ or types participate in this inspection. `propext`, `Classical.choice`, and
 `Quot.sound` are allowed as a subset. `sorryAx`, additional axioms, unknown
 constants, and unsafe dependencies keep the root open. A source-scan whitelist
 cannot relax that root policy.
+
+For [formal submission](v2-submission.md), keep this strict verdict unchanged.
+The separate submission tool can report a theorem relative to specific cited
+axioms after checking their exact types, library searches and independent reviews.
 
 Freshness binds every module actually loaded during inspection, including
 notation, macro and elaboration providers that disappear from the final type.
@@ -74,6 +82,82 @@ These are bound even when the actual type reduces to `True` and does not name
 the expected definition. Its closure contributes to the imported artifact
 inventory and reusable statement identity. The synthetic comparison axiom
 itself is excluded; axioms reached through the expected type remain checked.
+
+## Optional complete scoped type representation
+
+The default remains the existing flat strict pp.all type. An exact contract or
+an item in a development target list may explicitly select:
+
+~~~json
+{
+  "file": "Main.lean",
+  "declaration": "MyNamespace.result",
+  "expected_type": "the complete independently authored intended Lean type",
+  "universes": [],
+  "type_representation": "lean-kernel-scope-dag-v1"
+}
+~~~
+
+The direct verifier also accepts
+--type-representation lean-kernel-scope-dag-v1. A conflicting CLI/contract
+choice, unknown encoding or explicit null is rejected. No automatic fallback
+selects this mode after a flat-printer failure. Omit the field to retain old
+behavior; flat-pp-all explicitly names that default.
+
+In this mode actual_type is a complete scoped constructor graph text, with a
+header and every @row := JSON definition. It is a different human-readable
+representation, requiring reference following. A row reference denotes the full
+syntax fragment under the current binder stack, not an unspecified value or a
+closed let. Bound variable zero is the nearest binder. Lambda/forall domains
+use the incoming stack; their bodies push the recorded typed binder. Let types
+and values use the incoming stack; the body pushes that typed let binder.
+Every application argument, binder name/kind/domain/body, let value/type/body,
+projection, literal and complete universe payload remains explicit, including
+proof-valued terms. Referenced constants stay constants as in the original Expr.
+
+The native probe reconstructs each typed row and the fresh final root, checks
+structural equality with actual Info.type, and compares complete original and
+reconstructed expression transports. It does not generate actual_type from the
+expected statement. Only sort, constant and literal atoms enter ppExpr under
+strict pp.all/universes/explicit/deepTerms/proofs and the unchanged
+10000000/8192 budgets. There is no compound ppExpr call, proof filter, ellipsis,
+size truncation or silent universe/argument omission. The known printer failure
+sentinel and omission marker are refused. Metadata, expression free/metavariables
+and undeclared/metavariable universes require another explicit supported encoding
+and currently fail rather than disappear.
+
+The extraction retains its original full type_expression and all expected-type,
+binder/universe, dependency, transitive-axiom, unsafe, environment and source
+checks. The new type_view carries complete constructor data. The original Python
+verifier independently reconstructs the canonical DAG from every row, checks
+backward references, reachability, scoped closure, complete text-row coverage,
+printer inventory and equality to the entire original type_expression. Native
+success booleans alone cannot establish this bridge. Unknown or incomplete
+envelopes, fields or constructors are rejected.
+
+The explicit mode is in the contract/input snapshot and generated checker.
+type_representation_sha256 binds all representation data and actual text. For
+this opt-in mode, the digest and encoding also enter semantic_sha256; this
+prevents reuse of a flat-mode review as a scoped-display review. The mathematical
+type_sha256 remains computed from the original complete type and universes.
+Default flat semantic-identity input remains unchanged. --expect-manifest and
+evidence replay preserve the recorded mode and, for scoped output, its pinned
+representation digest. Evidence rechecking recomputes the entire data bridge
+through the existing verifier before accepting current root closure.
+
+An interface query can explicitly choose the same display using the existing
+lean_develop.py probe option --type-representation lean-kernel-scope-dag-v1,
+or a service request containing type_representation with that value. The old
+probe API and requests retain flat defaults. Queries use the maintained probe
+code and the same independent data bridge, and still report exact_root_passed=false.
+Target-list verify/start/status use the ordinary exact verifier and common
+source/producer/epoch/evidence gates; no second verifier is introduced.
+
+The Source28 predecessor's r8 review covered only its diagnostic
+representation, not Source28 integration, expected equality, axioms,
+strict/current evidence, save or adoption. That historical review scope
+remains unchanged. See [the current local integration state](../../../README.md#local-source38-integration-224)
+for the source now selected by this working tree.
 
 ## Reading the result
 

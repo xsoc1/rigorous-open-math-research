@@ -164,6 +164,26 @@ class ResearchStateTests(unittest.TestCase):
 		self.assertEqual(Result.returncode, 1)
 		self.assertEqual(json.loads(Result.stdout)["status"], "DATA_ISSUES")
 
+	def test_validation_surfaces_pending_reconciliation_without_dispatch(self):
+		Script = ROOT / "plugins/math-research-workflow/scripts/validate_pipeline.py"
+		def inspect():
+			Result = subprocess.run([sys.executable, "-X", "utf8", str(Script), "--project", str(self.Project)],
+				capture_output=True, encoding="utf-8")
+			self.assertEqual(Result.returncode, 0, Result.stderr)
+			return json.loads(Result.stdout)["warnings"]
+
+		state.register_external(self.Project, "missing-response", "provider", "request")
+		state.create_job(self.Project, "lost-supervisor", dict(kind="local", command=["unused"], cwd=".", inputs={}, timeout_seconds=None))
+		state.update_job(self.Project, "lost-supervisor", dict(state="RUNNING", child_pid=os.getpid(),
+			child_identity=state.process_identity(os.getpid())))
+		Warnings = inspect()
+		self.assertEqual({W["job_id"] for W in Warnings}, {"missing-response", "lost-supervisor"})
+		self.assertEqual(state.load_job(self.Project, "missing-response")["state"], "UNKNOWN")
+		self.assertEqual(state.load_job(self.Project, "lost-supervisor")["state"], "RUNNING")
+		(self.Project / "result.txt").write_text("finished")
+		state.record_result(self.Project, "missing-response", "SUCCEEDED", "result.txt")
+		self.assertEqual([W["job_id"] for W in inspect()], ["lost-supervisor"])
+
 	def test_external_lost_response_reconciles_without_resubmitting(self):
 		First = state.register_external(self.Project, "remote", "test-provider", "stable-request", ["input.txt"])
 		self.assertEqual(First["job"]["state"], "UNKNOWN")

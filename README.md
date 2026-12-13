@@ -2,15 +2,21 @@
 
 [English](README_EN.md) | [使用与迁移](docs/v2.0-guide.md) | [实施与验证](docs/v2.0-implementation-status.md)
 
-面向长期数学研究的 Codex 插件. 帮助人和 agent 从论文, 成功证明与失败路线中积累可复用的工具和理解, 再把它们带入下一个问题.
+让 Codex 从一个数学问题开始, 查清已有结果和真正的缺口, 把证明、反例与未解决的依赖留给下一位研究者.
 
-当前组件版本为 lean-verify `2.1.2`, manage `2.1.0`, workflow `2.0.2`, rigorous `2.0.1`. [Lean 开发与问题知识复用](docs/v2.1-joint-development.md) 提供最新能力及真实验证入口. 研究者可以自主选择证明, 反例, 文献, 计算, 协作或 Lean, 按问题需要使用各组件.
+> 用 $math-research-workflow 在工作区新开独立项目, 研究一个给定图族能否有统一的谱隙下界. 先调研并画出依赖, 暂不求解.
 
-2026-09-20 修补: 研究过程中融入形式化反馈, 正式检验使用无上下文隔离 agent; 新增版本绑定的工具库纠错与复用屏蔽. 见 [目标、方法与验收](docs/v2.0.1-verification-corrections.md).
+**新项目先调研, 再求解.** 短开题先读材料, 一次创建本地 Git 仓库和文档. 长调研先建仓, 随查随记. 从 `README.md` 了解结论及范围, 从 `research_map.md` 看依赖图, 从 `literature/survey.md` 找原文, 从 `state/RESUME.md` 接手. 不自动创建远端、提交或发布.
+
+**接续已有项目**沿用原结构和当前进度, 直接处理能改变判断的下一步. **临时提问**不建仓.
+
+**交给人接手**时, 说“整理本轮研究, 给我简报、证明正文和可复核材料”. [按需交付](plugins/math-research-workflow/README.md#交给另一位研究者)从同一组材料生成简报、独立正文、依赖图和证据包. 日常解题不启动生成器.
+
+[当前流程图](docs/pipeline-full-flow.md) · [开题与检索](plugins/math-research-workflow/skills/math-research-workflow/references/project-start.md) · [地图与首页实例](plugins/math-research-workflow/skills/math-research-workflow/references/project-pages.md)
 
 ## 能做什么
 
-| 研究中的需要 | 2.0 提供的支持 |
+| 研究中的需要 | 支持 |
 | --- | --- |
 | 论文读过以后还能找到并用上 | 保存原文, 版本和定位, 按段读取, 建立工具卡及可重建指针 |
 | agent 能留下自己的理解和疑问 | 可检索的自由批注, 关联具体卡片版本, 保留来源与适用范围 |
@@ -20,7 +26,7 @@
 | 会话或额度中断后继续 | 读取当前进展, 保存原子快照, 找回实际任务与日志, 防止重复执行及旧状态覆盖 |
 | 在研究中使用 Lean | 编译反馈, 精确声明及传递公理检查, 分开报告执行, 语义, 根目标与证据身份 |
 
-工具卡与指针表是核心. 卡片保存数学内容和条件, 注释承载理解与修正, 指针帮助下一次研究找到实际证据. 卡片数量和图节点数量本身不是研究成果.
+一段证明里的技巧, 先在原卡批注障碍、操作和位置. 后续研究可[按障碍找回](plugins/manage-math-research-program/skills/manage-math-research-program/references/task-context.md)至多三条线索, 核对原文后再单独建卡或选入交付简报. [示例](plugins/math-research-workflow/assets/handoff/brief.json)说明一种失败的截断方法何时值得再试.
 
 ## 选择组件
 
@@ -28,7 +34,7 @@
 
 | 插件 / Skill | 适合的工作 |
 | --- | --- |
-| `$math-research-workflow` | 跨问题, 跨会话研究的组织与续接 |
+| `$math-research-workflow` | 独立建仓、调研、研究地图、选路分工与跨会话续接 |
 | `$rigorous-open-math-research` | 证明, 反例, 构造和数学论证审查 |
 | `$manage-math-research-program` | 文献, 可批注工具库, 研究经验和项目理解 |
 | `$lean-verify` | Lean 反馈, 形式化目标核对和可复现验证 |
@@ -41,7 +47,7 @@
 
 ## 安装
 
-本仓库的 marketplace 名为 `math-research`. 在支持插件的 Codex CLI 中:
+本版使用 workflow `2.4.0` 协调与交付研究, rigorous `2.1.1` 处理数学论证, manage `2.2.0` 维护资料与地图, Lean `2.3.0` [逐项核验正式提交](plugins/lean-verify/skills/lean-verify/references/v2-submission.md). 下列命令安装市场已发布版本, 不会自动加载本地工作树. 实际版本以加载路径和各组件的 `.codex-plugin/plugin.json` 为准.
 
 ```bash
 codex plugin marketplace add xsoc1/rigorous-open-math-research
@@ -51,7 +57,7 @@ codex plugin add manage-math-research-program@math-research
 codex plugin add lean-verify@math-research
 ```
 
-可只安装需要的组件. 已安装时刷新 marketplace 后重新安装目标组件. 安装后新开任务以加载新版技能与工具, 参见 [OpenAI 插件说明](https://learn.chatgpt.com/docs/plugins). 工具需要 Python 3.10+; 文献索引使用 PyYAML; Lean 功能使用项目固定的 Lean/Lake 环境.
+平时可只安装需要的组件. 正式提交数学成果还需安装 Lean 和 manage, 以便独立审查. 已安装时先运行 `codex plugin marketplace upgrade math-research`, 再重新安装目标组件. 安装后新开任务以加载新版技能与工具, 参见 [OpenAI 插件说明](https://learn.chatgpt.com/docs/plugins). 工具需要 Python 3.10+; 建仓需要支持 `git init --initial-branch` 的 Git; 文献索引使用 PyYAML; Lean 功能使用项目固定的 Lean/Lake 环境.
 
 安装完整插件, 不单独复制 `SKILL.md`: 部分可执行工具位于插件的 `scripts/` 和 `runtime/` 下. DSH 用户使用单向适配仓库 [math-research-dsh](https://github.com/xsoc1/math-research-dsh).
 
@@ -62,6 +68,14 @@ codex plugin add lean-verify@math-research
 插件协助研究的组织, 探索和核验. 数学成果的具体贡献, 严格性和适用范围以该仓库的证明与审计记录为准; 使用插件不等于所有结论已经形式化验证.
 
 ## 验证与已知范围
+
+[交接实测与可运行样例](docs/reader-handoff-20261212.md) 展示新读者如何只凭阶段材料补出匹配下界, 以及如何独立复核成稿.
+
+[GPT-6.3 Astra 开题实测](docs/workflow-opening-astra-20261212.md) 对照同一委托的建仓、调研、地图、命令次数和耗时.
+
+[GPT-6.3 Astra 证明与协作实测](docs/astra-research-decisions-20261212.md) 对照基线和三次修订的解题与选路表现, 并给出一次用独立枚举检查一般公式的完整例子.
+
+[Lean 开发与知识复用](docs/v2.1-joint-development.md) 和[独立核验与纠错](docs/v2.0.1-verification-corrections.md) 记录对应版本的能力与验证范围.
 
 [实施记录](docs/v2.0-implementation-status.md) 区分实际完成的功能, 行为测试, 迁移回放和实验范围. [迁移指南](docs/v2.0-guide.md) 说明旧卡片, 批注, 检查点和验证结果如何继续使用.
 
@@ -75,6 +89,8 @@ Windows 使用 Git 克隆本仓库时, 深层归档检验包需要启用长路�
 
 ```bash
 python3 -X utf8 scripts/validate_all.py
+python3 -X utf8 tests/test_project_start.py
+python3 -X utf8 tests/test_delivery.py
 python3 -X utf8 tests/test_research_state.py
 ```
 

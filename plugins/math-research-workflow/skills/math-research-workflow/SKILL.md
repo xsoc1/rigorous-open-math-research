@@ -1,55 +1,35 @@
 ---
 name: math-research-workflow
-description: Support a long-running mathematics project with reusable knowledge, literature tools, continuity, isolated review and integrated formal verification. Use when coordinating research across problems or sessions, correcting prior results, or choosing the relevant research tools.
+description: Start, survey, resume or hand over mathematics research, prepare reports and papers, coordinate verification and corrections.
 ---
 
 # Mathematics research workflow
 
-Help the user advance the mathematics and improve the project's understanding.
-Choose direct reasoning, literature, experiments, counterexamples, collaboration,
-or formalization according to the problem. No fixed stage sequence is required.
+Match the brief. Answer one-off questions directly. Assessment alone needs
+no setup, execution or manuals.
 
-Start from the project's current progress and relevant tool pointers. Read the
-underlying proof or source when relying on a claim; a summary or status label is
-not its justification. Continue useful work without recreating completed work.
+- **New project:** [start locally](references/project-start.md). Survey before
+  solving. For a short opening read first, then create Git, survey, README,
+  map and next action together. For long work initialize first. No remote or
+  publication without authorization.
+- **Continuation:** use current notes and evidence. Check a lost request by
+  its original identity before retrying. Independent work can proceed.
+  [Job commands](references/v2-continuity.md) only for execution or recovery.
 
-Preserve ideas worth reusing: a transformation, construction, lemma, executable
-certificate, obstruction, or changed understanding. Describe where a failed
-route failed and what new fact would make it worth revisiting. An interrupted
-computation is not mathematical evidence against the route. Compare routes when
-that can produce a testable new explanation; keep it a candidate until checked.
+Pursue the original goal. Use `$rigorous-open-math-research` for arguments,
+`$manage-math-research-program` for sources and reuse, `$lean-verify` for Lean.
+Work directly unless independent outputs help. Only authorized coordinators
+with dispatch tools need [collaboration](references/collaboration.md).
+Use the results; never pass self-checks off as independent.
 
-Use components independently as needed:
+Give the result, evidence and gaps. Keep [pages](references/project-pages.md)
+current. Use [delivery](references/delivery.md) for drafts. Submit mathematics
+only through `$lean-verify`'s seal: a theorem per claim, disclosed external
+axioms, blind readback and independent citation and coverage review.
 
-- `$rigorous-open-math-research`: develop or audit a mathematical argument.
-- `$manage-math-research-program`: read and curate literature, tools, annotations,
-  research experience, and a human editable project understanding page.
-- `$lean-verify`: obtain compiler feedback or check a precise formal target.
+For audits, formal comparison and corrections use [isolated review](references/v2-verification-loop.md):
+fresh reviewers, minimal frozen inputs, no inherited context or verdicts.
+Suspend disputed reuse, trace dependencies, recheck and independently review
+before restoration. Canonical claims require the reviewed receiver.
 
-Build verification into the argument: give each substantive inference explicit
-hypotheses and an evidence status, and use Lean feedback while developing the
-steps whose formal contracts can be checked. Partial formalization leaves the
-remaining steps visible; it never certifies an entire informal proof.
-
-Verification agents start with fresh context and a frozen, minimal evidence
-packet, without the author's conversation or prior verdicts. Author self-checks
-are development evidence. Before accepting a repaired result or reusing it as
-verified knowledge, obtain this separate review. Read the [verification loop](references/v2-verification-loop.md)
-when delegating checks, comparing Lean with the intended statement, or receiving
-an internal or external audit. Unresolved findings suspend affected library
-reuse and propagate to dependents until a reviewed repair resolves them.
-
-Keep the current goal, useful findings with pointers, remaining uncertainty and
-next ideas in the project's existing progress page. If interrupted, read its
-current contents and reconcile actual in-flight jobs before redispatching those
-jobs. Unrelated work can continue. The [continuity tools](references/v2-continuity.md)
-provide atomic snapshots, stale-write protection, durable local jobs and external
-job receipts. They never consume credits or submit remote work automatically.
-
-Proof, conditional reduction, numerical evidence, conjecture and infrastructure
-status describe different things. Report the actual scope and remaining gaps.
-Only use an accepted-knowledge receiver when writing canonical accepted claims;
-ordinary notes and human intuition remain freely editable.
-
-[Release history](references/changelog.md). The [1.x compatibility guide](references/v1-compatibility.md)
-is only for interpreting or operating existing sealed artifacts.
+[History](references/changelog.md) · [Sealed 1.x](references/v1-compatibility.md)

@@ -52,6 +52,22 @@ incomplete, and strict derivation/evidence recheck also rejects omitted readable
 types. The complete encoded `type_expression` and transitive bindings are
 retained separately; the readable string does not replace their hashes.
 
+### Select a complete scoped interface display
+
+The original `probe(Names, Imports)` call and service request keep flat strict
+`pp.all` output. A CLI probe may explicitly add
+`--type-representation lean-kernel-scope-dag-v1`; the equivalent service request is:
+
+```json
+{"action":"probe","names":["Namespace.lemma"],"imports":["Module"],"type_representation":"lean-kernel-scope-dag-v1"}
+```
+
+Target-list items accept the same optional field. Unknown encodings, an
+explicit null, incomplete data and conflicting replay bindings are rejected.
+There is no automatic switch after a flat-printer failure. See
+[the complete representation and identity contract](v2-verification.md#optional-complete-scoped-type-representation).
+An interface probe still reports `exact_root_passed=false`.
+
 ## Construct, inspect, revise and save
 
 Write a complete candidate file outside the source destination, then:
@@ -84,8 +100,52 @@ per line; each response is one JSON line, including explicit incomplete results.
 {"action":"close"}
 ```
 
+### Metadata reuse and compound requests
+
 Successive unsaved candidates can reuse current local import preparation after
-checking source, environment, artifact hashes and current module resolution.
+checking source, environment, artifact bytes and current module resolution.
+The live development session binds the complete candidate and metadata-producer
+graphs, exact Name constructors and import modifiers. Main/server/private/IR
+parts include their current presence or absence. DiscoverImports uses
+`Lean.Elab.Import` and the public `Lean.Data.Json.FromToJson`; the distinct
+metadata producer uses its explicit `prelude` header and independently bound
+import closure.
+
+Only a canonical transport advertising `inventory_bundle/v1` selects compound
+mode. One actual wire request and response cover at most 512 provider Names.
+Requested metadata is read serially in chunks of at most 128 providers, with
+every chunk's regions released before the next chunk. Prefetched resolutions
+are locations only: Python freshly binds all artifact bytes before and after
+the request, and the compiler compares its own resolution before metadata and
+resolves providers again afterwards. Full graph, source, loaded-code, producer
+and epoch checks still decide reuse and publication, including all-cache-hit
+requests. A compound response is not several independently executed runs.
+
+The scalar interfaces remain: header requests, resolution batches of at most
+512, and metadata batches of at most 128. A canonical session rotates after
+16 completed non-close requests only through the original complete close and
+EOF drain; replacement starts lazily under the same inventory deadline.
+Custom and subclass transports retain their original call conventions. The
+inventory's four-worker artifact-I/O pool performs fresh bounded reads and
+current path resolution; unmarked calls retain the original serial path.
+Python-source audits still observe current raw bytes and actual loaded frames.
+
+### Final and reuse-closure forest guards
+
+The existing seven-argument `compile_local_forest` adapter still accepts a
+normal final guard. Development explicitly supplies `ForestInputGuards` to
+select both final and reuse-closure handlers; the optional recheck argument is
+not a prerequisite for old callers. `inventory_many` retains its four-argument
+final default. Reuse batches use `same-action-forest-recheck`, whereas final
+completion uses `final-forest-completion`, with distinct result schemas.
+Per-source projections, compiler-time consumption and fresh post-return
+checks remain separate. Artifact windows close and reread bytes and aliases
+within one phase; they do not retain authority across phases.
+
+Logs identify development-only reuse. A cache hit is not a new kernel execution;
+`compile_local_tree` and final strict checks still build a complete fresh local
+library.
+
 The feedback engine retains its existing LSP version/dependency checks. Restart
 discards the development cache and LSP session. `close` releases the live
 session; final `verify` remains a separate exact-root operation. CLI responses
@@ -214,6 +274,44 @@ Run the retained `test_v2_verifier.py`, `test_v2_lean_real.py` and repository
 platform. CI configuration is not evidence that CI ran. Neither generic fixtures
 nor a single research integration establish universal speedup. Compare the same
 task and environment using retained failed trials and real compiler operations.
+
+### Additional Source38 coverage
+
+Keep the original197 selection intact: pure82 + cache66 + portable47, one
+historical expected-red observation, and one validator81/YAML4 aggregate.
+Its original case IDs, fixtures, layouts and parent198 capture remain bound
+to that selection. It does not list the following 45 added methods, or the
+two added header methods; select these separately through the existing
+unittest module/method entrances.
+
+| Existing module | Additional methods |
+| --- | ---: |
+| `test_development_metadata_cache.py` | 18 |
+| `test_lean_develop.py` | 12 |
+| `test_v2_verifier.py` | 8 |
+| `test_lean_develop_real.py` | 2 |
+| `test_v2_lean_real.py` | 5 scoped + 2 header |
+
+The metadata-cache additions are the existing
+`MetadataContextSourceAuditIOControls`, `UnloadedPythonCodeHashControls` and
+`BoundedMetadataSessionLifecycleControls` classes. The existing CI patterns
+do not select this module. Use its ordinary unittest discovery pattern or
+select its methods under the original supervisor; keep the original197
+list unchanged. Real controls retain their existing pinned Lean/Lake fixture.
+The new header selectors in `test_v2_lean_real` are
+`RealLeanControls.test_dependency_header_keeps_order_prelude_and_quoted_components`
+and `RealLeanControls.test_dependency_header_rejects_invalid_modifier_without_module`.
+They retain implicit/duplicate Init, ordered/quoted components, module/prelude
+and invalid-modifier checks. Old method names remain available.
+
+External Source38 bundle controls and original real1 retain the historical
+`SOURCE27_CANDIDATE` key. Bind it to the actual selected source root; original197
+also binds its source manifest and layouts, so changing that environment key
+alone is insufficient. Keep named12, original197/parent198, scalar lifecycle,
+native9 and SL13 evidence separate. Source-only additions do not change their
+original selection or resource/deadline policies. For the current local
+candidate state, see [the plugin README](../../../README.md#local-source38-integration-224).
+
 Rich analysis targets can produce very large complete expression/dependency
 records and manifests. The joint research run observed roughly 218 MB of
 declaration extraction, 1.4 GB of manifest data and 4.8 GB of Python memory for

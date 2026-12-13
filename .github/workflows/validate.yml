@@ -74,12 +74,18 @@ jobs:
         run: python -X utf8 tests/smoke_research_library.py
       - name: Test recovery and quota observation
         run: python -X utf8 tests/smoke_recovery_status.py
+      - name: Test local project bootstrap and map updates
+        run: python -X utf8 tests/test_project_start.py
+      - name: Test offline research delivery and replay
+        run: python -X utf8 tests/test_delivery.py
       - name: Test durable 2.0 research continuity
         run: python -X utf8 tests/test_research_state.py
       - name: Test 2.0 library and research experience
         run: python -X utf8 -m unittest discover -s plugins/manage-math-research-program/skills/manage-math-research-program/scripts/tests -p "test_*.py"
       - name: Test 2.0 Lean execution and evidence handling
         run: python -X utf8 -m unittest discover -s plugins/lean-verify/scripts/tests -p "test_v2_verifier.py"
+      - name: Test Lean submission coverage and citation boundaries
+        run: python -X utf8 -m unittest discover -s plugins/lean-verify/scripts/tests -p "test_lean_submission.py"
       - name: Test proof development adapters
         run: python -X utf8 -m unittest discover -s plugins/lean-verify/scripts/tests -p "test_lean_develop.py"
       - name: Test metric comparisons

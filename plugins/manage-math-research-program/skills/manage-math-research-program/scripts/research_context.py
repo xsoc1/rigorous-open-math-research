@@ -74,7 +74,7 @@ def reference_inputs(project, Reference, Inputs):
 			Inputs[Alias["snapshot"]] = Alias["sha256"]
 
 
-def rank_candidate(Query, Context, Row, Body, Notes):
+def rank_candidate(Query, Context, Row, Body, Notes, MatchBridges=False):
 	if(len(Query) > 2000):
 		raise ValueError("query exceeds 2000 characters")
 	Terms = list(dict.fromkeys((Query + " " + str(Context.get("goal", ""))).casefold().split()))[:64]
@@ -82,6 +82,8 @@ def rank_candidate(Query, Context, Row, Body, Notes):
 	Fields = dict(body=(Body.casefold(), 3), title=(searchable(Row.get("title", "")), 6), aliases=(searchable(Row.get("aliases", [])), 8),
 		identity=(searchable(Row.get("tool_id", "")), 2), problem_ids=(searchable(Row.get("problem_ids", [])), 8),
 		annotations=(searchable([Note.get("content", "") + " " + Note.get("kind", "") for Note in Notes]), 5))
+	if(MatchBridges and Row.get("missing_bridges")):
+		Fields["missing_bridges"] = (searchable(Row["missing_bridges"]), 5)
 	if(Row.get("field_provenance", {}).get("sources", {}).get("state") == "CURRENT_AUTHOR_FIELD"):
 		Fields["source_locators"] = (searchable(Row.get("sources", [])), 2)
 	for Key in ("conditions", "scope", "experience", "objects", "parameter_scope", "tool_types", "tags"):
@@ -126,6 +128,66 @@ def condition_check(Context, Row):
 		conditions_state=Row.get("field_provenance", {}).get("conditions", {}).get("state", "NOT_BOUND_TO_CURRENT_BODY"),
 		condition_mentions=[dict(condition=Value, mentioned_in_context=searchable(Value) in searchable(Context.get("conditions", [])), proved=False) for Value in Required],
 		scope_axes=Checks, missing_bridges=Row.get("missing_bridges", []), implication_checked=False)
+
+
+def matching_notes(project, Notes, Terms, Issues):
+	"""Only show a note that matches the question and still has its own live basis."""
+	Matches = []
+	for Note in Notes:
+		if(Note["state"] != "CURRENT"):
+			continue
+		Text = (Note["content"] + " " + Note["kind"]).casefold()
+		Count = sum(term_match(Term, Text) for Term in Terms)
+		if(not Count):
+			continue
+		Refs = [dict(path=Note["path"], sha256=Note["sha256"])]
+		if(Note.get("source_id")):
+			Refs.append(dict(source_id=Note["source_id"]))
+		States = library.reference_states(project, Refs)
+		if(not all(Ref.get("reference_reuse_allowed") is True for Ref in States)):
+			Issues.append(library.issue(Note["path"], "withheld annotation: check note and captured source"))
+			continue
+		Matches.append((Count, Note))
+	return [Note for _, Note in sorted(Matches, key=lambda Pair: -Pair[0])]
+
+
+def reuse_preview(project, Row, Notes, Context, Issues):
+	"""A reading lead, never a substitute for the statement or a release."""
+	Sources = []
+	for Key in ("sources", "evidence", "resources"):
+		for Ref in library.reference_states(project, Row.get(Key, [])):
+			External = Ref["binding_state"] == "UNBOUND_REFERENCE" and Ref.get("url")
+			if(not External and (Ref["binding_state"] != "CURRENT" or Ref.get("reference_reuse_allowed") is not True)):
+				Issues.append(library.issue(Row["location"], "withheld candidate: check " + Key))
+				return None
+			if(Key == "sources"):
+				Sources.append({K: Ref[K] for K in ("path", "source_id", "url", "version", "locator", "binding_state") if K in Ref})
+	Check = condition_check(Context, Row)
+	Lead = dict(title=Row["title"], location=Row["location"], sha256=Row["sha256"], evidence_status=Row["evidence_status"],
+		conditions=Check["conditions"], conditions_state=Check["conditions_state"])
+	for Key in ("scope_axes", "missing_bridges"):
+		if(Check[Key]):
+			Lead[Key] = Check[Key]
+	if(Row.get("scope") not in (None, "UNSPECIFIED")):
+		Lead.update(scope=Row["scope"], scope_state=Row["field_provenance"].get("scope", {}).get("state", "UNBOUND"))
+	if(Sources):
+		Lead["sources"] = Sources
+	if(Notes):
+		Note = Notes[0]
+		Pointer = {K: Note[K] for K in ("kind", "path", "locator", "source_id") if Note.get(K)}
+		# Do not clip a qualification off the end of a long note.
+		if(len(Note["content"]) <= 500):
+			Pointer["text"] = Note["content"]
+		else:
+			Pointer["read_full_note"] = True
+		Lead.update(candidate_note=Pointer, other_matching_notes=len(Notes) - 1)
+	else:
+		Lead["summary"] = Row["summary"]
+	Route = Row["experience"]
+	if(Route):
+		Lead["experience"] = {K: Route[K] for K in ("outcome", "failure_kind", "mechanism",
+			"lost_information", "failure_location", "not_applicable_to", "reconsider_when", "complementary_lemma") if Route.get(K)}
+	return Lead
 
 
 def bind_relations(project, Relations):

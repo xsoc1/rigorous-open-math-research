@@ -1,5 +1,39 @@
 # Release history
 
+## 2.4.0 (2026-12-13)
+
+Separate drafts from formal mathematical submissions. Display named external
+premises in the dependency map and use Lean Verify's reviewed submission seal.
+
+## 2.3.0 (local development, 2026-12-13)
+
+Optional reusable steps in the overview and brief link to selected evidence
+and identify limitations and reopening conditions. No change to proof inputs.
+
+## 2.2.0 (local development, 2026-12-12)
+
+On demand, turn a selected proof graph into a reader report, a standalone
+mathematical draft when supported, a dependency map and portable evidence.
+Keep delivery tools off the routine reasoning path.
+
+## 2.1.1 (local development, 2026-12-12)
+
+Keep short work local. Choose routes by the uncertainty they can resolve.
+Coordinate authorized independent work where dispatch is available, compare
+returned evidence with the consuming step and keep acceptance separate.
+Keep execution manuals out of assessments. In recovery, distinguish missing
+outcomes from changes to the declared input files.
+
+## 2.1.0 (local development, 2026-12-12)
+
+Distinguish questions, independent projects and continuations. Start a local
+repository with linked pages, in one pass for an already read short survey.
+Survey relevant primary and public project sources before choosing a route.
+Keep the reader's overview separate
+from the dependency map and job state. Load guidance by task. Data validation
+now warns about unknown provider requests and unsupervised jobs. Existing jobs,
+verification, sealed evidence and canonical receivers retain their contracts.
+
 ## 2.0.2 (local development, 2026-10-08)
 
 Retain the existing detached Windows supervisor and hide its background child

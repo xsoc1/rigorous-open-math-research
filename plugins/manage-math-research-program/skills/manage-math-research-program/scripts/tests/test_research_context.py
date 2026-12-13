@@ -48,6 +48,112 @@ class ContextTests(unittest.TestCase):
 	def quarantine(self):
 		return corrections.register_issue(self.Root, dict(issue_id="lost-uniformity", origin="internal", reporter="fixture-author", summary="An assumed uniform bound was not established.", targets=[dict(path=self.First["location"], sha256=self.First["sha256"])], evidence=[dict(path="basis.md", locator="line 1")]))
 
+	def reuse(self, Query, **Args):
+		return library.reuse_tools(self.Root, Query, self.Index, **Args)
+
+	def test_reuse_inline_cli_returns_located_step_without_reindex(self):
+		Script = [sys.executable, "-X", "utf8", library.__file__]
+		Project = ["--project", str(self.Root)]
+		Words = "移动尖峰 moving spike: test the tail beyond a fixed cutoff."
+		Add = [*Script, "annotate", *Project, "--tool", self.First["location"], "--text", Words,
+			"--locator", "proof of lemma 2, p. 8", "--kind", "obstruction"]
+		subprocess.run(Add, check=True, capture_output=True)
+		Get = [*Script, "reuse", *Project, "--query", "移动尖峰", "--index", self.Index]
+		Lead, = json.loads(subprocess.run(Get, check=True, capture_output=True).stdout)["hits"]
+		self.assertEqual(Lead["candidate_note"]["text"], Words)
+		self.assertEqual(Lead["candidate_note"]["locator"], "proof of lemma 2, p. 8")
+		self.assertEqual(Lead["sources"][0]["locator"], "line 1")
+		self.assertNotIn("candidate_note", self.query("移动尖峰")["hits"][0])
+		self.assertNotIn("candidate_note", self.reuse("dissipativity")["hits"][0])
+		self.assertNotEqual(subprocess.run(Add + ["--text-file", "basis.md"], capture_output=True).returncode, 0)
+
+	def test_reuse_shortlist_keeps_scope_and_failure_boundaries(self):
+		Route = experience.record_experience(self.Root, dict(outcome="failed", failure_kind="method_limit",
+			scope="fixed cutoff", conclusion="No uniform estimate by truncation.", mechanism="drifting peak",
+			reconsider_when=["A uniform tail bound"], not_applicable_to=["compact families"]))
+		for N in range(4):
+			library.save_card(self.Root, dict(content="Some other estimate."), f"instruments/example{N}.md")
+		library.make_index(self.Root, ["instruments"], self.Index)
+		self.assertEqual(len(self.reuse("estimate")["hits"]), 3)
+		self.assertGreater(len(self.query("estimate")["hits"]), 3)
+		with self.assertRaises(ValueError):
+			self.reuse("estimate", limit=4)
+		Hit, = self.reuse("drifting")["hits"]
+		self.assertEqual(Hit["location"], Route["location"])
+		self.assertEqual(Hit["experience"]["reconsider_when"], ["A uniform tail bound"])
+		self.assertEqual(Hit["experience"]["not_applicable_to"], ["compact families"])
+		Axis = dict(parameter_scope=dict(time="uniform"))
+		Local, = self.reuse("dissipativity", Context=Axis)["hits"]
+		self.assertEqual(len(Local["conditions"]), 2)
+		self.assertTrue(Local["missing_bridges"])
+		self.assertEqual(Local["scope_axes"][0]["state"], "DIFFERENT_RECORDED_SCOPE_CHECK_BRIDGE")
+		self.assertFalse(self.reuse("absent", Context=dict(goal="estimate"))["hits"])
+
+	def test_reuse_can_find_an_obligation_without_claiming_a_solution(self):
+		self.assertFalse(self.query("uniform")["hits"])
+		Hit, = self.reuse("uniform")["hits"]
+		self.assertEqual(Hit["matched_fields"], ["missing_bridges"])
+		self.assertIn("uniform", Hit["missing_bridges"][0])
+		self.assertEqual(Hit["sha256"], self.First["sha256"])
+		library.save_card(self.Root, dict(content="Changed proof."), Hit["location"], Hit["sha256"])
+		library.make_index(self.Root, ["instruments"], self.Index)
+		self.assertFalse(self.reuse("uniform")["hits"])
+
+	def test_reuse_from_annotation_to_independently_named_step(self):
+		Old = self.First
+		library.annotate(self.Root, Old["location"], text="integrate the energy inequality", locator="proof, line 1")
+		Lead, = self.reuse("integrate")["hits"]
+		Basis = dict(path=Lead["candidate_note"]["path"], locator="content")
+		Target = dict(path=Lead["location"], sha256=Lead["sha256"], role="card")
+		Step = library.save_card(self.Root, dict(title="Integrated estimate", content="Integrating the stated bound over a finite interval.",
+			conditions=["The bound is integrable on this interval."],
+			relations=[dict(kind="method_analogy", target=Target, basis=Basis)]), "instruments/integrated.md")
+		library.make_index(self.Root, ["instruments"], self.Index)
+		Hit, = self.reuse("integrated")["hits"]
+		self.assertEqual(Hit["location"], Step["location"])
+		Card = library.read_card(self.Root, Step["location"], IndexPath=self.Index)
+		Link, = context.relation_views(self.Root, Card, self.Index)
+		self.assertTrue(Link["binding_current"])
+		self.assertFalse(Link["impact_eligible"])
+		self.assertEqual(Link["target"]["path"], Old["location"])
+		self.assertEqual(self.reuse("integrate")["hits"][0]["candidate_note"], Lead["candidate_note"])
+
+	def test_reuse_skips_superseded_and_quarantined_notes_and_cards(self):
+		PathName = self.First["location"]
+		library.annotate(self.Root, PathName, text="oscillation " * 80)
+		Note = self.reuse("oscillation")["hits"][0]["candidate_note"]
+		self.assertNotIn("text", Note)
+		self.assertTrue(Note["read_full_note"])
+		self.assertTrue((self.Root / Note["path"]).is_file())
+		library.save_card(self.Root, dict(content="New argument."), PathName, self.First["sha256"])
+		self.assertEqual(self.reuse("oscillation")["verdict"], "STALE_INDEX")
+		library.make_index(self.Root, ["instruments"], self.Index)
+		self.assertFalse(self.reuse("oscillation")["hits"])
+		library.annotate(self.Root, PathName, text="rescaling")
+		self.assertTrue(self.reuse("rescaling")["hits"])
+		self.quarantine()
+		self.assertFalse(self.reuse("rescaling")["hits"])
+
+	def test_reuse_withholds_damaged_or_quarantined_basis_not_independent_step(self):
+		Input = self.Root / "original.txt"
+		Input.write_text("Original observation.", encoding="utf-8")
+		Source = library.capture_source(self.Root, Input, "https://example.org/p", "edition", "Paper")
+		SourceId = Source["source_id"]
+		library.annotate(self.Root, self.Second["location"], text="tangent scaling", SourceId=SourceId)
+		library.annotate(self.Root, self.Second["location"], text="independent tangent")
+		self.assertEqual(self.reuse("tangent scaling")["hits"][0]["candidate_note"]["source_id"], SourceId)
+		Raw = library.library_root(self.Root) / "sources" / SourceId / "raw.bin"
+		Raw.write_bytes(b"changed")
+		self.assertFalse(self.reuse("scaling")["hits"])
+		Raw.write_bytes(Input.read_bytes())
+		corrections.register_issue(self.Root, dict(issue_id="source-error", origin="internal", reporter="fixture",
+			summary="Source correction", targets=[dict(path=library.relative(self.Root, Raw), sha256=library.file_digest(Raw))],
+			evidence=[dict(path="basis.md", locator="line 1")]))
+		self.assertFalse(self.reuse("scaling")["hits"])
+		self.assertEqual(self.reuse("tangent")["hits"][0]["candidate_note"]["text"], "independent tangent")
+		(self.Root / "basis.md").write_text("Replaced source", encoding="utf-8")
+		self.assertFalse(self.reuse("dissipativity")["hits"])
+
 	def test_relevance_context_and_full_conditions_do_not_prove_application(self):
 		Result = self.query("semigroup", Context=dict(problem_ids=["P-S"], objects=dict(scalar_field="complex", dimension="infinite"), parameter_scope=dict(time="uniform")))
 		First = Result["hits"][0]

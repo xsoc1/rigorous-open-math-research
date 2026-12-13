@@ -1,6 +1,6 @@
 {
   "name": "rigorous-open-math-research",
-  "version": "2.0.1",
+  "version": "2.1.1",
   "description": "Develop and audit research-level mathematical arguments. Preserve precise scope, useful constructions and insights from successful and failed routes without a fixed phase or agent protocol.",
   "author": {
     "name": "xsoc1"
@@ -21,6 +21,6 @@
     "developerName": "xsoc1",
     "category": "Education & Research",
     "capabilities": [],
-    "defaultPrompt": "Advance this mathematical problem and preserve useful results, failed-route mechanisms and remaining gaps."
+    "defaultPrompt": "Prove or disprove the exact claim. If it remains open, give the strongest justified result, its proof and the remaining gap."
   }
 }

@@ -140,6 +140,8 @@ def recheck_manifest(ManifestPath):
 						require(Target[Key][ExpectedKey] == ExpectedValue, "expected statement extraction binding: " + ExpectedKey)
 				elif(Value != Target.get(Key)):
 					Reasons.append("extraction_binding:" + Key)
+			# Drop the compared graph and loop aliases before later full-manifest reads.
+			Extraction = Value = ExpectedValue = None
 		from verify_lean_project import PROBE_TEMPLATE, dependency_paths, derive_target, inspection_source, module_artifacts, root_result, source_imports
 		ModuleName = ".".join(Path(Target["file"]).with_suffix("").parts)
 		require(Target["module"] == ModuleName, "target module binding mismatch")

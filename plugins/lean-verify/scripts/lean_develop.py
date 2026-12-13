@@ -17,13 +17,15 @@ import re
 import shutil
 import subprocess
 import sys
+import time
 import uuid
 
-from lean_feedback import FeedbackSession, ProtocolFailure
-from lean_runtime import LeanRuntime, aggregate_results, background_options, full_output, hash_bytes, hash_json, mask_lean_source, now_iso, result_status, sha256_file, source_snapshot, tool_path, write_json
+from lean_feedback import FeedbackSession, LOADED_FEEDBACK_SHA256, ProtocolFailure
+from lean_runtime import _ArtifactBindingWindow, LOADED_RUNTIME_CODE_SHA256, LOADED_RUNTIME_SHA256, LeanRuntime, aggregate_results, background_options, current_python_code_hash, full_output, hash_bytes, hash_json, mask_lean_source, now_iso, python_code_identity, result_status, sha256_file, source_snapshot, tool_path, write_json
+from lean_feedback import LOADED_FEEDBACK_CODE_SHA256
 from lean_evidence import TOOL_NAMES, recheck_manifest
 from lean_routes import evaluate_routes
-from verify_lean_project import compile_local_tree, make_parser as verifier_parser, source_imports, valid_name, verify_project
+from verify_lean_project import PROBE_TEMPLATE, SCOPED_TYPE_ENCODING, TYPE_REPRESENTATIONS, compile_local_forest, compile_local_tree, make_parser as verifier_parser, requested_type_representation, source_imports, valid_name, validate_type_representation, verify_project
 
 
 SCRIPT_DIR = Path(__file__).resolve().parent
@@ -64,6 +66,9 @@ def tool_hashes():
 # Capture the process's code epoch, before any long-lived development session.
 # A new Session in this same interpreter cannot reload changed Python modules.
 LOADED_TOOL_HASHES = tool_hashes()
+LOADED_TOOL_HASHES.update({"lean_feedback.py": LOADED_FEEDBACK_SHA256, "lean_runtime.py": LOADED_RUNTIME_SHA256})
+LOADED_DEVELOP_CODE_SHA256 = hash_json(python_code_identity(sys._getframe().f_code))
+LOADED_DEVELOP_CODE_HASHES = {"lean_develop.py": LOADED_DEVELOP_CODE_SHA256, "lean_feedback.py": LOADED_FEEDBACK_CODE_SHA256, "lean_runtime.py": LOADED_RUNTIME_CODE_SHA256}
 
 
 def has_errors(Feedback):
@@ -100,6 +105,11 @@ def load_targets(Root, PathValue, TargetId=None):
 		if(not isinstance(Universes, list)):
 			raise ValueError("universes must be an array")
 		Contract["universes"] = [valid_name(Name) for Name in Universes]
+		Representation = requested_type_representation(Item)
+		if("type_representation" in Item):
+			Contract["type_representation"] = Representation
+		if("type_representation_sha256" in Item):
+			Contract["type_representation_sha256"] = Item["type_representation_sha256"]
 		for Key in ("definition_hashes", "type_sha256", "environment_sha256", "semantic_sha256", "semantic_environment_sha256", "input_file_hashes"):
 			if(Key in Item):
 				Contract[Key] = Item[Key]
@@ -215,16 +225,325 @@ class DevelopSession:
 		self.Runtime = Runtime
 		self.Timeout = Timeout
 		self.Feedback = FeedbackSession(Runtime, Timeout, Backend)
+		self.Feedback.enable_development_metadata_cache(self.LoadedToolHashes, LOADED_DEVELOP_CODE_HASHES, SCRIPT_DIR)
 		self.ImportPreparationCache = {}
 
 	def close(self):
 		self.Feedback.close()
 
 	def require_current_tools(self):
+		from lean_runtime import require_bound_python_sources
+		require_bound_python_sources()
 		if(hasattr(self, "Runtime")):
 			development_layout(self.Runtime.Root, self.Runtime.LogDir)
 		if(tool_hashes() != self.LoadedToolHashes):
 			raise ValueError("development code changed since process load; start a new Python process (LSP restart does not reload Python)")
+		if(current_python_code_hash(SCRIPT_DIR / "lean_develop.py") != LOADED_DEVELOP_CODE_SHA256):
+			raise ValueError("actually loaded development Python code differs from current source; start a new Python process")
+
+	def local_forest_epoch(self, Library):
+		from lean_runtime import CONFIGURATION_NAMES, RUNTIME_BINARY_NAMES, named_hashes
+		self.require_current_tools()
+		Environment = self.Runtime.environment()
+		if(Environment.get("lean_status") != "passed" or not Environment.get("prefix")):
+			raise ValueError("current forest compiler environment is unavailable")
+		BinaryHashes = named_hashes(Path(Environment["prefix"]), RUNTIME_BINARY_NAMES)
+		Configuration = named_hashes(self.Runtime.Root, CONFIGURATION_NAMES)
+		if(not BinaryHashes or BinaryHashes != Environment.get("binary_hashes") or Configuration != Environment.get("configuration_hashes")):
+			raise ValueError("current forest runtime/configuration bytes differ from the identified environment")
+		CommandFiles = [self.Runtime.Command[0], *[getattr(self.Runtime, Name) for Name in ("Lean", "Lake") if hasattr(self.Runtime, Name)]]
+		if(any(not Path(Name).is_file() for Name in CommandFiles)):
+			raise ValueError("current forest command executable bytes are unavailable")
+		CommandBindings = {str(Path(Name).resolve()): sha256_file(Name) for Name in CommandFiles}
+		return {"project": str(self.Runtime.Root.resolve()), "library": str(Library.resolve()), "command_binary_bindings": CommandBindings,
+			"sources": source_snapshot(self.Runtime.Root, [self.Runtime.LogDir]), "environment_sha256": Environment["sha256"],
+			"configuration_hashes": Configuration, "binary_hashes": BinaryHashes, "command": list(self.Runtime.Command),
+			"command_environment_sha256": hash_json(self.Runtime.command_env([Library])),
+			"search_paths": [str(Path(Value).resolve()) for Value in self.Runtime.SearchPaths],
+			"loaded_tool_hashes": dict(self.LoadedToolHashes), "loaded_code_hashes": dict(LOADED_DEVELOP_CODE_HASHES)}
+
+	def local_forest_inputs(self, Source, Library):
+		self.require_current_tools()
+		Raw = Source.read_bytes()
+		OldPaths = list(self.Runtime.SearchPaths)
+		self.Runtime.SearchPaths[:] = [Library.resolve(), *[Path(Value) for Value in OldPaths if Path(Value).resolve() != Library.resolve()]]
+		try:
+			Artifacts = self.import_identity(Raw.decode("utf-8"))
+			Summary = self.Feedback.MetadataCacheLastSummary
+			if(not isinstance(Summary, dict) or not Summary.get("manifest") or not Summary.get("producer_preconsumption_sha256")):
+				raise ProtocolFailure("complete compile-time transitive metadata inventory was not produced")
+			if(Raw != Source.read_bytes()):
+				raise ProtocolFailure("source changed during compile-time metadata binding")
+			return {"schema": "same-action-forest-input-binding/v1", "complete_transitive_inventory": True,
+				"source_sha256": hash_bytes(Raw), "producer_epoch_sha256": Summary["producer_preconsumption_sha256"],
+				"artifacts": {Name: {"path": str(Row["path"]), "sha256": Row["sha256"]} for Name, Row in Artifacts.items()}}
+		finally:
+			self.Runtime.SearchPaths[:] = OldPaths
+			self.require_current_tools()
+
+	def local_forest_input_guards(self):
+		"""Opt into both explicit phases without changing the public adapter arity."""
+		from verify_lean_project import ForestInputGuards
+		return ForestInputGuards(self.local_forest_inputs_many, self.local_forest_recheck_inputs_many)
+
+	def local_forest_inputs_many(self, Sources, Library, CheckInputs):
+		"""The original final-only entry; its phase and result schema are unchanged."""
+		return self._local_forest_inputs_batch(Sources, Library, CheckInputs, "final-forest-completion")
+
+	def local_forest_recheck_inputs_many(self, Sources, Library, CheckInputs, Deadline):
+		"""One fresh reuse-closure inventory, never a final forest completion."""
+		return self._local_forest_inputs_batch(Sources, Library, CheckInputs, "same-action-forest-recheck", AbsoluteDeadline=Deadline)
+
+	def _local_forest_inputs_batch(self, Sources, Library, CheckInputs, Phase, AbsoluteDeadline=None):
+		"""A phase-bound window with independent per-source consumption checks."""
+		if(type(Phase) is not str or Phase not in ("final-forest-completion", "same-action-forest-recheck")):
+			raise ProtocolFailure("invalid forest input batch phase")
+		from lean_feedback import metadata_reachable, validate_metadata_graph, import_name_key
+		from lean_runtime import host_path
+		Now = time.monotonic()
+		Deadline = Now + self.Timeout
+		if(AbsoluteDeadline is not None):
+			if(type(AbsoluteDeadline) not in (int, float) or not Now < AbsoluteDeadline <= Deadline):
+				raise ProtocolFailure("invalid shared forest input batch absolute deadline")
+			Deadline = AbsoluteDeadline
+		if(not callable(CheckInputs)):
+			raise ProtocolFailure("final forest input batch requires original compiler-time consumption checks")
+		def check_deadline():
+			Remaining = Deadline - time.monotonic()
+			if(Remaining <= 0):
+				raise ProtocolFailure("final forest input batch exceeded its action timeout")
+			return Remaining
+		check_deadline()
+		self.require_current_tools()
+		Sources = [Path(Source).resolve() for Source in Sources]
+		if(not Sources or len(set(Sources)) != len(Sources) or any(not Source.is_relative_to(self.Runtime.Root) or Source.suffix != ".lean" for Source in Sources)):
+			raise ProtocolFailure("final forest input batch requires unique current project sources")
+		RawSources = {}
+		for Source in Sources:
+			check_deadline()
+			RawSources[str(Source)] = Source.read_bytes()
+			check_deadline()
+		def check_sources(CheckDeadline):
+			check_deadline()
+			CheckDeadline()
+			self.require_current_tools()
+			for Source in Sources:
+				check_deadline()
+				CheckDeadline()
+				if(Source.read_bytes() != RawSources[str(Source)]):
+					raise ProtocolFailure("source changed during final forest input batch")
+			self.require_current_tools()
+			CheckDeadline()
+			check_deadline()
+		def compiler_context():
+			check_deadline()
+			self.require_current_tools()
+			Environment = self.Runtime.environment()
+			return {"sources": source_snapshot(self.Runtime.Root, [self.Runtime.LogDir]),
+				"environment_sha256": Environment["sha256"], "binary_hashes": Environment.get("binary_hashes"),
+				"configuration_hashes": Environment.get("configuration_hashes"), "command": list(self.Runtime.Command),
+				"search_paths": [str(Path(Value).resolve()) for Value in self.Runtime.SearchPaths],
+				"command_environment_sha256": hash_json(self.Runtime.command_env())}
+		def require_context(Expected):
+			Current = compiler_context()
+			if(Current["sources"] != Expected["sources"]):
+				raise ProtocolFailure("source changed during final forest compiler/metadata context switch")
+			if(Current != Expected):
+				raise ProtocolFailure("final forest compiler or metadata context changed")
+		CompilerContext = json.loads(json.dumps(compiler_context(), ensure_ascii=False))
+		Headers = [{"key": str(Source), "text": RawSources[str(Source)].decode("utf-8")} for Source in Sources]
+		def consume_projections(Result, ReadPaths, CheckDeadline):
+			if(not isinstance(Result, dict) or set(Result) != {"inventories", "projections", "batch_summary"}):
+				raise ProtocolFailure("incomplete final forest aggregate result")
+			Keys = [Header["key"] for Header in Headers]
+			Summary = Result["batch_summary"]
+			if(not isinstance(Summary, dict) or Summary.get("schema") != "development-import-metadata-multi-cache/v1"
+				or Summary.get("phase") != Phase or Summary.get("header_sha256") != hash_json(Headers)
+				or list(Result["inventories"]) != Keys or list(Result["projections"]) != Keys
+				or [Row.get("key") for Row in Summary.get("source_headers", [])] != Keys
+				or [Row.get("consumer") for Row in Summary.get("consumer_projections", [])] != Keys):
+				raise ProtocolFailure("final forest aggregate source/header identity mismatch")
+			def bound_file(Name, Digest):
+				check_deadline()
+				CheckDeadline()
+				File = Path(Name).resolve()
+				ReadFile = Path(ReadPaths.get(str(File), str(File))).resolve()
+				if(not File.is_relative_to(self.Runtime.LogDir) or not ReadFile.is_relative_to(self.Runtime.LogDir) or not ReadFile.is_file() or sha256_file(ReadFile) != Digest):
+					raise ProtocolFailure("final forest metadata evidence path or bytes changed")
+				Raw = ReadFile.read_bytes()
+				if(hash_bytes(Raw) != Digest):
+					raise ProtocolFailure("final forest metadata evidence changed during readback")
+				check_deadline()
+				return json.loads(Raw.decode("utf-8"))
+			BatchManifest = bound_file(Summary["manifest"], Summary["manifest_sha256"])
+			BatchSummaryPath = Summary["summary_manifest"]
+			ProducerRoots = [Row["name"] for Row in Summary["producer_imports"]]
+			AllRoots = [Row["name"] for Header in Summary["source_headers"] for Row in Header["root_imports"]]
+			validate_metadata_graph(BatchManifest, AllRoots + ProducerRoots)
+			ProducerKeys = metadata_reachable(BatchManifest, ProducerRoots)
+			Inputs, Consumers = {}, {}
+			ArtifactWindow = _ArtifactBindingWindow(check_deadline)
+			for Source, Header, Record in zip(Sources, Summary["source_headers"], Summary["consumer_projections"]):
+				check_sources(CheckDeadline)
+				Key = str(Source)
+				Projection = Result["projections"][Key]
+				if(Header.get("header_sha256") != hash_bytes(RawSources[Key])
+					or not isinstance(Projection, dict) or Projection.get("schema") != "development-import-metadata-projection/v1"
+					or Projection.get("phase") != Phase or Projection.get("consumer") != Key
+					or Projection.get("header_sha256") != Header["header_sha256"] or Projection.get("root_imports") != Header["root_imports"]
+					or Projection.get("header_execution") != Header["header_execution"]
+					or Projection.get("producer_imports") != Summary["producer_imports"]
+					or Projection.get("producer_preconsumption_sha256") != Summary["producer_preconsumption_sha256"]
+					or Projection.get("source_epoch_sha256") != Summary["source_epoch_sha256"]
+					or Projection.get("batch_manifest") != Summary["manifest"] or Projection.get("batch_manifest_sha256") != Summary["manifest_sha256"]
+					or Projection.get("batch_summary") != BatchSummaryPath or Record.get("manifest") != Projection.get("manifest")
+					or Record.get("manifest_sha256") != Projection.get("manifest_sha256") or Record.get("summary") != Projection.get("summary")):
+					raise ProtocolFailure("final forest source projection provenance mismatch")
+				if(bound_file(Record["summary"], Record["summary_sha256"]) != Projection):
+					raise ProtocolFailure("final forest per-source summary sidecar changed")
+				Modules = bound_file(Record["manifest"], Record["manifest_sha256"])
+				CandidateRoots = [Row["name"] for Row in Header["root_imports"]]
+				CandidateKeys = metadata_reachable(BatchManifest, CandidateRoots)
+				ExpectedModules = []
+				ProjectionKeys = CandidateKeys | ProducerKeys
+				for Module in BatchManifest:
+					check_deadline()
+					NameKey = import_name_key(Module["name"])
+					if(NameKey in ProjectionKeys):
+						Copied = json.loads(json.dumps(Module, ensure_ascii=False))
+						Copied["provider_scopes"] = (["candidate"] if NameKey in CandidateKeys else []) + (["metadata-producer"] if NameKey in ProducerKeys else [])
+						ExpectedModules.append(Copied)
+				validate_metadata_graph(Modules, CandidateRoots + ProducerRoots)
+				if(Modules != ExpectedModules or Projection.get("module_count") != len(Modules)
+					or Projection.get("candidate_provider_count") != len(CandidateKeys) or Projection.get("metadata_producer_provider_count") != len(ProducerKeys)):
+					raise ProtocolFailure("final forest per-source projection is not its exact original closure")
+				ExpectedPaths = {}
+				for Module in Modules:
+					Prefix = "metadata-producer:" if "candidate" not in Module["provider_scopes"] else ""
+					for Index, Part in enumerate(Module["parts"]):
+						check_deadline()
+						Name = Prefix + Module["module"] + ("", ".server", ".private")[Index]
+						if(Name in ExpectedPaths and ExpectedPaths[Name] != str(host_path(Part))):
+							raise ProtocolFailure("ambiguous final forest source artifact key")
+						ExpectedPaths[Name] = str(host_path(Part))
+						if(Module["ir"] is not None):
+							IrName = Prefix + Module["module"] + ".ir"
+							if(IrName in ExpectedPaths and ExpectedPaths[IrName] != str(host_path(Module["ir"]))):
+								raise ProtocolFailure("ambiguous final forest source interpreter key")
+							ExpectedPaths[IrName] = str(host_path(Module["ir"]))
+				if(Result["inventories"][Key] != ExpectedPaths):
+					raise ProtocolFailure("final forest source artifacts differ from its independent projection")
+				Artifacts = {}
+				for Name, NamePath in ExpectedPaths.items():
+					check_deadline()
+					Artifacts[Name] = {"path": NamePath, "sha256": ArtifactWindow.bind(NamePath, True)["sha256"]}
+					check_deadline()
+				Inputs[Key] = {"schema": "same-action-forest-input-binding/v1", "complete_transitive_inventory": True,
+					"source_sha256": hash_bytes(RawSources[Key]), "producer_epoch_sha256": Projection["producer_preconsumption_sha256"], "artifacts": Artifacts}
+				Consumers[Key] = {"manifest": {"path": Record["manifest"], "sha256": Record["manifest_sha256"]},
+					"summary": {"path": Record["summary"], "sha256": Record["summary_sha256"]}}
+			ArtifactWindow.finish()
+			check_sources(CheckDeadline)
+			# The verifier owns the original compiler-time Seal.inputs. Compare
+			# the independently consumed values before producer completion/commit.
+			# Metadata traversal owns the inserted-library context. The original
+			# verifier callback must observe exactly the original compiler context.
+			require_context(MetadataContext)
+			self.Runtime.SearchPaths[:] = OldPaths
+			try:
+				require_context(CompilerContext)
+				CheckInputs(json.loads(json.dumps(Inputs, ensure_ascii=False)), CheckDeadline)
+			finally:
+				try:
+					require_context(CompilerContext)
+				finally:
+					self.Runtime.SearchPaths[:] = MetadataPaths
+				require_context(MetadataContext)
+			check_sources(CheckDeadline)
+			return {"inputs": Inputs, "consumers": Consumers}
+		OldPaths = list(self.Runtime.SearchPaths)
+		MetadataPaths = [Library.resolve(), *[Path(Value) for Value in OldPaths if Path(Value).resolve() != Library.resolve()]]
+		MetadataContext = None
+		try:
+			require_context(CompilerContext)
+			self.Runtime.SearchPaths[:] = MetadataPaths
+			MetadataContext = json.loads(json.dumps(compiler_context(), ensure_ascii=False))
+			check_sources(check_deadline)
+			if(Phase == "final-forest-completion"):
+				Result = self.Feedback.inventory_many(Headers, check_sources, Deadline, consume_projections)
+			else:
+				Result = self.Feedback.inventory_many(Headers, check_sources, Deadline, consume_projections, Phase=Phase)
+			check_sources(check_deadline)
+			if(not isinstance(Result, dict) or set(Result) != {"inventories", "projections", "batch_summary", "consumed"}):
+				raise ProtocolFailure("incomplete final forest consumed aggregate result")
+			Summary, Consumed = Result["batch_summary"], Result["consumed"]
+			Keys = [Header["key"] for Header in Headers]
+			if(not isinstance(Consumed, dict) or set(Consumed) != {"inputs", "consumers"}
+				or list(Consumed["inputs"]) != Keys or list(Consumed["consumers"]) != Keys):
+				raise ProtocolFailure("final forest consumption returned inexact source set")
+			BatchSummaryPath = Path(Summary["summary_manifest"]).resolve()
+			if(not BatchSummaryPath.is_relative_to(self.Runtime.LogDir)):
+				raise ProtocolFailure("final forest aggregate summary escaped output directory")
+			SummaryRaw = BatchSummaryPath.read_bytes()
+			if(json.loads(SummaryRaw.decode("utf-8")) != Summary):
+				raise ProtocolFailure("final forest aggregate summary differs from its actual sidecar")
+			Evidence = {"batch_manifest": {"path": Summary["manifest"], "sha256": Summary["manifest_sha256"]},
+				"batch_summary": {"path": str(BatchSummaryPath), "sha256": hash_bytes(SummaryRaw)}, "consumers": Consumed["consumers"]}
+			Rows = [Evidence["batch_manifest"], Evidence["batch_summary"]]
+			for Consumer in Evidence["consumers"].values():
+				Rows.extend([Consumer["manifest"], Consumer["summary"]])
+			for Row in Rows:
+				check_deadline()
+				File = Path(Row["path"]).resolve()
+				if(not File.is_relative_to(self.Runtime.LogDir) or not File.is_file() or sha256_file(File) != Row["sha256"]):
+					raise ProtocolFailure("final forest published metadata evidence changed")
+			check_sources(check_deadline)
+			Schema = "same-action-forest-final-input-batch/v1" if Phase == "final-forest-completion" else "same-action-forest-recheck-input-batch/v1"
+			return {"schema": Schema, "phase": Phase, "inputs": Consumed["inputs"], "evidence": Evidence}
+		finally:
+			try:
+				if(MetadataContext is not None):
+					require_context(MetadataContext)
+			finally:
+				self.Runtime.SearchPaths[:] = OldPaths
+			require_context(CompilerContext)
+			self.require_current_tools()
+			check_deadline()
+	def require_forest_epoch(self, Epoch):
+		try:
+			if(not isinstance(Epoch, dict) or not isinstance(Epoch.get("library"), str) or not isinstance(Epoch.get("search_paths"), list)):
+				raise ValueError("complete forest compilation epoch is unavailable")
+			Library = Path(Epoch["library"]).resolve()
+			BeforePaths = [str(Path(Name).resolve()) for Name in Epoch["search_paths"]]
+			# Compilation uses ExtraPaths=[Library]. Preparation then inserts
+			# exactly that library once; all other command/environment bytes stay bound.
+			AfterPaths = [str(Library), *BeforePaths]
+			if([str(Path(Name).resolve()) for Name in self.Runtime.SearchPaths] != AfterPaths):
+				raise ValueError("prepared forest search paths differ from the compile-time insertion")
+			OldPaths = list(self.Runtime.SearchPaths)
+			try:
+				self.Runtime.SearchPaths[:] = [Path(Name) for Name in BeforePaths]
+				Current = self.local_forest_epoch(Library)
+			finally:
+				self.Runtime.SearchPaths[:] = OldPaths
+			if(Current != Epoch or hash_json(self.Runtime.command_env()) != Epoch["command_environment_sha256"]):
+				raise ValueError("complete forest compilation epoch or current command executable bytes changed")
+		except (OSError, ValueError, TypeError, KeyError, RuntimeError) as Error:
+			raise ProtocolFailure(str(Error)) from Error
+
+	def require_forest_inventory(self, Commands, Inventory):
+		Current = {str(Path(Row["path"]).resolve()): Row["sha256"] for Row in Inventory.values()}
+		for Command in Commands:
+			Bindings = Command.get("artifact_bindings") if Command.get("kind") == "development_forest_seal" else Command.get("forest_artifact_bindings")
+			if(Bindings is None):
+				continue
+			Epoch = Command.get("compilation_epoch") if Command.get("kind") == "development_forest_seal" else Command.get("forest_compilation_epoch")
+			self.require_forest_epoch(Epoch)
+			for Name, Digest in Bindings.items():
+				if((Digest is None and Path(Name).exists()) or (Digest is not None and (Current.get(Name) != Digest or not Path(Name).is_file() or sha256_file(Name) != Digest))):
+					raise ProtocolFailure("current complete inventory differs from compile-time forest input/object bytes")
+			self.require_forest_epoch(Epoch)
+
 
 	def prepare_imports(self, Source, Directory):
 		Discovery = self.Runtime.source_dependencies(Source, Directory, self.Timeout)
@@ -237,32 +556,36 @@ class DevelopSession:
 		Cached = self.ImportPreparationCache.get(CacheKey)
 		if(Cached):
 			CurrentImports = self.import_identity(Source.read_text(encoding="utf-8"))
-			if(CurrentImports == Cached["inventory"] and all(Path(Name).is_file() and self.Feedback.HashCache.digest(Name) == Digest for Name, Digest in Cached["artifacts"].items())):
+			if(CurrentImports == Cached["inventory"] and all(Path(Name).is_file() and sha256_file(Name) == Digest for Name, Digest in Cached["artifacts"].items())):
 				for Library in Cached["libraries"]:
 					if(Library not in self.Runtime.SearchPaths):
 						self.Runtime.SearchPaths.insert(0, Library)
-				Commands.append({"status": "passed", "exit_code": 0, "kind": "development_import_cache", "scope": "current source/environment/artifact bindings; final roots still require fresh verification", "cache_key": CacheKey})
+				self.require_forest_inventory([{"kind": "development_import_cache", "forest_artifact_bindings": Cached.get("forest_artifact_bindings", {}), "forest_compilation_epoch": Cached.get("forest_compilation_epoch")}], CurrentImports)
+				Commands.append({"status": "passed", "exit_code": 0, "kind": "development_import_cache", "scope": "current source/environment/artifact bindings; final roots still require fresh verification", "cache_key": CacheKey,
+					"forest_artifact_bindings": Cached.get("forest_artifact_bindings", {}), "forest_compilation_epoch": Cached.get("forest_compilation_epoch")})
 				return Commands
 		Libraries = []
-		for FilePath in Sources:
-			if(FilePath is not None):
-				# Lean resolves one module-directory prefix in the first search root.
-				# All local imports must therefore share one complete fresh library.
-				Library, Compilation = compile_local_tree(self.Runtime, FilePath, Directory / "local-imports", self.Timeout)
-				Commands.extend(Compilation)
-				if(aggregate_results(Compilation)["status"] != "passed"):
-					return Commands
-				if(Library not in Libraries):
-					self.Runtime.SearchPaths.insert(0, Library)
-					Libraries.append(Library)
+		LocalSources = [FilePath for FilePath in Sources if FilePath is not None]
+		if(LocalSources):
+			WorkDir = Directory / "local-imports" / uuid.uuid4().hex
+			Library, Compilation = compile_local_forest(self.Runtime, LocalSources, WorkDir, self.Timeout,
+				lambda: self.local_forest_epoch(WorkDir / "lib"), self.local_forest_inputs, self.local_forest_input_guards())
+			Commands.extend(Compilation)
+			if(aggregate_results(Compilation)["status"] != "passed"):
+				return Commands
+			self.Runtime.SearchPaths.insert(0, Library)
+			Libraries.append(Library)
 		if(Libraries):
 			Artifacts = self.import_identity(Source.read_text(encoding="utf-8"))
-			self.ImportPreparationCache[CacheKey] = {"libraries": Libraries, "artifacts": {Item["path"]: Item["sha256"] for Item in Artifacts.values()}, "inventory": Artifacts}
+			self.require_forest_inventory(Commands, Artifacts)
+			ForestParts = {Name: Digest for Command in Commands if Command.get("kind") == "development_forest_seal" for Name, Digest in Command["artifact_bindings"].items()}
+			ForestEpoch = next(Command["compilation_epoch"] for Command in Commands if Command.get("kind") == "development_forest_seal")
+			self.ImportPreparationCache[CacheKey] = {"libraries": Libraries, "artifacts": {Item["path"]: Item["sha256"] for Item in Artifacts.values()}, "inventory": Artifacts, "forest_artifact_bindings": ForestParts, "forest_compilation_epoch": json.loads(json.dumps(ForestEpoch))}
 		return Commands
 
 	def import_identity(self, Text):
 		Inventory = self.Feedback.inventory(self.Feedback.import_header(Text))
-		return {Name: {"path": PathValue, "sha256": self.Feedback.HashCache.digest(PathValue)} for Name, PathValue in Inventory.items()}
+		return {Name: {"path": PathValue, "sha256": sha256_file(PathValue)} for Name, PathValue in Inventory.items()}
 
 	def trial(self, FileName, Candidate):
 		self.require_current_tools()
@@ -286,14 +609,17 @@ class DevelopSession:
 		else:
 			try:
 				Imports = self.import_identity(Text)
+				self.require_forest_inventory(Commands, Imports)
 				CurrentPaths = {Name: Item["path"] for Name, Item in Imports.items()}
 				if(self.Feedback.ImportInventory and self.Feedback.ImportInventory != CurrentPaths):
 					# The LSP process inherited its LEAN_PATH at launch. Replacing a
 					# prepared library or adding a shadow must refresh that context.
 					self.Feedback.query({"action": "restart"})
 				Feedback = self.Feedback.query({"action": "diagnostics", "file": str(FilePath.relative_to(self.Runtime.Root)), "text": Text})
-				if(Imports != self.import_identity(Text)):
+				FinalImports = self.import_identity(Text)
+				if(Imports != FinalImports):
 					Feedback.update(status="stale", reason="import resolution or artifacts changed during candidate feedback")
+				self.require_forest_inventory(Commands, FinalImports)
 			except (OSError, ProtocolFailure) as Error:
 				Imports = {}
 				Feedback = {"status": "unavailable", "reason": str(Error), "exact_root_passed": False}
@@ -302,6 +628,7 @@ class DevelopSession:
 		if(tool_hashes() != self.LoadedToolHashes):
 			Feedback.update(status="stale", reason="development code changed during feedback; start a new Python process")
 		Receipt = {"schema": "lean-development-trial/v1", "created_at": now_iso(), "project_root": str(self.Runtime.Root), "file": str(FilePath.relative_to(self.Runtime.Root)), "candidate": str(CandidatePath), "candidate_sha256": hash_bytes(Raw), "disk_sha256": DiskHash, "input_hashes": Initial, "environment_sha256": self.Runtime.environment()["sha256"], "import_artifacts": Imports, "tool_hashes": self.LoadedToolHashes, "feedback": Feedback, "preparation_commands": Commands, "search_paths": [str(Item) for Item in self.Runtime.SearchPaths], "exact_root_passed": False}
+		Receipt["development_import_metadata"] = self.Feedback.MetadataCacheLastSummary
 		Receipt["receipt_sha256"] = hash_json(Receipt)
 		ReceiptPath = Directory / "trial.json"
 		write_json(ReceiptPath, Receipt)
@@ -332,6 +659,7 @@ class DevelopSession:
 			self.Runtime.SearchPaths = [Path(Item) for Item in Receipt["search_paths"]]
 			if(self.import_identity(Raw.decode("utf-8")) != Receipt["import_artifacts"]):
 				raise ValueError("import resolution or artifacts changed; run a fresh trial")
+			self.require_forest_inventory(Receipt.get("preparation_commands", []), Receipt["import_artifacts"])
 			self.require_current_tools()
 			# Environment and actual import queries can take time. Recheck editor
 			# inputs after them, immediately before the atomic compare-and-write.
@@ -340,13 +668,15 @@ class DevelopSession:
 			FinalRaw = FilePath.read_bytes() if FilePath.is_file() else None
 			if((hash_bytes(FinalRaw) if FinalRaw is not None else None) != Receipt["disk_sha256"]):
 				raise ValueError("destination changed during save; merge and retry")
+			self.require_forest_inventory(Receipt.get("preparation_commands", []), Receipt["import_artifacts"])
 			Workflow.atomic_write(FilePath, Raw, CurrentRaw)
 		Result = {"status": "saved", "file": str(FilePath), "source_sha256": sha256_file(FilePath), "trial": str(Path(ReceiptPath).resolve()), "exact_root_passed": False, "scope": "fresh candidate atomically saved; exact statement and axiom verification still required"}
 		write_json(Path(ReceiptPath).with_name("save.json"), Result)
 		return Result
 
-	def probe(self, Names, Imports):
+	def probe(self, Names, Imports, TypeRepresentation="flat-pp-all"):
 		self.require_current_tools()
+		TypeRepresentation = requested_type_representation({"type_representation": TypeRepresentation})
 		Names = [valid_name(Name) for Name in Names]
 		Imports = [valid_name(Name) for Name in Imports]
 		if(not Names):
@@ -354,20 +684,42 @@ class DevelopSession:
 		Directory = self.Runtime.LogDir / "probes" / uuid.uuid4().hex
 		Directory.mkdir(parents=True)
 		Source = Directory / "Interface.lean"
-		Code = "import Lean\n" + "".join("import " + Name + "\n" for Name in Imports)
+		Code = "prelude\nimport Lean.Elab.BuiltinEvalCommand\nimport Lean.Elab.Command\nimport Lean.PrettyPrinter\nimport Lean.Environment\nimport Lean.Data.Json.FromToJson\nimport Lean.Data.Json.Printer\n" + "".join("import " + Name + "\n" for Name in Imports)
 		Code += "open Lean Elab Command Meta\n"
+		if(TypeRepresentation == SCOPED_TYPE_ENCODING):
+			Template = PROBE_TEMPLATE.read_text(encoding="utf-8").expandtabs(2)
+			if(not Template.startswith("import Lean\n")):
+				raise ValueError("unsupported maintained probe header")
+			Code = Code.removesuffix("open Lean Elab Command Meta\n") + "import Lean.Util.CollectAxioms\n" + Template[len("import Lean\n"):]
 		for Name in Names:
-			Code += ("run_cmd do\n  let Environment := (← getEnv).setExporting false\n  let Name := `" + Name + "\n  let some Info := Environment.checked.get.find? Name | throwError \"requested declaration is absent\"\n  let FullType ← liftTermElabM <| withOptions (fun Options => " + TYPE_PRINT_OPTIONS + ") (do\n    let Printed := (← ppExpr Info.type).pretty\n    if Printed.contains '⋯' then throwError \"type pretty-printing omitted terms; complete readable type unavailable\"\n    return Printed)\n  let Module := (Environment.getModuleIdxFor? Name).bind fun Index => Environment.header.moduleNames[Index.toNat]?\n  IO.println (\"LEAN_DEVELOP_DECL \" ++ (Json.mkObj [(\"name\", toJson Name.toString), (\"actual_type\", toJson FullType), (\"module\", toJson (Module.map Lean.Name.toString)), (\"universes\", toJson (Info.levelParams.map Lean.Name.toString))]).compress)\n")
+			if(TypeRepresentation == SCOPED_TYPE_ENCODING):
+				Code += "run_cmd do\n  let Environment := (← getEnv).setExporting false\n  let Name := `" + Name + "\n  let some Info := Environment.checked.get.find? Name | throwError \"requested declaration is absent\"\n  let View ← liftTermElabM <| withOptions LeanVerifyV2.complete_options <| LeanVerifyV2.build_complete_view Info.type Info.levelParams Name\n  let Module := (Environment.getModuleIdxFor? Name).bind fun Index => Environment.header.moduleNames[Index.toNat]?\n  IO.println (\"LEAN_DEVELOP_DECL \" ++ (Json.mkObj [(\"name\", toJson Name.toString), (\"actual_type\", toJson View.Text), (\"module\", toJson (Module.map Lean.Name.toString)), (\"universes\", toJson (Info.levelParams.map Lean.Name.toString)), (\"type_expression\", LeanVerifyV2.expr_json Info.type), (\"type_representation\", toJson \"lean-kernel-scope-dag-v1\"), (\"type_view\", View.Data)]).compress)\n"
+			else:
+				Code += ("run_cmd do\n  let Environment := (← getEnv).setExporting false\n  let Name := `" + Name + "\n  let some Info := Environment.checked.get.find? Name | throwError \"requested declaration is absent\"\n  let FullType ← liftTermElabM <| withOptions (fun Options => " + TYPE_PRINT_OPTIONS + ") (do\n    let Printed := (← ppExpr Info.type).pretty\n    if Printed.contains '⋯' then throwError \"type pretty-printing omitted terms; complete readable type unavailable\"\n    return Printed)\n  let Module := (Environment.getModuleIdxFor? Name).bind fun Index => Environment.header.moduleNames[Index.toNat]?\n  IO.println (\"LEAN_DEVELOP_DECL \" ++ (Json.mkObj [(\"name\", toJson Name.toString), (\"actual_type\", toJson FullType), (\"module\", toJson (Module.map Lean.Name.toString)), (\"universes\", toJson (Info.levelParams.map Lean.Name.toString))]).compress)\n")
 		Source.write_text(Code, encoding="utf-8", newline="\n")
 		Commands = self.prepare_imports(Source, Directory)
 		if(aggregate_results(Commands)["status"] == "passed"):
-			Commands.append(self.Runtime.execute([tool_path(Source, self.Runtime.Command)], self.Timeout))
+			try:
+				ProbeImports = self.import_identity(Code)
+				self.require_forest_inventory(Commands, ProbeImports)
+				Commands.append(self.Runtime.execute([tool_path(Source, self.Runtime.Command)], self.Timeout))
+				FinalImports = self.import_identity(Code)
+				if(ProbeImports != FinalImports):
+					Commands.append({"status": "stale", "exit_code": None, "reason": "import artifacts changed during interface probe", "exact_root_passed": False})
+				self.require_forest_inventory(Commands, FinalImports)
+			except (OSError, ProtocolFailure) as Error:
+				Commands.append({"status": "unavailable", "exit_code": None, "reason": str(Error), "exact_root_passed": False})
 		Declarations = []
 		if(Commands):
 			for Line in full_output(Commands[-1]).splitlines():
 				if(Line.startswith("LEAN_DEVELOP_DECL ")):
 					Declarations.append(json.loads(Line[len("LEAN_DEVELOP_DECL "):]))
-		Readable = all(isinstance(Item.get("actual_type"), str) and Item["actual_type"].strip() and "⋯" not in Item["actual_type"] for Item in Declarations)
+		Readable = all(isinstance(Item.get("actual_type"), str) and Item["actual_type"].strip() and Item["actual_type"] != "failed to pretty print expression (use 'set_option pp.rawOnError true' for raw representation)" and "⋯" not in Item["actual_type"] for Item in Declarations)
+		if(TypeRepresentation == SCOPED_TYPE_ENCODING):
+			Readable = Readable and [Item.get("name") for Item in Declarations] == Names
+			for Item in Declarations:
+				Digest = validate_type_representation(dict(Item, declaration=Item.get("name")), {"type_representation": TypeRepresentation})
+				Item["type_representation_sha256"] = Digest
 		Result = {"status": "checked" if aggregate_results(Commands)["status"] == "passed" and len(Declarations) == len(Names) and Readable else "incomplete", "declarations": Declarations, "probe_source": str(Source), "commands": Commands, "environment_sha256": self.Runtime.environment()["sha256"], "exact_root_passed": False, "scope": "actual installed-environment type/interface query; not a proof"}
 		if(tool_hashes() != self.LoadedToolHashes):
 			Result.update(status="incomplete", reason="development code changed during the interface probe; start a new Python process")
@@ -437,6 +789,7 @@ def verify_targets(Arguments):
 			Argv += ["--semantic-audit", str((Root / Audit).resolve())]
 		Manifest, ManifestPath = verify_project(verifier_parser().parse_args(Argv))
 		Results.append({"id": Id, "declaration": Contract["declaration"], "manifest": str(ManifestPath), "manifest_sha256": sha256_file(ManifestPath), "exact_root_passed": False, "machine": Manifest["machine"], "root_closure": Manifest["root_closure"], "semantic": Manifest["semantic"]})
+		del Manifest  # Release the full expression graph before terminal evidence reads.
 	# Earlier root checks cannot authorize the later combined result. Observe a
 	# common input/version epoch on both sides of one terminal pass over all roots.
 	Before = batch_input_snapshot(Runtime, ListPath, Targets)
@@ -549,7 +902,10 @@ def serve(Session):
 			elif(Action == "save"):
 				Result = Session.save(Request["receipt"])
 			elif(Action == "probe"):
-				Result = Session.probe(Request["names"], Request.get("imports", []))
+				if("type_representation" in Request):
+					Result = Session.probe(Request["names"], Request.get("imports", []), Request["type_representation"])
+				else:
+					Result = Session.probe(Request["names"], Request.get("imports", []))
 			elif(Action == "search"):
 				Result = search_sources(Session.Runtime, Request["query"], Request.get("limit", 20))
 			elif(Action == "feedback"):
@@ -584,6 +940,7 @@ def make_parser():
 	Probe = Sub.add_parser("probe")
 	Probe.add_argument("--name", action="append", required=True)
 	Probe.add_argument("--import", dest="imports", action="append", default=[])
+	Probe.add_argument("--type-representation", choices=TYPE_REPRESENTATIONS, default=None)
 	Trial = Sub.add_parser("trial")
 	Trial.add_argument("--file", required=True)
 	Trial.add_argument("--candidate", required=True)
@@ -626,7 +983,7 @@ def main():
 						Item["interface"] = Session.probe([Item["candidate_name"]], [Item["module"]])
 			write_json(Runtime.LogDir / "search-result.json", Result)
 		elif(Arguments.action == "probe"):
-			Result = Session.probe(Arguments.name, Arguments.imports)
+			Result = Session.probe(Arguments.name, Arguments.imports, Arguments.type_representation) if Arguments.type_representation is not None else Session.probe(Arguments.name, Arguments.imports)
 		elif(Arguments.action == "trial"):
 			Result = Session.trial(Arguments.file, Arguments.candidate)
 		elif(Arguments.action == "save"):

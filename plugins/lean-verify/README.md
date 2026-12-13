@@ -5,6 +5,29 @@ incremental candidate feedback and durable per-root jobs. Exact verification
 continues to compare independently authored intended types and inspect
 transitive axioms, current modules and semantic review separately.
 
+## Submitting mathematics
+
+Use the [submission guide](skills/lean-verify/references/v2-submission.md)
+to bind each claim to its checked theorem. A fresh reader translates the
+types; a second reviewer checks the mathematics, citations and coverage.
+The local seal distinguishes strict results from deductions that require
+named external premises. It never changes an exact-root verdict.
+
+## Local Source38 integration (2.2.4)
+
+The working tree contains the Source38 compound-metadata source and the public
+two-import DiscoverImports header inherited from the 2.2.4 candidate.
+Full Source38 integration acceptance remains separate. Historical
+source reviews and frozen-run results retain their original versions and scope.
+
+The default exact type display remains flat strict `pp.all`. Select the
+[complete scoped display](skills/lean-verify/references/v2-verification.md#optional-complete-scoped-type-representation)
+explicitly. Development metadata can negotiate
+[compound requests](skills/lean-verify/references/v2-development.md#metadata-reuse-and-compound-requests);
+scalar/custom transport calls and existing job/run APIs remain available.
+For the unchanged original197 selection and the separate 45 + 2 added methods,
+read [additional coverage](skills/lean-verify/references/v2-development.md#additional-source38-coverage).
+
 ## Structure
 
 - `skills/lean-verify/SKILL.md` - the verification workflow skill.
@@ -44,6 +67,6 @@ python scripts/verify_lean_project.py --project <lean-project> --build --output 
 
 ## Version
 
-- 2.1.0 (local development): connected proof-development mode, with the existing
-  exact verifier and v2 evidence format. A source version does not assert release
-  or installation. [Release history](skills/lean-verify/references/changelog.md).
+- 2.3.0. See the
+  [Source38 baseline](#local-source38-integration-224) and
+  [release history](skills/lean-verify/references/changelog.md).

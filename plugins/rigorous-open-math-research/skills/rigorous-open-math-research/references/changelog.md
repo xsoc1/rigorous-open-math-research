@@ -1,5 +1,16 @@
 # Release history
 
+## 2.1.1 (2026-12-12)
+
+Specify what the reader must receive, not a fixed reasoning strategy. Preserve
+the exact target, useful partial results and the boundaries of review.
+
+## 2.1.0 (local development, 2026-12-12)
+
+Focus on decisive proof steps, lost constraints and matching witnesses.
+Keep the original target when changing methods. Distinguish an obstruction
+to a method from a disproof. Separate blind formal readback from comparison.
+
 ## 2.0.1 (working tree, 2026-09-20)
 
 Require isolated verification contexts and retain explicit analytic/formal gaps and scoped correction evidence.

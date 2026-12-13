@@ -30,6 +30,33 @@ uncertain. The helper neither fetches papers nor certifies OCR or comprehension.
 Source IDs retain the version and exact captured bytes; repeated identical
 captures reuse them. Earlier 1.x source IDs are unchanged.
 
+## Save the move, not a second paper summary
+
+If the useful part is inside a proof, annotate the indexed card once. Name
+the obstacle, the move and the exact passage. Keep a distinctive original
+term when it helps someone search across languages.
+
+```text
+python LIBRARY annotate --project PROJECT --tool tools/circuit.md --kind technique --locator "Lemma 2.2 proof, pp. 8-9" --text "Only a convex Euclidean patch: use tangent rescaling at a relative interior point. 凸区域, 切向放缩."
+python LIBRARY reuse --project PROJECT --query "切向放缩"
+```
+
+Use the actual edition and card, with `--source-id` for a captured paper and
+`--expected-sha256` for the version read. Use `--text-file` instead of inline
+text for longer notes. No reindex after annotation. A counterexample should
+say which step it defeats and when to retry; use an experience card for a
+substantial failure (`mechanism`, `failure_location`, `reconsider_when`).
+
+When another problem actually uses the step, or needs to cite it separately,
+use `card` below and reindex. Name the precise result and conditions, original
+locator and proof of any extension. Keep the old statement intact. Cite the
+use site, not just a proposed application. For earlier attribution discovered
+later add a dated source annotation; handle mathematical errors separately.
+Use [typed relations](task-context.md#typed-author-supplied-relations) for
+origins: a borrowed idea is not a premise. If a lemma is still required,
+declare the real dependency as well. Keep the consumer's ID and the step
+it used on the existing map, not a duplicate paper-level graph.
+
 ## Small cards and free annotations
 
 Existing Markdown cards can be indexed without rewriting them. For a new card,

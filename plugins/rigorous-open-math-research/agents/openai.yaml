@@ -1,7 +1,7 @@
 interface:
   display_name: "Rigorous Open Math Research"
   short_description: "Proofs, counterexamples and reusable research insight"
-  default_prompt: "Use $rigorous-open-math-research to advance this mathematical problem and preserve useful results, failed-route mechanisms and remaining gaps."
+  default_prompt: "Use $rigorous-open-math-research to prove or disprove the exact claim, preserving partial results and any remaining gap."
   icon_small: skills/rigorous-open-math-research/assets/icon.svg
   icon_large: skills/rigorous-open-math-research/assets/icon.svg
 policy:

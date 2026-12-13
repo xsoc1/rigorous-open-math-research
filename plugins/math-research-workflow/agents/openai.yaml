@@ -1,7 +1,7 @@
 interface:
   display_name: "Math Research Workflow"
-  short_description: "Long-term mathematics research, tools and continuity"
-  default_prompt: "Use $math-research-workflow to coordinate the project, retrieve relevant knowledge, advance useful research and preserve its current understanding."
+  short_description: "Start, continue and hand over mathematics research"
+  default_prompt: "Use $math-research-workflow to carry out my brief and deliver the strongest supported result, evidence and exact gaps."
 policy:
   products:
   - chatgpt

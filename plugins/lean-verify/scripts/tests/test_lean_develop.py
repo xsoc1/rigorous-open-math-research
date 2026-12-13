@@ -16,7 +16,7 @@ from unittest.mock import patch
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 from lean_develop import DEVELOP_TOOLS, DevelopSession, declarations_in_file, development_layout, feedback_passed, load_targets, make_parser, project_file, search_sources, serve, start_verification, tool_hashes, verification_status, verify_targets, workflow_module
 from lean_evidence import TOOL_NAMES
-from verify_lean_project import derive_target
+from verify_lean_project import derive_target, validate_type_representation
 from lean_runtime import LeanRuntime, background_options, bound_input_changes, full_output, hash_bytes, hash_json, run, sha256_file, source_snapshot, write_json
 from lean_feedback import ProtocolFailure
 
@@ -39,6 +39,60 @@ class DevelopControls(unittest.TestCase):
 		PathValue = self.Root / "targets.json"
 		write_json(PathValue, {"targets": Items})
 		return PathValue
+
+	def test_target_list_binds_explicit_type_representation(self):
+		Base = {"id": "one", "file": "Main.lean", "declaration": "goal", "expected_type": "True"}
+		Default, _ = load_targets(self.Root, self.targets([Base]))
+		self.assertNotIn("type_representation", Default[0][1])
+		Selected, _ = load_targets(self.Root, self.targets([dict(Base, type_representation="lean-kernel-scope-dag-v1", type_representation_sha256="a" * 64)]))
+		self.assertEqual(Selected[0][1]["type_representation"], "lean-kernel-scope-dag-v1")
+		self.assertEqual(Selected[0][1]["type_representation_sha256"], "a" * 64)
+		for Mode in (None, "future", False, {}):
+			with self.subTest(Mode=Mode), self.assertRaisesRegex(ValueError, "unsupported type representation"):
+				load_targets(self.Root, self.targets([dict(Base, type_representation=Mode)]))
+
+	def test_target_list_rejects_present_invalid_scoped_digest_before_runtime_and_pins_valid_digest(self):
+		Base = {"id": "one", "file": "Main.lean", "declaration": "goal", "expected_type": "Prop", "type_representation": "lean-kernel-scope-dag-v1"}
+		Unpinned, _ = load_targets(self.Root, self.targets([Base]))
+		self.assertNotIn("type_representation_sha256", Unpinned[0][1])
+		InvalidPins = (None, False, 0, "", [], {}, True, 1, "a" * 63, "a" * 65, "g" * 64, "A" * 64, "a" * 64 + "\n")
+		for Pin in InvalidPins:
+			with self.subTest(Pin=Pin):
+				PathValue = self.targets([dict(Base, type_representation_sha256=Pin)])
+				Arguments = make_parser().parse_args(["--project", str(self.Root), "--output", str(self.Output), "verify", "--targets", str(PathValue)])
+				with patch("lean_develop.LeanRuntime", side_effect=AssertionError("invalid list pin must fail before Runtime creation")), self.assertRaisesRegex(ValueError, "type_representation_sha256"):
+					verify_targets(Arguments)
+		Original = {"encoding": "lean-expr-dag-v2", "root": 0, "nodes": [["sort", "Lean.Level.zero"]]}
+		View = {"encoding": "lean-kernel-scope-dag-v1", "declaration": "goal", "universes": [], "root": 0, "nodes": [{"constructor": ["sort", "Lean.Level.zero"], "scope": "all children use current scope", "atomic_pp_all": "Prop"}], "type_expression": Original, "all_nodes_reconstructed": True, "root_structurally_equal": True, "original_transport_equal": True, "atomic_ppExpr_calls": 1, "compound_ppExpr_calls": 0}
+		Target = {"declaration": "goal", "universes": [], "type_expression": Original, "type_representation": "lean-kernel-scope-dag-v1", "type_view": View}
+		Target["actual_type"] = "lean-kernel-scope-dag-v1\nuniverses []\nroot 0\n@0 := " + json.dumps(View["nodes"][0], ensure_ascii=False, separators=(",", ":")) + "\n"
+		Digest = validate_type_representation(Target, Unpinned[0][1])
+		Pinned, _ = load_targets(self.Root, self.targets([dict(Base, type_representation_sha256=Digest)]))
+		self.assertEqual(Pinned[0][1]["type_representation_sha256"], Digest)
+		self.assertEqual(validate_type_representation(Target, Pinned[0][1]), Digest)
+		WrongDigest = "0" * 64 if Digest != "0" * 64 else "1" * 64
+		Mismatched, _ = load_targets(self.Root, self.targets([dict(Base, type_representation_sha256=WrongDigest)]))
+		with self.assertRaisesRegex(ValueError, "contract digest mismatch"):
+			validate_type_representation(Target, Mismatched[0][1])
+
+	def test_probe_service_preserves_default_and_forwards_only_explicit_representation(self):
+		class SessionFixture:
+			def __init__(self):
+				self.Calls = []
+			def require_current_tools(self):
+				pass
+			def probe(self, *Arguments):
+				self.Calls.append(Arguments)
+				return {"status": "checked", "exact_root_passed": False}
+		Session = SessionFixture()
+		Requests = [{"action": "probe", "names": ["Nat.add_zero"]}, {"action": "probe", "names": ["Nat.add_zero"], "type_representation": "lean-kernel-scope-dag-v1"}, {"action": "close"}]
+		Output = io.StringIO()
+		with patch("lean_develop.sys.stdin", io.StringIO("".join(json.dumps(Item) + "\n" for Item in Requests))), patch("lean_develop.sys.stdout", Output):
+			self.assertEqual(serve(Session), 0)
+		self.assertEqual(Session.Calls, [(["Nat.add_zero"], []), (["Nat.add_zero"], [], "lean-kernel-scope-dag-v1")])
+		self.assertTrue(all(Item["exact_root_passed"] is False for Item in map(json.loads, Output.getvalue().splitlines())))
+		Parsed = make_parser().parse_args(["--project", str(self.Root), "--output", str(self.Output), "probe", "--name", "Nat.add_zero", "--type-representation", "lean-kernel-scope-dag-v1"])
+		self.assertEqual(Parsed.type_representation, "lean-kernel-scope-dag-v1")
 
 	def test_empty_missing_duplicate_or_uncompared_targets_rejected(self):
 		Target = {"id": "one", "file": "Main.lean", "declaration": "goal", "expected_type": "∀ n : Nat, n = n"}
@@ -97,9 +151,11 @@ class DevelopControls(unittest.TestCase):
 					Session.close()
 
 	def test_truncated_or_absent_readable_type_cannot_be_derived(self):
+		# Supply a valid current transport so this test reaches the readable-type guard.
+		Target = {"declaration": "fixture", "kind": "theorem", "universes": [], "type_expression": ["sort", "0"], "binder_kinds": [], "semantic_dependencies": [], "dependencies": [{"name": "fixture", "kind": "theorem", "universes": [], "unsafe": False, "type_dependencies": [], "body_dependencies": []}], "expected_statement": None, "comparison": {"status": "not_requested"}}
 		for ActualType in (None, "", "∀ n : Nat, ⋯"):
 			with self.subTest(ActualType=ActualType), self.assertRaisesRegex(ValueError, "complete readable type"):
-				derive_target({"actual_type": ActualType}, {}, {})
+				derive_target(dict(Target, actual_type=ActualType), {}, {})
 
 	def test_empty_candidate_rejected_and_native_gbk_json_output(self):
 		Candidate = self.Output / "Empty.lean"
@@ -264,6 +320,51 @@ class DevelopControls(unittest.TestCase):
 			return {"exact_root_passed": True, "manifest_sha256": sha256_file(PathValue)}
 		return Targets, Arguments, verify_fixture, recheck_fixture
 
+	def test_compiler_manifest_is_released_before_terminal_manifest_reads(self):
+		# Synthetic compiler output checks lifetime, not Lean or memory limits.
+		import gc
+		import weakref
+		from lean_develop import batch_evidence_snapshot
+
+		class TrackedManifest(dict):
+			pass
+
+		_, Arguments, Verify, Recheck = self.positive_batch_fixture()
+		References = []
+		Calls = []
+
+		def compile_fixture(Args):
+			Manifest, File = Verify(Args)
+			Tracked = TrackedManifest(Manifest)
+			References.append(weakref.ref(Tracked))
+			return Tracked, File
+
+		def assert_released():
+			gc.collect()
+			self.assertEqual(len(References), 2)
+			self.assertTrue(all(Ref() is None for Ref in References),
+				"compiler manifest remains live when terminal checks load another manifest")
+
+		def terminal_snapshot(*Args, **Kwargs):
+			assert_released()
+			Calls.append("snapshot")
+			return batch_evidence_snapshot(*Args, **Kwargs)
+
+		def terminal_recheck(PathValue):
+			assert_released()
+			Calls.append("recheck")
+			return Recheck(PathValue)
+
+		with patch("lean_develop.LeanRuntime.environment", return_value={"sha256": "portable-environment"}), patch("lean_develop.verify_project", side_effect=compile_fixture), patch("lean_develop.recheck_manifest", side_effect=terminal_recheck), patch("lean_develop.batch_evidence_snapshot", side_effect=terminal_snapshot):
+			Result = verify_targets(Arguments)
+		self.assertTrue(Result["exact_root_passed"])
+		self.assertTrue(Result["batch"]["current"])
+		self.assertEqual([Item["id"] for Item in Result["targets"]], ["first", "second"])
+		self.assertEqual([Item["declaration"] for Item in Result["targets"]], ["first", "second"])
+		self.assertTrue(all(Item["exact_root_passed"] for Item in Result["targets"]))
+		self.assertTrue(all(Item["machine"]["status"] == "passed" for Item in Result["targets"]))
+		self.assertEqual(Calls, ["snapshot", "recheck", "recheck", "snapshot"])
+
 	def test_batch_rechecks_have_common_source_list_and_bound_input_epoch(self):
 		for Timing in ("second_target", "terminal_source", "terminal_list", "terminal_bound_input", "terminal_evidence", "terminal_guard", "terminal_schema"):
 			with self.subTest(Timing=Timing):
@@ -368,11 +469,24 @@ class DevelopControls(unittest.TestCase):
 
 	def test_loaded_python_identity_rejects_real_source_change_until_new_process(self):
 		ToolSource = self.Output / "loaded-tool-fixture.py"
-		ToolSource.write_text("VERSION = 1\n", encoding="utf-8")
-		Loaded = {ToolSource.name: sha256_file(ToolSource)}
-		with patch("lean_develop.LOADED_TOOL_HASHES", Loaded), patch("lean_develop.tool_hashes", side_effect=lambda: {ToolSource.name: sha256_file(ToolSource)}):
+		ToolSource.write_bytes((Path(__file__).resolve().parents[1] / "lean_develop.py").read_bytes())
+		Loaded = dict(tool_hashes())
+		self.assertEqual(sha256_file(ToolSource), Loaded["lean_develop.py"])
+		# Preserve all loaded keys and values; only this copied tool's disk hash
+		# changes. Both fresh sessions must construct under this same mock first.
+		def current_tool_hashes():
+			return {**Loaded, "lean_develop.py": sha256_file(ToolSource)}
+		with patch("lean_develop.tool_hashes", side_effect=current_tool_hashes):
 			Session = DevelopSession(self.Runtime, Backend="cli")
-			ToolSource.write_text("VERSION = 2\n", encoding="utf-8")
+			self.addCleanup(Session.close)
+			self.assertEqual(Session.LoadedToolHashes, Loaded)
+			Session.require_current_tools()
+			Warm = DevelopSession(self.Runtime, Backend="cli")
+			self.addCleanup(Warm.close)
+			self.assertEqual(Warm.LoadedToolHashes, Loaded)
+			Warm.require_current_tools()
+			ToolSource.write_bytes(ToolSource.read_bytes() + b"\n# changed copied tool after warm construction\n")
+			self.assertEqual([Name for Name in Loaded if current_tool_hashes()[Name] != Loaded[Name]], ["lean_develop.py"])
 			with self.assertRaisesRegex(ValueError, "new Python process"):
 				Session.trial("Main.lean", "not-read-before-identity-check")
 			with self.assertRaisesRegex(ValueError, "new Python process"):
@@ -384,6 +498,133 @@ class DevelopControls(unittest.TestCase):
 			self.assertEqual(Result["status"], "incomplete")
 			self.assertFalse(Result["exact_root_passed"])
 			Session.close()
+
+	def test_source_bound_static_tool_policy_mutation_remains_rejected(self):
+		import lean_develop
+		from lean_runtime import require_bound_python_sources
+		Changed = dict(lean_develop.LOADED_TOOL_HASHES)
+		Changed["lean_develop.py"] = hash_bytes(b"changed module static policy fixture")
+		with patch("lean_develop.LOADED_TOOL_HASHES", Changed):
+			with self.assertRaisesRegex(ValueError, "static policy changed"):
+				DevelopSession(self.Runtime, Backend="cli")
+		require_bound_python_sources()
+
+
+class ArtifactBindingWindowControls(unittest.TestCase):
+	def setUp(self):
+		from lean_runtime import _ArtifactBindingWindow
+		self.Window = _ArtifactBindingWindow
+		self.Temp = tempfile.TemporaryDirectory(prefix='artifact-window-unit-', dir=os.environ.get('LEAN_VERIFY_TEST_TMPDIR'))
+		self.Base = Path(self.Temp.name).resolve()
+		self.File = self.Base / 'Module.olean'
+		self.File.write_bytes(b'original provider bytes')
+
+	def tearDown(self):
+		# Cleanup is restricted to this test's originally created directory.
+		self.assertEqual(Path(self.Temp.name).resolve(), self.Base)
+		if(os.environ.get('LEAN_VERIFY_TEST_TMPDIR')):
+			self.assertTrue(self.Base.is_relative_to(Path(os.environ['LEAN_VERIFY_TEST_TMPDIR']).resolve()))
+		self.Temp.cleanup()
+
+	def test_shared_provider_reads_once_and_closes_with_fresh_bytes(self):
+		with patch('lean_runtime.sha256_file', wraps=sha256_file) as Hash:
+			Window = self.Window()
+			First = Window.bind(self.File, True)
+			First['sha256'] = 'forged caller copy'
+			for Index in range(42):
+				self.assertEqual(Window.bind(self.File, True)['sha256'], hash_bytes(b'original provider bytes'))
+			self.assertEqual(Hash.call_count, 1)
+			Window.finish()
+			self.assertEqual(Hash.call_count, 2)
+		with self.assertRaisesRegex(ValueError, 'already closed'):
+			Window.bind(self.File, True)
+
+	def test_mutation_between_consumers_fails_before_closure(self):
+		Window = self.Window()
+		Before = Window.bind(self.File, True)
+		self.File.write_bytes(b'changed after first consumer')
+		self.assertEqual(Window.bind(self.File, True), Before)
+		with self.assertRaisesRegex(ValueError, 'bytes or companion presence changed'):
+			Window.finish()
+		self.assertTrue(Window.Closed)
+
+	def test_absent_companion_appearance_is_bound(self):
+		Window = self.Window()
+		Parts = Window.parts(self.File)
+		self.assertEqual([Row['sha256'] for Row in Parts[1:]], [None, None, None])
+		Path(str(self.File) + '.server').write_bytes(b'new companion')
+		with self.assertRaisesRegex(ValueError, 'companion presence changed'):
+			Window.finish()
+
+	def test_present_companion_removal_is_bound(self):
+		Companion = Path(str(self.File) + '.private')
+		Companion.write_bytes(b'original private provider')
+		Window = self.Window()
+		self.assertIsNotNone(Window.parts(self.File)[2]['sha256'])
+		Companion.unlink()
+		with self.assertRaisesRegex(ValueError, 'bytes or companion presence changed'):
+			Window.finish()
+
+	def test_path_redirect_is_independently_rechecked(self):
+		Other = self.Base / 'Other.olean'
+		Other.write_bytes(self.File.read_bytes())
+		Window = self.Window()
+		Window.bind(self.File, True)
+		OriginalResolve = Path.resolve
+		def redirected(File, *Args, **Kwargs):
+			return OriginalResolve(Other, *Args, **Kwargs) if str(File) == str(self.File) else OriginalResolve(File, *Args, **Kwargs)
+		with patch.object(Path, 'resolve', redirected), self.assertRaisesRegex(ValueError, 'path target changed'):
+			Window.finish()
+
+	def test_late_path_redirect_after_byte_scan_is_rejected(self):
+		Other = self.Base / 'Other.olean'
+		Other.write_bytes(self.File.read_bytes())
+		Window = self.Window()
+		Window.bind(self.File, True)
+		OriginalResolve = Path.resolve
+		Redirect = [False]
+		def redirected(File, *Args, **Kwargs):
+			return OriginalResolve(Other, *Args, **Kwargs) if Redirect[0] and str(File) == str(self.File) else OriginalResolve(File, *Args, **Kwargs)
+		def hash_then_redirect(File):
+			Result = sha256_file(File)
+			Redirect[0] = True
+			return Result
+		with patch('lean_runtime.sha256_file', side_effect=hash_then_redirect), patch.object(Path, 'resolve', redirected), self.assertRaisesRegex(ValueError, 'path target changed during closure'):
+			Window.finish()
+
+	def test_distinct_phases_do_not_reuse_previous_window(self):
+		First = self.Window()
+		Before = First.bind(self.File, True)
+		First.finish()
+		self.File.write_bytes(b'new phase real bytes')
+		Second = self.Window()
+		After = Second.bind(self.File, True)
+		self.assertNotEqual(Before['sha256'], After['sha256'])
+		Second.finish()
+
+	def test_deadline_failure_closes_window_without_reuse(self):
+		Expired = [False]
+		def deadline():
+			if(Expired[0]):
+				raise ValueError('original deadline elapsed')
+		Window = self.Window(deadline)
+		Window.bind(self.File, True)
+		Expired[0] = True
+		with self.assertRaisesRegex(ValueError, 'original deadline elapsed'):
+			Window.finish()
+		self.assertTrue(Window.Closed)
+		Expired[0] = False
+		with self.assertRaisesRegex(ValueError, 'already closed'):
+			Window.bind(self.File, True)
+
+	def test_required_missing_and_nonfile_artifacts_fail(self):
+		Window = self.Window()
+		with self.assertRaisesRegex(ValueError, 'required forest artifact is missing'):
+			Window.bind(self.Base / 'Missing.olean', True)
+		Directory = self.Base / 'directory.olean'
+		Directory.mkdir()
+		with self.assertRaisesRegex(ValueError, 'not a regular file'):
+			self.Window().bind(Directory, True)
 
 
 if(__name__ == "__main__"):

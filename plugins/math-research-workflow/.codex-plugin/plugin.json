@@ -1,7 +1,7 @@
 {
   "name": "math-research-workflow",
-  "version": "2.0.2",
-  "description": "Support long-running mathematics research with concise guidance, reusable knowledge and optional Lean verification. Choose research methods and collaboration freely; preserve useful understanding and continue across sessions.",
+  "version": "2.4.0",
+  "description": "Survey, continue and hand over mathematics research with readable reports, proof manuscripts, maps and supporting evidence.",
   "author": {
     "name": "xsoc1"
   },
@@ -16,11 +16,11 @@
   "skills": "./skills/",
   "interface": {
     "displayName": "Math Research Workflow",
-    "shortDescription": "Long-term mathematics research, tools and continuity",
-    "longDescription": "Support long-running mathematics research with concise guidance, reusable knowledge and optional Lean verification. Choose research methods and collaboration freely; preserve useful understanding and continue across sessions.",
+    "shortDescription": "Start, continue and hand over mathematics research",
+    "longDescription": "Survey, continue and hand over mathematics research with readable reports, proof manuscripts, maps and supporting evidence.",
     "developerName": "xsoc1",
     "category": "Developer Tools",
     "capabilities": [],
-    "defaultPrompt": "Coordinate the project, retrieve relevant knowledge, advance useful research and preserve its current understanding."
+    "defaultPrompt": "Work to the requested scope. Give me the strongest supported result, the evidence and exactly what remains open."
   }
 }
