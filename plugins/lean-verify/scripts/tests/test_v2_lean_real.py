@@ -81,11 +81,14 @@ class RealLeanControls(unittest.TestCase):
 		self.Results.append({"test": self.id(), "fixture_compile": Result})
 
 	def test_dependency_header_keeps_order_prelude_and_quoted_components(self):
+		# Lean 4.31 HeaderSyntax.imports inserts both ordinary and meta Init
+		# unless prelude is explicit. Keep both, plus all source imports in order.
+		Implicit = [("Init", ["Init"]), ("Init", ["Init"])]
 		Cases = (
-			("theorem target : True := trivial\n", [("Init", ["Init"])]),
+			("theorem target : True := trivial\n", Implicit),
 			(
 				"import Init\nimport Lean.«A.B»\nimport Init\n",
-				[("Init", ["Init"]), ("Init", ["Init"]), ("Lean.«A.B»", ["Lean", "A.B"]), ("Init", ["Init"])],
+				Implicit + [("Init", ["Init"]), ("Lean.«A.B»", ["Lean", "A.B"]), ("Init", ["Init"])],
 			),
 			(
 				"module\nprelude\npublic import Lean.Parser\nmeta import Lean.Elab.Import\nimport all Lean.Data.Json\n",

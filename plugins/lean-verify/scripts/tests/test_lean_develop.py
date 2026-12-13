@@ -439,6 +439,17 @@ class DevelopControls(unittest.TestCase):
 		self.assertFalse(Result["exact_root_passed"], Result)
 		self.assertFalse(Result["verification"]["batch_current"])
 
+	def test_versioned_cache_uses_paired_workflow_not_a_stale_copy(self):
+		from lean_runtime import workflow_scripts
+		Cache = self.Base / "math-research"
+		Plugin = Cache / "lean-verify" / "2.3.0"
+		(Plugin / ".codex-plugin").mkdir(parents=True)
+		(Plugin / ".codex-plugin/plugin.json").write_text('{"version":"2.3.0"}')
+		(Cache / "math-research-workflow/2.0.2/scripts").mkdir(parents=True)
+		Expected = Cache / "math-research-workflow/2.4.0/scripts"
+		self.assertEqual(workflow_scripts(Plugin / "scripts"), Expected)
+		self.assertEqual(workflow_scripts(Cache / "lean-verify/scripts"), Cache / "math-research-workflow/scripts")
+
 	def test_workflow_adapter_reuses_actual_local_job_interface(self):
 		Workflow = workflow_module()
 		self.assertTrue(callable(Workflow.start_job))

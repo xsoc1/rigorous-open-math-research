@@ -1162,6 +1162,12 @@ else:
 		self.assertIn(json.dumps(Text, ensure_ascii=False), Code)
 		self.assertNotIn("readModuleDataParts", Code)
 
+	def require_archive(self, Name):
+		# Only the original supervised run tree ships these historical inputs.
+		# A present but incomplete archive must still fail its normal checks.
+		if(not (Path(__file__).resolve().parents[4] / Name).exists()):
+			self.skipTest("external Source38 replay input unavailable: " + Name)
+
 	def source_binding_control(self, Target, Mode, Optimization=0):
 		AuthorRoot = Path(__file__).resolve().parents[4]
 		SourceRoot = AuthorRoot / "predecessor-v13" if Mode == "baseline-v13" else AuthorRoot
@@ -1268,16 +1274,20 @@ print(json.dumps(Result))
 	def test_normal_stale_pyc_strict_dependencies_and_dynamic_workflow_reject(self):
 		for Target in ("verify_lean_project", "lean_evidence", "lake_build_guard", "lean_routes", "workflow"):
 			with self.subTest(Target=Target):
+				Current = self.source_binding_control(Target, "generic")
+				self.assertTrue(Current["rejected"], Current)
+			with self.subTest(Target=Target, Replay="predecessor-v13"):
+				self.require_archive("predecessor-v13")
 				Baseline = self.source_binding_control(Target, "baseline-v13")
 				self.assertFalse(Baseline["rejected"])
 				self.assertTrue(Baseline["guards_passed"])
 				self.assertFalse(Baseline["actual_frame_matches_current_source"])
 				if(Target == "verify_lean_project"):
 					self.assertIn("sorryAx", Baseline["allowed_axioms"])
-				Current = self.source_binding_control(Target, "generic")
-				self.assertTrue(Current["rejected"], Current)
+
 
 	def test_parent_source_loader_delegation_preserves_real_ledger_and_actual_frames(self):
+		self.require_archive("provenance/worker354.source-reference.py")
 		for Target in ("verify_lean_project", "lean_evidence", "lake_build_guard", "lean_routes", "workflow"):
 			with self.subTest(Target=Target):
 				Record = self.source_binding_control(Target, "parent-delegate")
@@ -1300,6 +1310,8 @@ print(json.dumps(Result))
 			with self.subTest(Optimization=Optimization):
 				Rejected = self.source_binding_control("verify_lean_project", "generic", Optimization)
 				self.assertTrue(Rejected["rejected"])
+			with self.subTest(Optimization=Optimization, Replay="parent-delegate"):
+				self.require_archive("provenance/worker354.source-reference.py")
 				Accepted = self.source_binding_control("verify_lean_project", "parent-delegate", Optimization)
 				self.assertFalse(Accepted["rejected"], Accepted)
 				self.assertTrue(Accepted["actual_frame_matches_current_source"])
@@ -1685,6 +1697,7 @@ print(json.dumps(Result))
 	def test_actual_pipe_drain_and_initial_environment_deadlines_reject_late_success(self):
 		AuthorRoot = Path(__file__).resolve().parents[4]
 		Output = self.Directory / "actual-deadline"
+		self.require_archive("reproduce_deadlines.py")
 		Result = subprocess.run([sys.executable, "-B", "-X", "utf8", str(AuthorRoot / "reproduce_deadlines.py"), "portable-control", str(Output)], capture_output=True, text=True, timeout=30)
 		self.assertEqual(Result.returncode, 0, Result.stderr)
 		Record = json.loads((Output / "ACTUAL-DEADLINE-CONTROLS.json").read_bytes())
@@ -1808,6 +1821,7 @@ print(json.dumps(Result))
 	def test_actual_post_close_tail_protocol_rejects_extra_bytes_and_retains_all_raw(self):
 		AuthorRoot = Path(__file__).resolve().parents[4]
 		Output = self.Directory / "actual-terminal-tail-controls"
+		self.require_archive("reproduce_terminal_tails.py")
 		Result = subprocess.run([sys.executable, "-B", "-X", "utf8", str(AuthorRoot / "reproduce_terminal_tails.py"), str(Output)], capture_output=True, text=True, timeout=30)
 		self.assertEqual(Result.returncode, 0, Result.stderr)
 		Rows = json.loads((Output / "SUMMARY.json").read_bytes())
@@ -1936,6 +1950,7 @@ print(json.dumps(Result))
 	def test_parser_depth_failure_drains_actual_pipe_and_legal_depth_controls(self):
 		AuthorRoot = Path(__file__).resolve().parents[4]
 		Output = self.Directory / "actual-parser-depth-controls"
+		self.require_archive("reproduce_parser_depth.py")
 		Result = subprocess.run([sys.executable, "-B", "-X", "utf8", str(AuthorRoot / "reproduce_parser_depth.py"), str(Output)], capture_output=True, text=True, timeout=25, creationflags=subprocess.CREATE_NO_WINDOW if(os.name == "nt") else 0)
 		self.assertEqual(Result.returncode, 0, Result.stdout + Result.stderr)
 		Rows = json.loads((Output / "SUMMARY.json").read_bytes())
@@ -2094,6 +2109,7 @@ print(json.dumps(Result))
 class MetadataContextSourceAuditIOControls(unittest.TestCase):
 	def make_context_fixture(self):
 		Fixture = DevelopmentMetadataControls()
+		self.addCleanup(Fixture.doCleanups)
 		Fixture.setUp()
 		self.addCleanup(Fixture.tearDown)
 		return Fixture

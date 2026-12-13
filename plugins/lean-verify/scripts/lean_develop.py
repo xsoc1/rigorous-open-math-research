@@ -23,6 +23,7 @@ import uuid
 from lean_feedback import FeedbackSession, LOADED_FEEDBACK_SHA256, ProtocolFailure
 from lean_runtime import _ArtifactBindingWindow, LOADED_RUNTIME_CODE_SHA256, LOADED_RUNTIME_SHA256, LeanRuntime, aggregate_results, background_options, current_python_code_hash, full_output, hash_bytes, hash_json, mask_lean_source, now_iso, python_code_identity, result_status, sha256_file, source_snapshot, tool_path, write_json
 from lean_feedback import LOADED_FEEDBACK_CODE_SHA256
+from lean_runtime import workflow_scripts
 from lean_evidence import TOOL_NAMES, recheck_manifest
 from lean_routes import evaluate_routes
 from verify_lean_project import PROBE_TEMPLATE, SCOPED_TYPE_ENCODING, TYPE_REPRESENTATIONS, compile_local_forest, compile_local_tree, make_parser as verifier_parser, requested_type_representation, source_imports, valid_name, validate_type_representation, verify_project
@@ -35,7 +36,7 @@ DECLARATION = re.compile(r"\b(theorem|lemma|def|abbrev|opaque|axiom|structure|in
 
 
 def workflow_module():
-	PathValue = SCRIPT_DIR.parents[1] / "math-research-workflow" / "scripts" / "research_state.py"
+	PathValue = workflow_scripts(SCRIPT_DIR) / "research_state.py"
 	if(not PathValue.is_file()):
 		raise ValueError("workflow research_state.py is unavailable; install the existing workflow component for durable jobs")
 	Spec = importlib.util.spec_from_file_location("lean_develop_research_state", PathValue)

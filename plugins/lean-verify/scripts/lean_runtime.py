@@ -183,6 +183,14 @@ def current_python_code_hash(FilePath):
 LOADED_RUNTIME_CODE_SHA256 = hash_json(python_code_identity(sys._getframe().f_code))
 
 
+def workflow_scripts(Scripts):
+	"""Resolve the matching companion, never the newest arbitrary cache entry."""
+	Root = Scripts.parents[1]
+	if(Root.name == "lean-verify" and (Scripts.parent / ".codex-plugin/plugin.json").is_file()):
+		return Root.parent / "math-research-workflow" / "2.4.0" / "scripts"
+	return Root / "math-research-workflow" / "scripts"
+
+
 def install_python_source_bindings():
 	"""Bind actual module frames and subsequent imports to selected source bytes."""
 	import importlib.machinery
@@ -192,6 +200,8 @@ def install_python_source_bindings():
 		Roots = [PluginRoot / Name for Name in ("lean-verify", "manage-math-research-program", "math-research-workflow", "rigorous-open-math-research") if (PluginRoot / Name).is_dir()]
 	else:
 		Roots = [Scripts]
+		if(PluginRoot.name == "lean-verify" and workflow_scripts(Scripts).is_dir()):
+			Roots.append(workflow_scripts(Scripts))
 
 	def resolve_current_paths(Files, Executor):
 		def resolve_chunk(Chunk):

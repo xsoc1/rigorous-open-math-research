@@ -7,6 +7,10 @@ tool runs installed local Lean; it has no model or automatic theorem generator.
 Select this source tree or a separate development install explicitly. Editing
 this repository does not change an already loaded skill or global installation.
 
+In a versioned Codex cache this release uses workflow 2.4.0 for atomic saves
+and durable jobs. Install the pair together. Source and DSH layouts continue
+to use the adjacent workflow component.
+
 ## Discover and try interfaces
 
 All global arguments precede the subcommand. Use the project's existing pinned
@@ -298,6 +302,10 @@ The metadata-cache additions are the existing
 do not select this module. Use its ordinary unittest discovery pattern or
 select its methods under the original supervisor; keep the original197
 list unchanged. Real controls retain their existing pinned Lean/Lake fixture.
+The historical predecessor, delegate and three standalone reproduction
+programs belong to that external harness. A checkout without them reports
+those replays as skipped, never as passed. The current-source controls
+still run. Do not use a portable test summary as original197 acceptance.
 The new header selectors in `test_v2_lean_real` are
 `RealLeanControls.test_dependency_header_keeps_order_prelude_and_quoted_components`
 and `RealLeanControls.test_dependency_header_rejects_invalid_modifier_without_module`.
