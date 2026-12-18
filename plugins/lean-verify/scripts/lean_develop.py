@@ -789,7 +789,7 @@ def verify_targets(Arguments):
 		if(Audit):
 			Argv += ["--semantic-audit", str((Root / Audit).resolve())]
 		Manifest, ManifestPath = verify_project(verifier_parser().parse_args(Argv))
-		Results.append({"id": Id, "declaration": Contract["declaration"], "manifest": str(ManifestPath), "manifest_sha256": sha256_file(ManifestPath), "exact_root_passed": False, "machine": Manifest["machine"], "root_closure": Manifest["root_closure"], "semantic": Manifest["semantic"]})
+		Results.append({"id": Id, "declaration": Contract["declaration"], "manifest": str(ManifestPath), "manifest_sha256": sha256_file(ManifestPath), "exact_root_passed": False, "machine": Manifest["machine"], "root_closure": Manifest["root_closure"], "axioms": (Manifest.get("target") or {}).get("axioms"), "semantic": Manifest["semantic"]})
 		del Manifest  # Release the full expression graph before terminal evidence reads.
 	# Earlier root checks cannot authorize the later combined result. Observe a
 	# common input/version epoch on both sides of one terminal pass over all roots.

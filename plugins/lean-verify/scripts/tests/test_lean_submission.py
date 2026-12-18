@@ -114,6 +114,34 @@ class SubmissionTests(unittest.TestCase):
 			with self.assertRaises(ValueError):
 				self.prepare()
 
+	def test_comparison_sheet_freezes_the_statement_proof_and_original(self):
+		(self.Root / "stage/text.txt").write_text("Exact statement")
+		(self.Root / "stage/proof.md").write_text("Exact proof")
+		self.Fact.update(statement="@text.txt",body="@proof.md")
+		with patch.object(gate,"checked_target",side_effect=self.stub):
+			_, _, _, _, Summary, *_ = self.prepare()
+			self.assertEqual(Summary["roots"]["T"]["statement"],"Exact statement")
+			self.assertEqual(Summary["roots"]["T"]["proof_files"],{"proof.md":gate.hash_bytes(b"Exact proof")})
+			self.assertEqual(Summary["citations"]["Ext"]["confirmation_sha256"],gate.hash_bytes(b"source"))
+			self.assertEqual(Summary["roots"]["T"]["proof_locators"],{"proof.md":"L1"})
+			self.Plan["proofs"] = {"T":{"outside.md":"§1"}}
+			with self.assertRaises(ValueError):
+				self.prepare()
+
+	def test_appendix_uses_each_roots_actual_axioms_and_reviewed_sources(self):
+		Summary = dict(files={},roots={"A":dict(declaration="First",external_axioms=[]),
+			"B":dict(declaration="Other",external_axioms=["Ext"])},
+			declarations=[dict(declaration="First",axioms=[]),
+				dict(declaration="Other",axioms=["propext","Ext"])],
+			citations={"Ext":dict(citation="Book <2nd ed.>",locator="p.3, Thm. 1")})
+		for Lang,Empty in (("zh","基础公理: 无"),("en","Foundations: None")):
+			Page = gate.coverage_page(Summary,Lang).decode()
+			self.assertIn("A · "+Empty,Page)
+			self.assertIn("Book &lt;2nd ed.&gt; · p.3, Thm. 1",Page)
+			self.assertIn("B | <code>Other</code> | <code>Ext</code>",Page)
+			self.assertIn("propext",Page)
+			self.assertNotIn("Classical.choice",Page)
+
 	def test_unsigned_approval_file_does_not_count(self):
 		(self.Root / "stage/report.json").write_text('{"verdict":"APPROVED"}')
 		with self.assertRaises((OSError, ValueError)):

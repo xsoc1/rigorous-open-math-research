@@ -1,5 +1,100 @@
 # Release history
 
+## 2.19.0 (2026-12-19)
+
+MathDesk bundles all four plugins. Its intake and brief use the local public math-frontier-digest archive by default. Explicit feeds take precedence; network refresh belongs to the reader only.
+
+## 2.18.0 (local development, 2026-12-18)
+
+Maintain narrow local exclusions and render the GitHub survey from the same sources during research. Preserve hand-written editions and hold stale or inaccessible links. Pair with lean-verify 2.5.4.
+
+## 2.17.0 (local development, 2026-12-18)
+
+Reconcile additive indexes and recheck proof scope after merges. Bind survey inputs across checkouts and keep README separate from the survey. Pair with lean-verify 2.5.3.
+
+## 2.16.0 (local development, 2026-12-18)
+
+Add an opt-in single-job review queue for external hosts. Return evidence without GitHub write access or changing research state. Pair with lean-verify 2.5.2.
+
+## 2.15.0 (local development, 2026-12-18)
+
+Portable, read-only review packets, CLI and optional stdio. Require separate provenance and check current evidence for PR recommendations. Pair with lean-verify 2.5.1.
+
+## 2.14.0 (local development, 2026-12-18)
+
+Share review levels and appendices with MathDesk. Project exact originals for fresh readers. Pair with lean-verify 2.5.0.
+
+## 2.13.0 (local development, 2026-12-18)
+
+Visit necessary prerequisites inside an authorized batch, then return to the consumer. Pair with lean-verify 2.4.0.
+
+## 2.12.1 (local development, 2026-12-18)
+
+Work back from retained conclusions. Reopen a blocked proof before the next
+unread manuscript without displacing a review in progress. Pair with Lean 2.3.4.
+
+## 2.12.0 (local development, 2026-12-17)
+
+Track open steps and topic proofs, suspend and resume blocked Lean targets,
+match local research feeds, and revise only affected sections of the reader's
+[living survey](living-research.md). No new service or submission authority.
+
+## 2.11.0 (local development, 2026-12-17)
+
+Track manuscript batches in MathDesk with `math_harness.py review`.
+Save only new paths, resume the active item via `brief`, and distinguish
+author coverage, remaining gaps and independently verified results.
+
+## 2.10.0 (local development, 2026-12-17)
+
+Resume pending Lean work and check one retained result at a time via
+`math_harness.py lean`. Reuse lean-verify 2.3.2; drafts and local checks
+remain separate from reviewed submissions.
+
+## 2.9.1 (local development, 2026-12-17)
+
+Separate the introduction from progress notes. Explain the purpose of
+computations before the data, and distinguish draft Lean files from
+coverage of a whole claim. MathDesk can feature a chosen result.
+
+## 2.9.0 (local development, 2026-12-17)
+
+Start the project overview with the mathematical goal and background.
+Use math-writing for exposition with [portable rules](mathematical-writing.md).
+The overview is independent of proof selection and verification.
+
+## 2.8.0 (local development, 2026-12-17)
+
+[Reading links](result-record.md#reading-links) follow the research.
+A real opening survey links to Q1. Merge materials at CLI handoff,
+on binding a new result, or independently with `link`. No additional
+evidence, proof dependencies or verification status are inferred.
+
+## 2.7.0 (local development, 2026-12-16)
+
+Bind one mathematical statement to its proof, prerequisites and reviewed
+scope at delivery. [MathDesk records](result-record.md) distinguish context,
+partial verification and external assumptions. Editing a title alone does
+not expire a binding. Research drafts still cannot issue formal approval.
+
+## 2.6.0 (local development, 2026-12-16)
+
+Carry [optional research hints](research-hints.md) in new Git projects. Read
+one topic with `hint` or open the offline reader without changing an existing
+project. No extra survey, proof or submission status is inferred.
+
+## 2.5.0 (local development, 2026-12-15)
+
+Use the project directly from a JSON CLI or optional project-bound stdio MCP
+tools. Resume work, find proof leads, check job IDs, and exchange retry-safe
+drafts with evidence change detection. Export offline snapshots on demand.
+No agent runtime, provider account, or new files required for existing readers.
+
+## 2.4.1 (local development, 2026-12-14)
+
+Use dated evidence for open-problem and novelty claims on continuation.
+Refresh missing channels directly, including public proof registries.
+
 ## 2.4.0 (2026-12-13)
 
 Separate drafts from formal mathematical submissions. Display named external

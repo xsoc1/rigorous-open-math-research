@@ -20,6 +20,9 @@ management files, not a Git repository. A lookup needs no setup.
 - [Find a step](references/task-context.md): try `reuse` by obstacle or operation,
   `query` for breadth, `read` for the gated statement. Check the bridge yourself.
   `context` bundles selected material; Lean links need explicit rechecking.
+- For [cross-project lookup](references/catalog.md), use an explicit local catalog.
+  [Pin and share](references/assets.md) only what you use. Check replacements
+  and failed cases: is the constant uniform, or only pointwise?
 - Annotate a useful proof move once: obstacle, move, locator. Make a separate
   card when reused or cited on its own. Keep actual premises apart from analogies.
   Record where a method fails and what could reopen it. Interruptions are not
@@ -32,11 +35,13 @@ management files, not a Git repository. A lookup needs no setup.
 
 ## Disputes and acceptance
 
-Use [corrections](references/v2-corrections.md) to suspend disputed reuse
-and trace dependents. Retain original versions. A new index, annotation or
-historical lookup cannot clear a finding. Restoration requires [fresh isolated
+Use [corrections](references/v2-corrections.md) to suspend disputed reuse.
+Find the first changed premise and trace its dependents. Retain originals.
+Neither indexing, annotation nor historical lookup clears a finding.
+Restoration requires [fresh isolated
 review](references/v2-review.md) bound to the issue and repaired evidence,
-with real dispatch and completion records.
+with real dispatch and completion records. For other hosts see the
+[external session adapter](references/v2-review.md#external-session-adapter).
 
 For canonical operations in a project with `blueprint-project.json` follow
 the [runtime guide](references/blueprint-runtime-gateway.md). Resolve the

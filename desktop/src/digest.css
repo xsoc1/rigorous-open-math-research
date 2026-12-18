@@ -1,0 +1,24 @@
+main:has(.digest){display:flex;flex-direction:column}
+main>.wrap:has(.digest){display:flex;flex:1;min-height:455px;margin:0 auto;width:100%;padding-block:22px}
+.digest{width:100%;display:flex;flex-direction:column;gap:15px}
+.digest h1{font-size:25px;margin:0 0 1px}
+.digest .bar{margin:0}
+.digest .alert{margin:0}
+.digest-tools,.digest-pages{display:grid;gap:14px;grid-template-columns:minmax(0,1fr) 155px}
+.digest-pages{gap:0;min-height:0;flex:1;grid-template-columns:clamp(245px,30%,366px) minmax(0,1fr);border:1px solid var(--rule);border-radius:12px;overflow:hidden}
+.digest-pages section{display:flex;min-height:0;flex-direction:column;border-right:1px solid var(--rule);background:var(--paper)}
+.digest-list,.digest-pages article{overflow:auto;overscroll-behavior:contain}
+.digest-list{padding:6px;flex:1}
+.digest-list button{display:block;width:100%;font-size:14px;padding:10px 14px 12px;line-height:1.6;border-radius:8px}
+.digest-list button small{display:block;margin-bottom:3px;font-size:12px}
+.digest-list button:hover{background:white}
+.digest-list button[aria-pressed=true]{color:var(--accent);background:var(--sage);font-weight:600}
+.digest-pages .bar{border-top:1px solid var(--rule);padding:5px 15px}
+.digest-pages article{padding:clamp(20px,3vw,44px);background:white}
+.digest-pages h2{font-size:23px;line-height:1.5;margin:10px 0 14px}
+.digest-pages .md{font-size:16px;line-height:1.95;margin-top:20px}
+.digest-pages footer{border-top:1px solid var(--rule);margin-top:28px;padding-top:18px;display:flex;gap:7px 18px;align-items:center;flex-wrap:wrap;font-size:14px}
+.digest-pages footer button{color:var(--accent);gap:4px}
+.digest-pages footer strong{width:100%}
+.digest-pages footer svg{width:15px}
+.rail .purpose{text-align:center;font-size:12px;margin-top:5px}

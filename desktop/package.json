@@ -1,0 +1,26 @@
+{
+  "name": "mathdesk",
+  "private": true,
+  "version": "0.7.0",
+  "type": "module",
+  "scripts": {
+    "build": "tsc --noEmit && vite build"
+  },
+  "dependencies": {
+    "@tauri-apps/api": "^2.8.0",
+    "react": "^19.1.1",
+    "react-dom": "^19.1.1",
+    "react-markdown": "^10.1.0",
+    "remark-gfm": "^4.0.1",
+    "remark-math": "^6.0.0",
+    "rehype-katex": "^7.0.1",
+    "katex": "^0.16.22",
+    "lucide-react": "^0.545.0"
+  },
+  "devDependencies": {
+    "vite": "^7.1.7",
+    "typescript": "~5.9.2",
+    "@types/react": "^19.1.14",
+    "@types/react-dom": "^19.1.9"
+  }
+}

@@ -16,7 +16,7 @@ from typing import Any
 
 
 RUNTIME_API = "blueprint-runtime/v1"
-RUNTIME_VERSION = "manage-math-research-program/1.7.0"
+RUNTIME_VERSION = "manage-math-research-program/2.4.0"
 RESPONSE_SCHEMA = "blueprint-runtime-response/v1"
 LAYOUT_SCHEMA = "blueprint-project-layout/v1"
 PLUGIN_ROOT = Path(__file__).resolve().parents[1]
@@ -491,13 +491,34 @@ def validate(project: Path) -> int:
 	)
 
 
-def query(project: Path, arguments: list[str]) -> int:
-	if not arguments:
+def query_options() -> argparse.ArgumentParser:
+	Options = argparse.ArgumentParser(add_help=False, allow_abbrev=False)
+	for Name in ("blueprint", "inventory"):
+		Options.add_argument(f"--expected-{Name}-sha256", action="append", metavar="HASH",
+			help=f"Require the {Name} hash returned by snapshot.")
+	Options.add_argument("--compact", action="store_true", help="Emit compact JSON.")
+	return Options
+
+
+def query(project: Path, arguments: list[str], options: argparse.Namespace | None = None) -> int:
+	# REMAINDER starts at the operation (or a literal --). The inner parser
+	# requires its global flags before the operation. Only lift known flags.
+	if arguments[:1] == ["--"]:
+		arguments = arguments[1:]
+	Options, Remaining = query_options().parse_known_args(arguments, namespace=options)
+	if not Remaining or Remaining[0].startswith("-"):
 		raise GatewayError("QUERY_REQUIRED", "A Blueprint query operation is required.")
+	Forward = ["--compact"] if Options.compact else []
+	for Name in ("blueprint", "inventory"):
+		Values = getattr(Options, f"expected_{Name}_sha256")
+		if Values is not None:
+			if len(Values) != 1 or not Values[0].strip():
+				raise GatewayError("INVALID_SNAPSHOT_PIN", f"Provide one nonempty {Name} hash.")
+			Forward.append(f"--expected-{Name}-sha256={Values[0]}")
 	layout = require_ensured(project)
 	return run_tool(
 		"query",
-		["--statistics-root", str(layout["blueprint_root"]), *arguments],
+		["--statistics-root", str(layout["blueprint_root"]), *Forward, *Remaining],
 		cwd=layout["blueprint_root"],
 	)
 
@@ -550,7 +571,8 @@ def build_parser() -> argparse.ArgumentParser:
 	):
 		child = subparsers.add_parser(operation, help=help_text)
 		child.add_argument("--project", type=Path, default=Path.cwd())
-	query_parser = subparsers.add_parser("query", help="Run a canonical Blueprint query.")
+	query_parser = subparsers.add_parser("query", parents=[query_options()], allow_abbrev=False,
+		help="Run a canonical Blueprint query.")
 	query_parser.add_argument("--project", type=Path, default=Path.cwd())
 	query_parser.add_argument("query_arguments", nargs=argparse.REMAINDER)
 	validate_parser = subparsers.add_parser(
@@ -590,7 +612,7 @@ def main() -> int:
 	if args.operation == "validate":
 		return validate(project)
 	if args.operation == "query":
-		return query(project, args.query_arguments)
+		return query(project, args.query_arguments, args)
 	if args.operation == "validate-submission":
 		return receive(
 			project,

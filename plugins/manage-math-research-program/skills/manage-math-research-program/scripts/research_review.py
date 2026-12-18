@@ -17,6 +17,7 @@ import research_library as library
 
 
 TRUST = "COORDINATOR_ATTESTED_TOOL_TRANSCRIPT"
+EXTERNAL = "COORDINATOR_ATTESTED_EXTERNAL_SESSION"
 VERDICTS = {"APPROVED", "CHANGES_REQUIRED", "INCOMPLETE"}
 
 
@@ -167,8 +168,23 @@ def check_packet(project, PacketPath):
 
 
 def check_spawn(PacketPath, Packet, Spawn):
+	# Host records are supplied separately by a trusted coordinator, never by the reviewer.
+	if(isinstance(Spawn, dict) and Spawn.get("tool") == "mathdesk.external/v1"):
+		if(Spawn.get("packet_sha256") != PacketPath.parent.name or Spawn.get("fresh_context") is not True
+			or Spawn.get("read_only") is not True or Spawn.get("attested") is not True):
+			raise ValueError("external dispatch requires witnessed isolation and the exact packet")
+		for Key in ("host", "coordinator", "dispatch_reference"):
+			required_text(Spawn.get(Key), Key)
+		Session = required_text(Spawn.get("session_id"),"session_id")
+		if(not re.fullmatch(r"[/a-zA-Z0-9][\w.@:/-]{0,199}", Session, re.ASCII)):
+			raise ValueError("use the stable native session id")
+		Agent = "external:"+Session
+		if(Session.casefold().startswith("external:") or Session.casefold() in
+			{A.strip().casefold().removeprefix("external:") for A in Packet["author_ids"]}):
+			raise ValueError("an author cannot verify their own packet")
+		return Agent
 	if(not isinstance(Spawn, dict) or Spawn.get("tool") not in ("multi_agent_v1__spawn_agent", "collaboration.spawn_agent")):
-		raise ValueError("only the explicit Codex fresh-context tool adapter is supported")
+		raise ValueError("unsupported review adapter; supply native dispatch or mathdesk.external/v1")
 	Arguments, Result = Spawn.get("arguments", {}), Spawn.get("result", {})
 	if(not isinstance(Arguments, dict) or not isinstance(Result, dict)):
 		raise ValueError("invalid spawn arguments or result")
@@ -189,12 +205,14 @@ def check_spawn(PacketPath, Packet, Spawn):
 			raise ValueError("dispatch has no matching native canonical task identity")
 		if("agent_id" in Result or "fork_context" in Arguments):
 			raise ValueError("do not synthesize legacy identity or context fields for the collaboration adapter")
-	if(Agent in Packet.get("author_ids", [])):
+	if(Agent.casefold() in {A.strip().casefold().removeprefix("external:") for A in Packet.get("author_ids", [])}):
 		raise ValueError("an author cannot verify their own packet")
 	return Agent
 
 
 def agent_storage_id(Agent):
+	if(Agent.startswith("external:")):
+		return "ext-"+library.digest(Agent.casefold().encode("utf8"))
 	# Retain old UUID paths; canonical task paths are identities, not filesystem paths.
 	return "task-" + library.digest(Agent.encode("utf-8")) if Agent.startswith("/") else Agent
 
@@ -205,7 +223,7 @@ def record_dispatch(project, PacketPath, Spawn):
 	Packet, Hash = check_packet(Project, PacketPath)
 	Agent = check_spawn(PacketPath, Packet, Spawn)
 	Folder = review_root(Project) / "runs" / (Hash + "-" + agent_storage_id(Agent))
-	Dispatch = dict(schema="research-review-dispatch/v1", trust=TRUST,
+	Dispatch = dict(schema="research-review-dispatch/v1", trust=EXTERNAL if Agent.startswith("external:") else TRUST,
 		packet=library.relative(Project, PacketPath), packet_sha256=Hash, reviewer_id=Agent,
 		spawn_sha256=library.digest(library.json_bytes(Spawn)))
 	with library.writer_lock(library.library_root(Project)):
@@ -219,7 +237,13 @@ def record_dispatch(project, PacketPath, Spawn):
 def completion_report(Completion, Agent):
 	if(not isinstance(Completion, dict)):
 		raise ValueError("completion must be the tool result object")
-	if(Agent.startswith("/")):
+	if(Agent.startswith("external:")):
+		if(Completion.get("schema")!="mathdesk.external-completion/v1" or Completion.get("session_id")!=Agent[9:]
+			or Completion.get("attested") is not True):
+			raise ValueError("missing independently witnessed completion of this session")
+		required_text(Completion.get("completion_reference"),"completion_reference")
+		CompletedText = required_text(Completion.get("output"),"raw output")
+	elif(Agent.startswith("/")):
 		if(Completion.get("message_type") != "FINAL_ANSWER" or Completion.get("sender") != Agent or Completion.get("task_name") != Agent.rsplit("/", 1)[0] or not isinstance(Completion.get("payload"), str)):
 			raise ValueError("no actual FINAL_ANSWER from the dispatched canonical task")
 		CompletedText = Completion["payload"]
@@ -234,6 +258,8 @@ def completion_report(Completion, Agent):
 		raise ValueError("reviewer completion must contain the complete JSON report") from Error
 	if(not isinstance(Report, dict)):
 		raise ValueError("reviewer report must be an object")
+	if(Agent.startswith("external:") and Report.get("verdict")=="APPROVED" and Report.get("limitations")):
+		raise ValueError("unresolved limitations in external approval")
 	return Report
 
 
@@ -268,7 +294,7 @@ def load_dispatch(project, BundlePath):
 	Project = Path(project).resolve()
 	Folder = library.inside(Project, str(BundlePath))
 	Dispatch = read_json(Folder / "dispatch.json")
-	if(Dispatch.get("schema") != "research-review-dispatch/v1" or Dispatch.get("trust") != TRUST):
+	if(Dispatch.get("schema") != "research-review-dispatch/v1" or Dispatch.get("trust") not in (TRUST, EXTERNAL)):
 		raise ValueError("unsupported dispatch provenance")
 	PacketPath = bound_path(Project, Dispatch.get("packet"))
 	Packet, Hash = check_packet(Project, PacketPath)
@@ -278,7 +304,7 @@ def load_dispatch(project, BundlePath):
 	if(library.digest(SpawnRaw) != Dispatch.get("spawn_sha256")):
 		raise ValueError("spawn transcript changed")
 	Agent = check_spawn(PacketPath, Packet, json.loads(SpawnRaw, object_pairs_hook=unique_object))
-	if(Agent != Dispatch.get("reviewer_id")):
+	if(Agent != Dispatch.get("reviewer_id") or Dispatch["trust"]!=(EXTERNAL if Agent.startswith("external:") else TRUST)):
 		raise ValueError("dispatch reviewer identity changed")
 	Identity = read_json(review_root(Project) / "identities" / (agent_storage_id(Agent) + ".json"))
 	if(Identity != dict(packet_sha256=Hash, spawn_sha256=Dispatch["spawn_sha256"])):
@@ -291,7 +317,7 @@ def receive_review(project, BundlePath, Completion):
 	Report = completion_report(Completion, Dispatch["reviewer_id"])
 	check_report(Packet, Hash, Report)
 	CompletionRaw, ReportRaw = library.json_bytes(Completion), library.json_bytes(Report)
-	Receipt = dict(schema="research-review-bundle/v1", trust=TRUST,
+	Receipt = dict(schema="research-review-bundle/v1", trust=Dispatch["trust"],
 		dispatch_sha256=library.digest((Folder / "dispatch.json").read_bytes()),
 		completion_sha256=library.digest(CompletionRaw), report_sha256=library.digest(ReportRaw))
 	with library.writer_lock(library.library_root(project)):
@@ -305,7 +331,7 @@ def verify_review_bundle(project, BundlePath):
 	"""Validate a coordinator-saved bundle and current input identities, read-only."""
 	Folder, Dispatch, Packet, Hash = load_dispatch(project, BundlePath)
 	Receipt = read_json(Folder / "receipt.json")
-	if(Receipt.get("schema") != "research-review-bundle/v1" or Receipt.get("trust") != TRUST):
+	if(Receipt.get("schema") != "research-review-bundle/v1" or Receipt.get("trust") != Dispatch["trust"]):
 		raise ValueError("unsupported review receipt")
 	for Name in ("dispatch", "completion", "report"):
 		if(library.digest((Folder / (Name + ".json")).read_bytes()) != Receipt.get(Name + "_sha256")):
@@ -317,7 +343,7 @@ def verify_review_bundle(project, BundlePath):
 	return dict(verdict=Report["verdict"], packet_sha256=Hash, reviewer_id=Dispatch["reviewer_id"],
 		bindings={Name: Row["sha256"] for Name, Row in Packet["inputs"].items()},
 		claims=Report["claim_results"], checked_paths=Report["checked_paths"],
-		kind=Packet["kind"], trust=TRUST, bundle=library.relative(project, Folder),
+		kind=Packet["kind"], trust=Dispatch["trust"], bundle=library.relative(project, Folder),
 		formalization="NOT_INFERRED_FROM_REVIEW_APPROVAL", limitations=Report["limitations"])
 
 

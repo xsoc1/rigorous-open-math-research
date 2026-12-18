@@ -44,6 +44,7 @@ class ProjectTests(unittest.TestCase):
 		Result = self.start(Env=dict(os.environ, GIT_DIR=str(Other), GIT_WORK_TREE=str(self.Space)))
 		self.assertFalse(Other.exists())
 		self.assertEqual(json.loads(Result.stdout)["survey_status"], "NOT_STARTED")
+		self.assertFalse((self.Project / "state/materials.json").exists())
 		self.assertEqual(Path(self.git("rev-parse", "--show-toplevel")).resolve(), self.Project)
 		self.assertEqual(self.git("branch", "--show-current"), "main")
 		self.assertEqual(self.git("remote"), "")
@@ -53,11 +54,14 @@ class ProjectTests(unittest.TestCase):
 		self.assertEqual(research_state.progress_path(self.Project), Page)
 		self.assertEqual(research_state.inspect_project(self.Project)["jobs"], [])
 		Pages = {"README.md", "research_map.md", "state/RESUME.md", "AGENTS.md", "literature/survey.md"}
+		Pages.add("research_hints.md")
 		Reached = set()
 		for Name in Pages:
 			File = self.Project / Name
 			Body = File.read_text(encoding="utf-8")
 			for Ref in re.findall(r"\]\(([^)]+)\)", Body):
+				if(Name == "research_hints.md" and Ref.startswith("https://")):
+					continue
 				PathPart, _, Anchor = Ref.partition("#")
 				Target = (File.parent / PathPart).resolve()
 				Reached.add(Target.relative_to(self.Project).as_posix())
@@ -67,6 +71,12 @@ class ProjectTests(unittest.TestCase):
 		self.assertEqual(Reached, Pages - {"AGENTS.md"})
 		self.assertIn("λ₂", (self.Project / "research_map.md").read_text(encoding="utf-8"))
 		self.assertIn("λ₂", (self.Project / "README.md").read_text(encoding="utf-8"))
+
+	def test_mathematical_opening(self):
+		run_tool(WORKFLOW/"start_project.py","--project",self.Project,"--lang","en",
+			"--title","Gap","--question","Is $c>0$ uniform?","--background","Positivity is pointwise.")
+		self.assertEqual((self.Project/"state/overview.md").read_text(encoding="utf-8"),
+			"## Research goal\n\nIs $c>0$ uniform?\n\n## Background\n\nPositivity is pointwise.\n")
 
 	def test_empty_directory_reentry_and_nested_guard(self):
 		self.Project.mkdir()
@@ -100,9 +110,17 @@ class ProjectTests(unittest.TestCase):
 		self.assertFalse(self.Project.exists())
 		Result = create(self.Project, "--gap", "No shared bound.")
 		self.assertEqual(json.loads(Result.stdout)["survey_status"], "RECORDED")
+		[Ref] = json.loads((self.Project/"state/materials.json").read_bytes())["items"]
+		self.assertEqual((Ref["claims"],Ref["path"],Ref["group"]),(["Q1"],"literature/survey.md","文献"))
 		def read(Name):
 			return (self.Project / Name).read_text(encoding="utf-8")
 		self.assertIn(Reading, read("literature/survey.md"))
+		self.assertNotIn(Reading, read("README.md"))
+		self.assertNotIn("Inspect quantifiers.",read("README.md"))
+		self.assertIn("docs/living-survey.md",read("README.md"))
+		self.assertIn("docs/survey-github.md",read("README.md"))
+		self.assertIn(Finding,read("docs/survey-github.md"))
+		self.assertFalse((self.Project/"state/research.json").exists())
 		self.assertIn("research_map.md#g1", read("README.md"))
 		self.assertIn("Only a partial estimate.", read("README.md"))
 		self.assertIn("No shared bound.", read("research_map.md"))

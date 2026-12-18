@@ -1,5 +1,34 @@
 # Release history
 
+## 2.5.0 (local development, 2026-12-18)
+
+Accept independently witnessed external review sessions without presenting them as native tool transcripts. Preserve the original packet and reviewer identity.
+
+## 2.4.1 (local development, 2026-12-16)
+
+Point reuse checks to replacements and failed cases. Trace disputes from
+the first changed premise.
+
+## 2.4.0 (local development, 2026-12-15)
+
+Add an opt-in [versioned asset shelf](assets.md), typed links, transitive
+withdrawal checks and content-addressed proof snapshots. Older display-only
+index labels are discarded when live card text supplies the replacement.
+
+## 2.3.0 (local development, 2026-12-15)
+
+Optional [cross-project discovery](catalog.md) over existing v2 card indexes.
+Update changed pointers, look up short phrases and check shortlisted cards at
+their origin. No background scan, migration or change to single-project lookup.
+Includes the local 2.2.1 gateway fix below.
+
+## 2.2.1 (local development, 2026-12-14)
+
+Blueprint queries accept snapshot hashes before or after the operation,
+including after a gateway `--` separator. A stale hash still returns
+`SNAPSHOT_MISMATCH`; duplicate or blank pins are rejected. Run `ensure` once
+after changing the runtime.
+
 ## 2.2.0 (2026-12-13)
 
 Annotate a proof step inline. Search by obstacle with `reuse` for up to three

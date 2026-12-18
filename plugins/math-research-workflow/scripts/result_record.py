@@ -1,0 +1,392 @@
+"""Versioned reading records. A binding detects drift; it never issues a review."""
+import argparse
+import json
+from pathlib import Path
+import re
+
+import research_state as state
+
+LINKS = {"question":("所属问题","相关工作"),"related":("相关结果","相关结果"),
+	"generalizes":("推广自","推广到"),"corrects":("修订","后续修订"),
+	"refutes":("反例针对","反例"),"part":("局部依据","用于其中一步"),
+	"specializes":("特例所属","特例"),"source":("来源","引用此来源")}
+LABELS = dict(strict="严格核验",external="依赖外部假设",partial="部分核验",
+	pending="待复核",none="未形式化",stale="需重核",withdrawn="已撤回")
+TECHNICAL = {"build","lean","axioms","review","readback"}
+
+
+def signature(Row):
+	"""Content, proof anchors and precise formal scope; not titles or reading links."""
+	Payload = {K:Row.get(K,"") for K in ("id","kind","text","gap","formal")}
+	Payload["needs"] = Row.get("needs",[])
+	if(isinstance(Row.get("binding"),dict) and Row["binding"].get("version")==2):
+		Payload["binding_version"] = 2
+	if("author_ids" in Row):
+		Payload["author_ids"] = Row["author_ids"]
+	Payload["files"] = [[F.get(K,"") for K in ("path","role","locator","sha256")] for F in Row.get("files",[])]
+	return state.digest(json.dumps(Payload,sort_keys=True,ensure_ascii=False,separators=(",",":")).encode())
+
+
+def bind(Row, Index):
+	if("binding" in Row):
+		raise ValueError("已有版本, 请追加新条目并用 corrects 指向原条目")
+	if(not Row.get("text","").strip() or not Row.get("title","").strip()):
+		raise ValueError("缺标题或陈述")
+	Parents = Row.get("needs",[])
+	if(any(P not in Index or P==Row["id"] for P in Parents)):
+		raise ValueError("无效的直接前提")
+	Seen = set()
+	Queue = list(Parents)
+	while(Queue):
+		P = Queue.pop()
+		if(P in Seen):
+			continue
+		Node = Index.get(P,{})
+		if(not Node.get("binding") or not Node.get("files") or any(not F.get("sha256") for F in Node["files"])):
+			raise ValueError("先绑定证明前提的原件: "+P)
+		Seen.add(P)
+		Queue.extend(Node.get("needs",[]))
+	Row["binding"] = dict(version=2,parents={P:signature(Index[P]) for P in Parents})
+	Row["binding"]["content"] = signature(Row)
+
+
+def drift(Row, Index):
+	Seal = Row.get("binding")
+	if(Seal is None):
+		return bool(Row.get("formal"))
+	Parents = Row.get("needs",[])
+	return not (isinstance(Seal,dict) and Seal.get("version") in (1,2) and Seal.get("content")==signature(Row)
+		and Seal.get("parents")=={K:signature(Index[K]) for K in Parents if K in Index}
+		and all(K in Index for K in Parents))
+
+
+def check(Test):
+	if(not Test):
+		raise ValueError("证据与登记范围不符")
+
+
+def receipt(Row, Read):
+	"""Check an already sealed lean-submission/v1 packet, not a local build log."""
+	Spec = Row["formal"]
+	Files = Row["files"]
+	check(any(F["role"]=="proof" for F in Files) and Row["text"].strip())
+	check(all(F["state"]=="same" for F in Files))
+	[Build] = [F for F in Files if F["role"]=="build" and F["path"].endswith("LEAN.json")]
+	Packet = Read(Build)
+	Key, Name = Spec["root"], Spec["declaration"]
+	Root = Packet["roots"][Key]
+	External = Root["external_axioms"]
+	Current = Row["binding"]["version"]==2
+	if(Current and Spec["coverage"]=="full"):
+		Proofs = Root["proof_files"]
+		check(Root["statement"]==Row["text"] and Proofs)
+		check(all(Packet["files"][P]==D for P,D in Proofs.items()))
+		Locations = Root["proof_locators"]
+		check(Proofs.keys()==Locations.keys() and all(L.strip() for L in Locations.values()))
+		check(sorted((D,Locations[P]) for P,D in Proofs.items())==
+			sorted((F["sha256"],F.get("locator","")) for F in Files if F["role"]=="proof"))
+	check(Packet["schema"]=="lean-submission/v1" and Root["declaration"]==Name and Root["expected_type"].strip())
+	check(Root["machine_verification_passed"] is True and Root["exact_root_passed"] is (not External))
+	Used = {N for R in Packet["roots"].values() for N in R["external_axioms"]}
+	check(Used==set(Packet.get("citations",{})))
+	check(Packet["status"]==("LEAN_WITH_EXTERNAL_AXIOMS" if Used else "LEAN_STRICT"))
+	[Decl] = [D for D in Packet["declarations"] if D["declaration"]==Name]
+	check(Decl["kind"]=="theorem" and Decl["actual_type"].strip() and
+		set(Decl["axioms"])-{"propext","Classical.choice","Quot.sound"}==set(External))
+	for Field in ("semantic_sha256","environment_sha256"):
+		state.require_hash(Root[Field])
+		check(Root[Field]==Decl[Field])
+	File = Root["file"]
+	check(any(F["role"]=="lean" and F["sha256"]==Packet["files"][File]
+		and Path(F["path"]).name==Path(File).name for F in Files))
+	check(Packet["review"]!=Packet["readback"] and len(set(Packet["reviewers"]))==2)
+	Reviewers = set()
+	for Role in ("readback","review"):
+		Token = Packet[Role]
+		state.require_hash(Token)
+		[Evidence] = [F for F in Files if F["role"]==Role and Path(F["path"]).parent.name.startswith(Token+"-")]
+		Report = Read(Evidence)
+		check(Report["packet_sha256"]==Token and Report["verdict"]=="APPROVED" and Report["claim_results"]
+			and all(R["verdict"]=="APPROVED" for R in Report["claim_results"]))
+		Reviewers.add(Path(Evidence["path"]).parent.name[65:])
+		if(Role=="review"):
+			check({"fact:"+Key,"coverage",*("citation:"+A for A in External)}<={R["id"] for R in Report["claim_results"]})
+		else:
+			check(Report["readback"].strip())
+	Expected = {("ext-"+state.digest(A.casefold().encode("utf8")) if A.startswith("external:") else
+		"task-"+state.digest(A.encode("utf8")) if A.startswith("/") else A) for A in Packet["reviewers"]}
+	check(len(Expected)==2 and Reviewers==Expected)
+	check(len({A.casefold().removeprefix("external:") for A in Packet["reviewers"]})==2)
+	check(set(Spec.get("assumptions",{}))==set(External))
+	for A in External:
+		Cite = Packet["citations"][A]
+		if(Current):
+			check(any(F["role"]=="axioms" and F["sha256"]==Cite["confirmation_sha256"] for F in Files))
+		check(Cite["declaration"]==A and Cite["citation"].strip() and Cite["locator"].strip()
+			and Spec["assumptions"][A].strip() and any(F["role"]=="axioms" for F in Files))
+	check(Spec["coverage"] in ("partial","full") and Spec["scope"].strip())
+	return "partial" if Spec["coverage"]=="partial" else "external" if External else "strict"
+
+
+def assess(Rows, Read):
+	Index = {R["id"]:R for R in Rows}
+	Bad = set()
+	for Row in Rows:
+		Files = Row["files"]
+		Key = Row["id"]
+		Code = "pending" if any(F["role"] in ("lean","build","readback") for F in Files) else "none"
+		if(drift(Row,Index) or Row["kind"]=="withdrawn" or
+			any(F["state"] in ("changed","empty","unavailable") for F in Files)):
+			Bad.add(Key)
+		elif(Row.get("formal")):
+			try:
+				Code = receipt(Row, Read)
+			except (OSError,KeyError,ValueError,TypeError,AttributeError):
+				Bad.add(Key)
+		Row["check"] = dict(code=Code)
+	for Row in Rows:
+		Info = Row["check"]
+		Invalid = Bad.intersection(Row["closure"]) or any(
+			I.startswith(("循环依赖:","未找到依赖:")) for I in Row["issues"])
+		if(Invalid):
+			Info["code"] = "withdrawn" if Row["kind"]=="withdrawn" else "stale"
+			Row["issues"].append(Row["id"]+" · 本项或前提的版本、复核依据不再匹配")
+		elif(Row.get("formal")):
+			Info.update(scope=Row["formal"]["scope"],assumptions=list(Row["formal"].get("assumptions",{}).values()))
+		Info["label"] = LABELS[Info["code"]]
+		Analytic = any(F["role"]=="review" and F["state"]=="same" and
+			not re.match(r"^[0-9a-f]{64}-",Path(F["path"]).parent.name) for F in Row["files"])
+		Info["analysis"] = "需重核" if Invalid else "有复审记录" if Analytic else "未独审"
+		Row["context"] = []
+	for Row in Rows:
+		for Link in Row.get("links",[]):
+			Other = Index[Link["id"]]
+			Direct, Reverse = LINKS[Link["type"]]
+			Row["context"].append(dict(label=Direct,id=Other["id"]))
+			Other["context"].append(dict(label=Reverse,id=Row["id"]))
+
+
+ROLES = {"proof":"证明", "source":"来源", "lean":"Lean 声明", "build":"编译回执",
+	"review":"独立复核", "data":"实验", "note":"原文", "axioms":"外引说明", "readback":"类型盲读"}
+
+
+def unit(Key, Title, Text="", Kind="note", **Extras):
+	return dict(id=Key, title=Title, text=Text, kind=Kind, gap="", next="", needs=[], files=[]) | Extras
+
+
+def artifact(Name, Role="note", State="unbound", Locator=""):
+	return dict(path=Name, role=Role, state=State, locator=Locator)
+
+
+def links(Refs, Keys, Key):
+	if(not isinstance(Refs,list) or any(not isinstance(L,dict) or L.get("id") not in Keys
+		or L["id"]==Key or L.get("type") not in LINKS for L in Refs)):
+		raise ValueError("上下文关系不正确: "+Key)
+	return Refs
+
+
+def records(Data, CheckPath=None):
+	if(Data.get("schema") != "mathdesk/claims-v1" or not isinstance(Data.get("claims"),list)):
+		raise ValueError("未知清单格式, 请核对 state/claims.json")
+	Out = []
+	Keys = set()
+	for Record in Data["claims"]:
+		Key = Record["id"]
+		if(not re.fullmatch(r"[\w.-]{1,72}", Key) or Key in Keys):
+			raise ValueError("清单有重复或非法编号: "+str(Key))
+		Keys.add(Key)
+		Row = unit(Key, Record["title"])
+		if(Record.get("purpose")):
+			if(isinstance(Record["purpose"],str)):
+				Row["purpose"] = Record["purpose"].strip()
+		Row.update({K:Record[K] for K in ("text","gap","next","kind","needs") if K in Record})
+		if(not all(isinstance(Row[K], str) for K in ("title","text","gap","next","kind"))
+			or not isinstance(Row["needs"], list) or not all(isinstance(K, str) for K in Row["needs"])):
+			raise ValueError("清单字段不正确: "+Key)
+		for F in Record.get("files", []):
+			Name = F["path"]
+			Role = F["role"]
+			Loc = F.get("locator","")
+			if(Role not in ROLES or not isinstance(Loc,str)):
+				raise ValueError("未知材料类型或位置: "+Key)
+			if(CheckPath):
+				CheckPath(Name)
+			File = artifact(Name, Role, Locator=Loc)
+			if("sha256" in F):
+				state.require_hash(F["sha256"])
+				File["sha256"] = F["sha256"]
+			Row["files"].append(File)
+		if("author_ids" in Record):
+			check(isinstance(Record["author_ids"],list) and all(isinstance(V,str) and V.strip() for V in Record["author_ids"]))
+		Row.update({K:Record[K] for K in ("formal","binding","links","aliasOf","author_ids") if K in Record})
+		Out.append(Row)
+	for Row in Out:
+		links(Row.get("links",[]),Keys,Row["id"])
+	return Out
+
+
+def resolve(Root, Rows, Checked):
+	import review_evidence
+	Lookup = {R["id"]:R for R in Rows}
+	# Retain the checked bytes only for this snapshot, shared by receipt and appendix.
+	Bound = {}
+	for Row in Rows:
+		for F in Row["files"]:
+			try:
+				Item = Checked(Root, F["path"])
+				if(not Item.is_file() or Item.stat().st_size>8_000_000):
+					F["state"] = "unavailable"
+				elif(not Item.stat().st_size):
+					F["state"] = "empty"
+				elif("sha256" in F):
+					if(F["path"] not in Bound):
+						Body = state.read_optional(Item)
+						if(Body is None):
+							raise ValueError("原件已不存在")
+						Bound[F["path"]] = state.digest(Body),Body
+					F["state"] = "same" if Bound[F["path"]][0]==F["sha256"] else "changed"
+			except (OSError, ValueError):
+				F["state"] = "unavailable"
+	for Row in Rows:
+		Row["issues"] = []
+		Row["closure"] = []
+		Active = set()
+		def visit(Key):
+			if(Key in Active):
+				Row["issues"].append("循环依赖: "+Key)
+				return
+			if(Key in Row["closure"]):
+				return
+			Node = Lookup.get(Key)
+			if(not Node):
+				Row["issues"].append("未找到依赖: "+Key)
+				return
+			Row["closure"].append(Key)
+			Active.add(Key)
+			if(Node["kind"] == "withdrawn"):
+				Row["issues"].append(Key+" 已撤回, 暂停引用")
+			if(not Node["files"]):
+				Row["issues"].append(Key+" 未登记原件")
+			if(Node["gap"]):
+				Row["issues"].append(Key+" · "+Node["gap"])
+			for F in Node["files"]:
+				State = F["state"]
+				if(State in ("empty","changed","unavailable")):
+					Row["issues"].append(Key+" · "+F["path"]+{"changed":" 已变化","empty":" 为空","unavailable":" 缺失或不可读"}[State])
+			for Parent in Node["needs"]:
+				visit(Parent)
+			Active.remove(Key)
+		visit(Row["id"])
+	def checked_bytes(File):
+		Digest,Body = Bound[File["path"]]
+		if(Digest!=File["sha256"]):
+			raise ValueError("复核记录已变更")
+		return Body
+	assess(Rows,lambda F:json.loads(checked_bytes(F)))
+	review_evidence.annotate(Root,Rows,checked_bytes)
+
+
+def evidence(Root, Data, Key):
+	"""Only check originals in the selected dependency cone. No saved badges."""
+	from reading_materials import local
+	from review_evidence import DELIVERABLE
+	Rows = records(Data)
+	Index = {R["id"]:R for R in Rows}
+	if(Key!="*"):
+		if(Key not in Index):
+			raise ValueError("unknown claim: "+Key)
+		Chosen = set()
+		Queue = [Key]
+		while(Queue):
+			K = Queue.pop()
+			if(K in Index and K not in Chosen):
+				Chosen.add(K)
+				Queue.extend(Index[K]["needs"])
+		Rows = [R for R in Rows if R["id"] in Chosen]
+		for R in Rows:
+			R.pop("links",None)  # Reading links are not proof dependencies.
+	resolve(Root,Rows,local)
+	return {R["id"]:dict(R["check"],issues=R["issues"]) for R in Rows
+		if (Key==R["id"] or (Key=="*" and R["kind"] in DELIVERABLE and not R.get("aliasOf")))}
+
+
+def review_input(Root, Row):
+	"""Give a fresh reader exact originals, never pre-fill an opinion."""
+	from reading_materials import local
+	from review_evidence import cited_sources
+	import research_notes
+	Proofs = {}
+	Inputs = []
+	for F in Row["files"]:
+		if(F["role"] not in ("proof","source")):
+			continue
+		Item = local(Root,F["path"])
+		check(Item.is_file() and 0<Item.stat().st_size<=8_000_000)
+		Digest = state.file_hash(Item)
+		check(F.get("sha256",Digest)==Digest)
+		Inputs.append(dict(role=F["role"],path=F["path"],locator=F.get("locator",""),sha256=Digest))
+		if(F["role"]=="proof"):
+			Proofs[F["path"]] = Digest
+	check(Proofs and Row["text"].strip())
+	return dict(schema="mathdesk/natural-review-v1",claim=Row["id"],statement=Row["text"],
+		proofs=Proofs,inputs=Inputs,references=cited_sources(research_notes.load(Root)[1]["sources"],Row["id"]))
+
+
+def main():
+	from reading_materials import local
+	Parser = argparse.ArgumentParser(description=__doc__)
+	Parser.add_argument("project",type=Path)
+	Mode = Parser.add_mutually_exclusive_group(required=True)
+	Mode.add_argument("--bind",metavar="NEW_ID")
+	Mode.add_argument("--evidence",metavar="ID",help="read current tier and appendix; * for all visible results")
+	Mode.add_argument("--review-input",metavar="ID",help="prepare the statement and original anchors for a fresh reader")
+	Args = Parser.parse_args()
+	Root = Args.project.resolve(strict=True)
+	Target = local(Root,"state/claims.json")
+	if(Args.bind is None):
+		check(Target.stat().st_size<=1_000_000)
+		Data = json.loads(Target.read_bytes())
+		if(Args.review_input is not None):
+			Row = {R["id"]:R for R in records(Data)}[Args.review_input]
+			Result = review_input(Root,Row)
+		else:
+			Result = evidence(Root,Data,Args.evidence)
+		print(json.dumps(Result,ensure_ascii=False,indent=2))
+		return
+	with state.writer_lock(local(Root,".research-state/claims.lock")):
+		Old = Target.read_bytes()
+		Data = json.loads(Old)
+		Index = {R["id"]:R for R in Data["claims"]}
+		check(Data["schema"]=="mathdesk/claims-v1" and len(Index)==len(Data["claims"]))
+		Row = Index[Args.bind]
+		# A draft may carry the reading list once. Never sign it or export it.
+		Materials = Row.pop("materials",[])
+		check(Row["files"] and all(L["type"] in LINKS and L["id"] in Index and L["id"]!=Args.bind for L in Row.get("links",[])))
+		for F in Row["files"]:
+			Item = local(Root,F["path"])
+			check(Item.is_file() and 0<Item.stat().st_size<=8_000_000)
+			Value = state.file_hash(Item)
+			check(F.setdefault("sha256",Value)==Value)
+		bind(Row,Index)
+		Body = state.json_bytes(Data)
+		check(len(Body)<=1_000_000)
+		if(Materials!=[]):
+			records(Data)
+			import reading_materials
+			reading_materials.merge(Root,Materials,Args.bind)
+		Info = evidence(Root,Data,Args.bind)[Args.bind]
+		state.atomic_write(Target,Body,Old)
+	print("Bound draft: "+Args.bind)
+	if("tier" in Info):
+		A = Info["appendix"]
+		print(Info["tierLabel"]+" · Lean: "+Info["label"]+" · 复核意见 "+str(len(A["reviews"]))+
+			" · 引文 "+str(len(A["sources"]))+" · 额外公理 "+(str(len(A["axioms"])) if A["runs"] else "未取得清单"))
+		for Item in A["missing"]+Info["issues"]:
+			print("需核对: "+Item)
+
+
+if __name__=="__main__":
+	try:
+		main()
+	except (OSError,ValueError,KeyError,TypeError) as Error:
+		raise SystemExit(str(Error))

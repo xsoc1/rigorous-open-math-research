@@ -1,0 +1,63 @@
+{
+  "schema": "mathdesk/claims-v1",
+  "claims": [
+    {
+      "id": "T1",
+      "title": "谱隙的精确表达式",
+      "kind": "result",
+      "needs": [
+        "L1"
+      ],
+      "text": "在 $n\\geq3$ 的无权环图上，取组合拉普拉斯 $L=D-A$，按重数排列特征值。第一个正特征值为\n\n$$\n\\lambda_2(C_n)=4\\sin^2\\!\\left(\\frac{\\pi}{n}\\right)\n$$\n\n当顶点数增加时，谱隙趋于零。因此所有环图不可能共用一个严格为正的下界。",
+      "files": [
+        {
+          "path": "proofs/spectrum.md",
+          "role": "proof",
+          "locator": "T1 · 证明"
+        }
+      ],
+      "next": "由精确公式继续考察缩放极限，再将无权环与两种边权交替的环作比较。"
+    },
+    {
+      "id": "L1",
+      "title": "离散 Fourier 模态",
+      "kind": "lemma",
+      "text": "环上的离散 Fourier 模态给出了组合拉普拉斯的一组完全正交特征基。",
+      "files": [
+        {
+          "path": "proofs/modes.md",
+          "role": "proof"
+        }
+      ]
+    },
+    {
+      "id": "C1",
+      "title": "缩放后的谱隙极限",
+      "kind": "result",
+      "text": "在无权环上，$n^2\\lambda_2(C_n)\\to 4\\pi^2$。",
+      "needs": [
+        "T1"
+      ],
+      "files": [
+        {
+          "path": "proofs/limit.md",
+          "role": "proof"
+        }
+      ]
+    },
+    {
+      "id": "Q2",
+      "title": "两种边权交替的情形",
+      "kind": "open",
+      "text": "若偶数个顶点的环上两种固定正边权交替出现，缩放极限怎样变化？",
+      "gap": "尚未比较两支谱的最小正值。",
+      "next": "按相邻两点分组，先写出每个频率对应的二阶矩阵。",
+      "files": [
+        {
+          "path": "state/RESUME.md",
+          "role": "note"
+        }
+      ]
+    }
+  ]
+}

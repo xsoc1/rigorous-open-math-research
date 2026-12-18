@@ -39,6 +39,28 @@ class ReviewReceiptTests(unittest.TestCase):
 		Completion = dict(status={self.Agent: dict(completed=json.dumps(Report or self.report()))}, timed_out=False)
 		return Dispatch, Completion, review.receive_review(self.Project, Dispatch["bundle"], Completion)
 
+	def test_external_host_receipt_is_separate_from_agent_output(self):
+		Packet = self.Project/self.Packet["packet"]
+		Spawn = dict(tool="mathdesk.external/v1",host="offline",coordinator="coordinator",dispatch_reference="run:42",
+			attested=True,read_only=True,fresh_context=True,session_id="session:5",packet_sha256=self.Packet["packet_sha256"])
+		for Edit in (dict(packet_sha256="other"),dict(session_id=self.Author),dict(attested=False),dict(read_only=False)):
+			with self.assertRaises(ValueError):
+				review.record_dispatch(self.Project,Packet,{**Spawn,**Edit})
+		Dispatch = review.record_dispatch(self.Project,Packet,Spawn)
+		Bundle = Dispatch["bundle"]
+		Report = dict(self.report(),limitations=[])
+		Completion = dict(schema="mathdesk.external-completion/v1",session_id="session:5",attested=True,
+			completion_reference="out:42",output=json.dumps(Report))
+		for Item in (Report,dict(Completion,session_id="other"),dict(Completion,output=json.dumps(self.report()))):
+			with self.assertRaises(ValueError):
+				review.receive_review(self.Project,Bundle,Item)
+		Result = review.receive_review(self.Project,Bundle,Completion)
+		self.assertEqual(Result["trust"],review.EXTERNAL)
+		self.assertEqual(review.verify_review_bundle(self.Project,Bundle)["reviewer_id"],"external:session:5")
+		(self.Project/"proof.md").write_text("edited")
+		with self.assertRaisesRegex(ValueError,"stale"):
+			review.verify_review_bundle(self.Project,Bundle)
+
 	def test_bound_review_is_idempotent_and_does_not_claim_formal_proof(self):
 		Dispatch, Completion, Result = self.complete()
 		self.assertEqual(Result["verdict"], "APPROVED")

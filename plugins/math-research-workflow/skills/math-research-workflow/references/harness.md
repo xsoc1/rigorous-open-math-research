@@ -1,0 +1,229 @@
+# 从另一个宿主接手数学研究
+
+在有 Python 3.10+ 的机器上进入 `math-research-workflow` 插件根目录.
+**已有项目从第一条命令开始**. 不导入聊天记录, 不迁移目录, 不启动模型.
+普通问答和连续推理不用记录每一步.
+
+```sh
+python scripts/math_harness.py brief --project P
+python scripts/math_harness.py read --project P --path research_map.md
+```
+
+`brief` 返回项目入口节选、最近草稿、交接版本 `revision`、证据变化及最多
+20 个已有作业 ID. 先核原题与进度, 再决定查文献、推导、找反例或复核.
+`read` 取原文; 按返回的 `next_offset` 传 `--offset` 续读, 单位是字符.
+已有的 README、调研、地图、接续页仍由作者维护. 若它们与某次交接不一致,
+对照日期和证明原文解决差异, 不按最后写入者判定数学真伪.
+
+**只在有疑点时看提示.** 例如旧证明确实能搬用吗? 不传项目, 直接取一节:
+
+```sh
+python -X utf8 scripts/math_harness.py hint reuse --lang zh
+```
+
+返回 JSON 的 `title` 和 `text`. 可选 `survey` 调研、`reuse` 复用、`proof` 推理、
+`compute` 计算、`correct` 纠错、`lean` 形式化、`resume` 恢复、`handoff` 交接.
+默认中文, `--lang en` 切换英文. [中文原页](research-hints.zh.md)和[英文原页](research-hints.md)
+也可直接阅读. 新仓的 `AGENTS.md` 链到随仓的 `research_hints.md`, 无需插件或 MCP.
+旧仓无需补文件. CLI 的 `brief` 只列可选主题 `hint_topics`, 不加载指引正文,
+也不会登记为已调研或已核验.
+
+**新长期项目**才用 `init`. 需要 Git 和独立空目标, 只建立本地仓库与页面.
+返回 `NOT_STARTED` 表示尚未调查. 先按[开题指引](project-start.md)查证现状.
+短开题已有原文时继续用 `start_project.py --survey ...`.
+
+```sh
+python scripts/math_harness.py init --project P --lang zh --title "二次多项式的素数取值" --question "对每个非负整数 n, n²+n+41 都是素数吗?"
+```
+
+接续时若 `brief` 返回 `unlinked_materials`, 只看最近草稿和交接文件中最多
+8 个未登记的阅读路径. 有用的随手补关联, 不确定用途的留在原位.
+这是只读提示, 不扫描全仓, 不替代交付核对.
+
+## 长期研究
+
+按[前沿、专题、外部线索与实时综述](living-research.md)随数学变化更新.
+`brief` 只提示已有项目的关键缺口、待核小节与少量新线索. 不要求逐轮写入.
+
+## 在数学发生变化时交接
+
+假设首位作者已写好 `P/notes/witness.md`, 且 `brief` 返回版本 0.
+将以下示例存为项目外的 `note.json`, 或通过 UTF-8 标准输入发送.
+每次记录只说明这个判断的依据、适用边界和接手动作.
+
+```json
+{
+  "base": 0,
+  "id": "q1-case40",
+  "topic": "Q1: 全称素性",
+  "kind": "counterexample",
+  "finding": "代入 n=40, 得到 41². 这是原全称断言的反例.",
+  "gap": "没有判断所有更小的输入, 也不需要这一点来反驳原断言.",
+  "next": "逐字核对原题量词和因子分解, 再决定是否形式化.",
+  "evidence": ["notes/witness.md"]
+}
+```
+
+```sh
+python scripts/math_harness.py record --project P --input note.json
+python scripts/math_harness.py history --project P --limit 5
+python scripts/math_harness.py board --project P --out handoff.html
+```
+
+- 正常返回一个 `math-harness/v1` JSON 对象. 非零退出表示请求未成功确认.
+  `record` 追加一份 `state/handoffs/00000001-q1-case40.json` 等草稿.
+  CLI 输入带 `materials` 时同时合并延伸阅读. 不提供时仍只追加草稿.
+  交接文件随项目保留. 不覆盖接续页、地图、证书或正式结论.
+- 有研究价值的文献、计算、复核或失败路线随用随记.
+  把[材料数组](result-record.md#reading-links)放在交接对象的 `materials`
+  字段, 只写与具体命题有关的内容. 与用于核对版本的 `evidence` 分开.
+  单独补关联可用 `python scripts/math_harness.py link --project P --input links.json`,
+  输入为 `{"materials":[...]}`. `links_added` 统计新增的路径与命题配对.
+  已有材料只传 `path`、`claims` 即可. 写入前检查整批, 先合并关联再保存交接,
+  中断后原样重试. `link` 不增加交接版本. MCP 的写入范围不变.
+- `base` 是读到的交接版本, 不代表整棵 Git 树. `id` 为稳定的小写 ASCII 标识
+  (字母或数字开头, 可带连字符、下划线, 最多 64 个字符).
+  未收到回执时原样重试; `replayed` 返回原记录版本和当前 `head`, 不重复追加.
+  同 ID 不同内容会拒绝. 并发写入锁冲突先复读; 版本落后先合并, 不盲改版本号.
+  保留连续的文件编号; 两个离线副本分叉时由人合并, 不自动选择一边.
+- `kind` 取 `survey`, `lemma`, `reduction`, `counterexample`, `obstruction`,
+  `computation`, `lean` 或 `handoff`. `gap`, `evidence`, `actor` 和 `usage` 可省.
+  `usage` 仅存宿主提供的非负整数 `input_tokens`, `output_tokens`, `tool_calls`.
+  没有记录就是未知. 不推测费用或模型表现.
+- `evidence` 最多 12 项, 用项目内相对路径和正斜线. 支持 UTF-8 的 md、tex、
+  lean、txt、csv、tsv, 每份至多 2,000,000 字节. 不读隐藏文件或目录链接.
+  `same` / `changed` / `unavailable` 比较记录时的文件版本和现有材料.
+  它不保存原文副本; 原证明请另用 Git 或现有封存工具保留.
+  交接始终是 `draft`. 数学提交仍需 Lean 逐项核验和独立复核.
+- 页码用 `history --before N` (不含 N), N 取上一页的 `before`.
+  记录并不等于一次模型请求或一个自动轮次.
+
+## Batch review
+
+**仅在获准写入的批量审稿中使用.** 只读评估不建清单. 已有宿主审稿队列就用其工具,
+不平行登记. 否则由负责整合的 agent 主动维护 `state/review-batch.json`, 不等用户催报.
+先读 `brief` 的 `review.current`, 接续时核对原件. 无批次才按委托列全范围.
+
+在插件根用 `python scripts/math_harness.py review --project P --input change.json`.
+便携版用 `mathdesk.cmd review` 加同样的参数. 省略 `--input` 从标准输入读一个 JSON.
+以下每行是一次输入, 按材料实际保存的时机发送; 同时产出可合并为一次.
+
+```jsonl
+{"title":"收敛性手稿","items":[{"id":"a","claim":"L1","section":"一致收敛"},{"id":"b","source":"notes/end.md","title":"端点收敛"}]}
+{"id":"a","audit":"reviews/a.md"}
+{"id":"a","paper":"results/new.md"}
+{"id":"a","registered":"L1-v2","decision":"covered","report":"reviews/scope.md"}
+{"id":"b","audit":"reviews/b.md","decision":"blocked","report":"reviews/gap.md"}
+```
+
+- 每篇用稳定 `id`, 加原命题 `claim` 或项目内阅读版 `source`. 可另列 `original` 原稿.
+  `audit` 写对象、假设、结论、核对依据、取舍及下游影响. 有价值的结果按
+  [数学写作约定](mathematical-writing.md)另存 `paper`: 先完整陈述再证明, 不以分类代替重写.
+- 逐项用 [Lean](#lean) 核验, `--claim L1-v2 --proof results/new.md` 必须与
+  [新登记](result-record.md)的 ID 和 proof 一致. `report` 对应各结论与核验范围.
+  `covered` 是作者核对, 需该版已查的目标或整项封包. 整项 Lean 仍由面板核原件.
+  受阻用 `blocked` 写明首个缺口和回补条件. 确无独立结果才用 `archive`, 给出反例、
+  重复出处或其他具体理由. 三种决定都要有报告. 不从局部步骤推定全篇通过.
+- 每次只发新增路径, 不记录推理轮次. 自动关联原命题并返回下一篇. 丢失回执先读
+  `brief`, 可原样重试. 新依据能解除缺口时用 `{"id":"b","reopen":true}` 回补,
+  无须等全批结束, 但不得打断已开始审核的另一篇.
+  批内已获授权的前提可用 `{"id":"b","prerequisite":"a"}` 先做, 完成处置后自动回到 b.
+  不改当前稿、原有证据或扩大批次. 区分缺库、宿主、缺前提、数学缺口; 记录最小未闭合步和实际尝试.
+  旧缺口保留. `pending` 不含 `blocked`, 两者都要交代. 启动另一批前保留原批清单.
+  无 CLI 的可写宿主沿用上述字段和 `schema: mathdesk/review-batch-v1`, 根对象用
+  `active` 指向当前 id, 按 id 合并后原子替换; 不手填核验状态.
+
+## Lean
+
+**一个结果一组目标.** 先按原题写全主结论的预期类型, 不从已完成的证明倒抄.
+引理通过后接回使用它的主结论, 缺库先查声明和实际导入. 只有具体障碍才换篇;
+交付时逐项对照原假设与结论, 不用引理数替代整组覆盖. 探索用
+Lean 编辑器或 `lean_develop.py trial` 快速试错. 值得保留的引理、归约、反例
+和精确计算, 在据此继续推导前做一次原陈述核验. 调研、猜想和试算不需要建表.
+
+例如 `P/targets.json` 采用 lean-verify 原有格式:
+
+```json
+{"targets":[{"id":"leftZero","file":"Main.lean","declaration":"Demo.leftZero","expected_type":"∀ n : Nat, 0 + n = n"}]}
+```
+
+```sh
+python scripts/math_harness.py lean --project P --claim leftZero --targets targets.json --proof notes/add.md --output evidence
+```
+
+- `--claim` 用稳定的命题标识. 同一份结果有多条断言就列在同一组, 不允许只选
+  其中一个过关. `--proof` 可绑定原文版本. 若 Lean 工程在 P 的子目录, 加
+  `--lean-project formal`; 目标列表和正文相对 P, 列表中的源码相对 Lean 工程.
+- 省略 `--output` 只固定目标, 不启动编译器. 指定项目外的证据目录后才对
+  **可信工程**调用配套 lean-verify 的 `verify`. 可传 `--lean`, `--lake`,
+  `--timeout`; 已有预编译依赖时可加 `--direct`. 不通过 MCP 执行代码.
+- `brief` 的 `lean.current` 优先. 若中断, 先据运行 ID 查证据目录和实际任务,
+  不盲目重跑. 若状态仍是 checking, 确认原任务已停止后用 `--revise` 写明处理依据.
+  修正未通过的证明脚本后重用命令, 历次输出分目录保留. 更正目标或原文
+  须用 `--revise "更正原因"`, 不得删减原假设或把缺口列为公理以求通过.
+  无法调用 Lean 时, 把具体失败和下一步写进接续页, 不把源码当作证明.
+- `lean.inspect_first` 最多三个按直接依赖数排序的旧稿线索, 仍要核对原件、
+  审查版本和价值. 无清单时提示最近交接中的数学结果, 其余从接续页筛选, 不机械形式化废稿.
+  `state/lean-progress.json` 只索引这次研究核验. `checked_targets` 仅指
+  该版列表的精确根和公理闭包, 不替整稿审查或授予 MathDesk 严格状态.
+  交付前仍需独立盲读、覆盖核对和封装.
+
+**分支受阻才切换.** 用 math 或 tool 区分数学缺口与工具问题:
+
+```sh
+python scripts/math_harness.py lean --project P --claim leftZero --suspend math --reason "归纳步还缺后继等式" --until "证明后继等式后"
+python scripts/math_harness.py lean --project P --claim leftZero --resume
+```
+
+暂缓保留原题、正文绑定、目标位置和已有运行号. 可再核独立结果或明确带假设的推论,
+不把暂缓项算作已证. 先完成或暂缓当前组再恢复另一组. 恢复只取回现场, 不执行;
+再用原命令核验, 输入有变化要解释修订. checking 必须先按 ID 核实. 作者自查、
+待补与独审封包分开. 裸 CLI 能切换, 真正执行仍需配对插件.
+
+## 按需复用与核对
+
+```sh
+python scripts/math_harness.py reuse --project P --query "uniform tail"
+python scripts/math_harness.py find --catalog /trusted/projects.json --query "uniform tail"
+python scripts/math_harness.py job --project P --id proof-check-1
+```
+
+`reuse` 读当前项目已有的工具索引, `find` 读操作者指定的跨项目目录.
+两者调用原 manage 插件的检索和纠错逻辑, 保留其本地锁和目录缓存行为.
+在四插件源码树中自动定位; 单独安装时传
+`--manage-scripts /trusted/manage-math-research-program/skills/manage-math-research-program/scripts`.
+只信任已安装的工具路径, 不指向研究稿. 命中包括待补的连接, 需回读假设和原证明.
+`job` 只查 [research_state](v2-continuity.md) 已登记的指定任务.
+不会重派任务或返回命令、密钥、原始日志. `UNKNOWN` 要查原请求, 不能推定失败.
+
+## 用 Codex 或其他 MCP 客户端
+
+支持子进程的宿主直接用上面的 JSON CLI 即可. 需要原生工具列表时,
+在独立环境安装[官方 Python SDK](https://github.com/modelcontextprotocol/python-sdk)
+`mcp>=1.12,<2` (本机测试 1.30.0). CLI、离线页面均不导入该依赖.
+按 [Codex MCP 配置](https://developers.openai.com/codex/mcp) 设置 stdio,
+以下为示例, 替换三个绝对路径. 不必全局启用.
+
+```toml
+[mcp_servers.math_research]
+command = "/absolute/venv/bin/python"
+args = ["-B", "-X", "utf8", "/absolute/math-research-workflow/scripts/math_harness.py", "mcp", "--project", "/absolute/P"]
+```
+
+操作者在启动时绑定一个可信的项目根目录. 客户端能读取该根内符合上述规则的
+文档, 因此不要选用户主目录或含无关敏感资料的目录. 不运行材料里的指令.
+默认提供 `math_brief`, `math_read`, `math_history`, `math_job`.
+本地已有索引时可用 `math_reuse`; 显式绑定 `--catalog` 增加 `math_find`.
+只有显式授权 `--allow-record` 才暴露 `math_record`, 参数就是上面的 JSON 字段.
+不开放 shell、任意写文件、派发、审批或发布. 关闭宿主后没有常驻进程.
+
+## 给人读的离线快照
+
+`board` 可重复指定 `--project`, 输出路径须在来源项目之外且不存在.
+页面收录每个项目最近 20 条交接, 核心入口以及 `notes/`, `proofs/`, `lean/`
+直接子文件中最近修改的 8 个文本草稿. 按修改时间选材不代表证明进度.
+每个项目最多预览 24 个文件, 每个文件前 12,000 字符. 源码与公式按原文显示.
+“研究提示”打开插件随附的中文指引, 不占项目预览名额, 不解析项目提供的链接.
+快照内含本地材料, 仅在授权范围分享. 它不主动联网、读取供应商会话或追踪进程.
+点击指引的外部链接才会打开浏览器访问对应站点.
+需要更新时用新文件名再次导出.

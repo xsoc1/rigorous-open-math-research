@@ -1,0 +1,175 @@
+# One result, one reading record
+
+Link useful material [as you work](#reading-links). Append a result to
+`state/claims.json` when its statement and original are ready. No
+per-turn report, agent server, or duplicate proof document. A short title
+should let a reader predict what is true. Prefer “光滑对称单阱也能使 λ₃/λ₂ 大于 9/4”
+to “反例 3” or “单阱问题”. Aim for 15–30 Chinese characters where natural.
+Keep decisive qualifiers; put full quantifiers and definitions in `text`.
+Use inline $…$ or display $$…$$. The proof belongs in the linked paper.
+
+Use `purpose` for the reader's question "What does this step establish?".
+For a table or certificate identify the target, inputs and units,
+how to read the rows, and the inference they justify. Name the step
+still needed to reach the parent result. For example: “两端函数值异号说明
+区间中有根；要确定它是第几个特征值，还要数零点。” This optional reading
+note is not a premise, proof or part of the Lean seal. Keep the entire
+mathematical assertion in `text`. Code, successful compilation and a
+reviewed theorem covering the claim are three different states.
+
+```json
+{
+  "schema": "mathdesk/claims-v1",
+  "claims": [{
+    "id": "even-square",
+    "kind": "lemma",
+    "title": "偶整数的平方必为四的倍数",
+    "text": "对任意整数 $n$, 若 $2 \\mid n$, 则 $4 \\mid n^2$.",
+    "needs": [],
+    "files": [{"role":"proof","path":"notes/parity.md","locator":"L7"}]
+  }]
+}
+```
+
+Use a project-relative path and a real line or section (e.g. `§2`).
+Keep original source and review locations in `files` as `source` and
+`review`. Open questions and methods may have only a `note` or `source`;
+describe the obstacle in `gap`. No invented proof or review status.
+Use `needs` only for direct proof inputs; reverse references are automatic.
+Optional `links` take objects like `{"type":"question","id":"main"}`.
+Other types are `source`, `related`, `specializes`, `generalizes`,
+`refutes`, `corrects` and `part` (uses a local step). None makes a premise.
+
+Register in MathDesk, or after writing a new row run from the plugin root:
+
+```text
+python scripts/result_record.py PROJECT --bind even-square
+```
+
+This binds the new record, anchor, files and direct premise versions.
+Keep the old version and issue a fresh ID linked by `corrects` when
+mathematics or evidence changes. Never delete a binding to re-sign changed
+work. A title edit is harmless. Mark withdrawn work `kind: withdrawn`;
+readers of dependent results must recheck it. A binding detects drift;
+it does not authorize a submission.
+
+## Review appendix
+
+For retained claims, collect evidence where it arises. No new ledger or
+check on scratch work. Never set a grade in the claim.
+
+1. **At first use** record the [original](living-research.md) in the normal
+   `research` update: title, `version`, precise `locator` (theorem/page),
+   `url` or local `path`, and `impact` (step justified and limits). Include
+   the actual claim ID in `claims` and `depends` with `status: used`. Bind a
+   local original as `source`. Use `disputed` for a contested premise. Reading
+   links and a bibliography alone are not reviewed citations.
+2. **For independent prose review**, prepare a new draft ID, list the
+   writers' `author_ids` and run `python scripts/result_record.py PROJECT
+   --review-input ID`. Give a fresh reader this JSON and the frozen originals,
+   not earlier verdicts. It supplies `schema: mathdesk/natural-review-v1`,
+   `claim`, `statement`, `proofs` (path → digest), `inputs` with locations
+   and `references` keyed by the source IDs already registered for this claim.
+   The reader retains these fields and adds `reviewer` (independent identity),
+   `verdict`, `coverage` (`full` or `partial`), `reason` describing checked
+   steps and limits, and `citations`: one `{title,locator,url,usage}` per
+   new original actually checked, including edition in title. For a source
+   already listed, return its key instead, e.g. `"citations":["paper"]`.
+   Full review must address every registered direct source; mark partial
+   if any remains unchecked.
+   Use `[]` only if none. Writer identities are required for new prose passes.
+   Bind the returned JSON as `review`. Preserve returns. The record detects
+   drift; it is not authentication or a substitute for isolated review.
+3. **As Lean runs**, keep the matched targets and their actual closures.
+   At seal use the [formal record](#attach-only-existing-sealed-evidence) and both independent
+   reports. The appendix maps each root to its foundations and cited premises.
+   Missing evidence means unknown, not an empty closure.
+4. **At delivery** `--bind ID` reports the level. Read the full appendix
+   with `python scripts/result_record.py PROJECT --evidence ID` (`"*"` for
+   all visible results). Fix missing originals before delivery. A changed
+   proof, report or premise needs rechecking; do not relabel an old version.
+
+**未外部复核** includes author checks and local builds. **已自然语言复核**
+requires independent approval of the current statement and entire proof.
+**已 Lean 复核** requires full matching sealed coverage plus blind readback
+and independent comparison. Show relative premises even at this level.
+Keep partial checks visible only for their stated scope. Display both forms
+of review when present. Derive the appendix on demand, never retype it.
+
+## Reading links
+
+Save the researcher's reason to read a file, **not** a second copy.
+Use the question ID while the problem is open. When a result uses the
+same material, add its ID too. Keep referenced map IDs (including Q1)
+when first moving to a claims list. Never infer links from a directory,
+similar titles, a handoff ID or a shared author.
+
+For example, a finite scan helps compare candidates but cannot prove optimality:
+
+```json
+{"materials":[
+  {"path":"experiments/grid.csv","claims":["Q1"],"group":"实验数据",
+   "title":"有限网格上的最小谱隙","usage":"只比较表内参数. 无法排除网格外的更小值."}
+]}
+```
+
+- **During work:** include this `materials` field in the normal CLI
+  `record` input. To add links without making a handoff, send just this
+  object to `python scripts/math_harness.py link --project PROJECT` via
+  stdin or `--input FILE`. Use the existing visible IDs, not aliases.
+- **New result:** put `materials` on the unbound claim alongside `files`,
+  omitting `claims` inside each item. The usual `--bind` takes the ID from
+  the claim and moves these links out of the draft. For an existing
+  entry a path alone suffices, e.g. `"materials":[{"path":"experiments/grid.csv"}]`.
+  For a bound claim use `link`, never rebind just to add reading.
+- **Files only:** merge into `state/materials.json`, shaped as
+  `{"schema":"mathdesk/materials-v1","items":[...]}`. Use the same items
+  with explicit `claims`. One row per project-relative path with forward
+  slashes. Union the IDs. Preserve unrelated rows. Reconcile conflicting
+  titles or limits with the actual source; the CLI will not overwrite them.
+
+Choose 文献 (sources), 工具卡 (reusable tools), 复核 (review notes), 计算
+(code), 实验数据 (data), 笔记 (notes), 手稿 (manuscripts), or 历史与实验
+(history and trials). Use a descriptive title (≤180 characters) and
+`usage` (≤500) with locator, relevance and the important limit. Prefer
+the active original. For useful failures, name the obstruction. Quarantined,
+withdrawn and superseded items are history only; check current gates
+before reuse. Skip caches, repeated snapshots, agent prompts and raw Lean.
+If no concrete relation is known, leave the file unlinked.
+
+Only `files` binds proof, sources required for the argument and actual
+verification records. Reading links do not affect `needs`, versions,
+review, Lean coverage or the exported proof packet. Check the link in
+both directions at handoff. Do not start a log for every edit.
+
+## Attach only existing sealed evidence
+
+For a checked result add the matching proof text and evidence to a **new**
+record. Include `lean` (exact file), `build` (sealed LEAN.json),
+`readback` and `review` (the approved reports under their packet-and-reviewer
+directories), and `axioms` for external inputs. Match the precise root and
+actual statement, not merely an adjacent theorem in the same file. Supply
+`formal` before binding. Example for a local calculation:
+
+```json
+{"root":"D12table","declaration":"BVE.Gap.certificate","coverage":"partial",
+ "scope":"仅六次整数外包和有理比较. 实传输、射击根和谱编号仍由解析证明给出.",
+ "assumptions":{}}
+```
+
+New bindings match `full` against the reviewed root's exact statement and
+all `proof_files` and `proof_locators`. Match the staged `body` (`L1` for a
+standalone file or `fact:T.body` for inline fact T) or plan's explicit anchors.
+Bind the originals of direct proof premises before their consumers. For each external premise attach the checked confirmation as
+`axioms`. Old sealed packets without these anchors cannot be reattached to
+certify new full results. Local build JSON must identify the exact declaration
+and `source_sha256` for its author-only closure to be shown.
+
+Use `full` only for the exact covered assertion. For relative results map
+each qualified external axiom to its mathematical assumption in plain
+language in `assumptions`. A reviewer must compare the words with the
+formal type. The desk checks bound versions, root, closure, reports and
+scope, not mathematical equivalence. An unsealed Lean file is pending;
+without formal evidence the result is unformalized. Do not copy status
+strings. Only the Lean plugin's seal and independent checks govern formal
+submissions. Keep the generated reading record outside the sealed packet.

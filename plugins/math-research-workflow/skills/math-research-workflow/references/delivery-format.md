@@ -13,7 +13,7 @@ authority to share.
   `replay` is Markdown in the overview: include command, environment, expected
   observations and limitations when computation matters.
 - Each selected node: `id` (stable ASCII, letters, digits, dot, dash or underscore),
-  short plain `label` (no TeX or underscores), `kind`, exact `statement`, and `body`. Optional `needs`
+  short descriptive `label` (object and outcome; no serial, status, TeX or underscores), `kind`, exact `statement`, and `body`. Optional `needs`
   lists mathematical inputs by ID. Use `related` for diagnostic examples or
   failed routes, never as premises. `evidence` lists files, not directories.
   Put the verbatim goal in the goal statement. Preserve the original question

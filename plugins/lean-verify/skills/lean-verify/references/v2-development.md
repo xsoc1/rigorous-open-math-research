@@ -7,9 +7,19 @@ tool runs installed local Lean; it has no model or automatic theorem generator.
 Select this source tree or a separate development install explicitly. Editing
 this repository does not change an already loaded skill or global installation.
 
-In a versioned Codex cache this release uses workflow 2.4.0 for atomic saves
+When a library name fails, search the pinned sources and probe the import
+before rebuilding the lemma. For multi-file developments reuse the project's
+module graph. Check every root against the original target, not an easier
+subgoal. A host should check definitional equality and binder structure, not
+reject a type only because Lean factored out an auxiliary proof.
+
+In a versioned Codex cache this release uses workflow 2.18.0 for atomic saves
 and durable jobs. Install the pair together. Source and DSH layouts continue
 to use the adjacent workflow component.
+
+The workflow's `lean --claim ID --suspend math` (or `tool`) requires
+`--reason` and `--until`; `--resume` restores the original inputs without
+executing. Reconcile an interrupted run first. No change to exact verification.
 
 ## Discover and try interfaces
 

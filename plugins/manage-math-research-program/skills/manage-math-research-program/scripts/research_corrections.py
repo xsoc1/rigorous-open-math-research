@@ -8,6 +8,8 @@ authenticates a reviewer's identity from self-reported JSON fields.
 from __future__ import annotations
 
 import argparse
+from contextlib import contextmanager
+from contextvars import ContextVar
 import importlib
 import json
 from pathlib import Path
@@ -634,11 +636,34 @@ def impact_states(project, Store):
 	return States, Problems
 
 
+_READ_BATCH = ContextVar("correction_read_batch", default=None)
+
+
+@contextmanager
+def read_batch(project):
+	"""Share one validated correction projection only inside a synchronous, locked read."""
+	with library.writer_lock(library.library_root(project)):
+		Store = load_store(project)
+		Batch = dict(root=project, store=Store, impact=impact_states(project, Store))
+		Token = _READ_BATCH.set(Batch)
+		try:
+			yield
+		finally:
+			Batch.clear()
+			_READ_BATCH.reset(Token)
+
+
+def store_for_read(project):
+	Batch = _READ_BATCH.get()
+	return Batch["store"] if Batch and Batch["root"] == project else load_store(project)
+
+
 def gate_rows(project, Rows):
 	"""Return a fresh projection, ignoring all cached correction status fields."""
 	try:
-		Store = load_store(project)
-		States, Problems = impact_states(project, Store)
+		Batch = _READ_BATCH.get()
+		Store = store_for_read(project)
+		States, Problems = Batch["impact"] if Batch and Batch["store"] is Store else impact_states(project, Store)
 		Output = []
 		for Row in Rows:
 			Row = identity_projection(project, Row)

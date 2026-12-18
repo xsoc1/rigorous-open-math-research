@@ -1,0 +1,30 @@
+.wv-pair{display:grid;grid-template-columns:minmax(0,1fr) 38px minmax(0,1fr);align-items:center;background:var(--paper);border:1px solid var(--rule);border-radius:12px;padding:18px 22px;gap:18px}
+.wv-pair span,.wv-pair>svg{color:var(--accent)}
+.wv-pair span{display:flex;gap:8px;align-items:center;font-size:14px;font-weight:600}
+.wv-pair b,.wv-pair small,.wv-summary small,.wv-path,.wv-note small{display:block}
+.wv-pair b{font-size:16px;margin:7px 0;line-height:1.55}
+.wv-pair svg{width:19px}
+.wv-summary{display:flex;justify-content:space-between;align-items:center;gap:14px;flex-wrap:wrap;padding:17px 2px 21px}
+.wv-summary small{margin-top:4px}
+.wv .gb-top input,.wv .gb-top select{min-width:0;width:auto;font-size:14px;padding:8px 10px}
+.wv .gb-top input{width:175px}
+.wv .gb-list{max-height:max(360px,calc(100vh - 430px))}
+.wv .gb-list>button{text-align:left;white-space:normal;justify-content:flex-start;font-size:15px;padding:13px}
+.wv .gb-list>button span{min-width:0}
+.wv-path{font-size:15px;line-height:1.6}
+.wv .gb-detail h2{line-height:1.5}
+.wv-buttons{margin:18px 0}
+.wv .gb-sections{font-size:14px;gap:12px;flex-wrap:wrap}
+.wv-patch{overflow:auto;max-height:60vh;font:14px/1.7 Consolas,monospace;tab-size:4;white-space:pre-wrap;background:var(--paper);border-radius:6px;padding:8px 0}
+.wv-patch span{display:block;padding:0 12px;overflow-wrap:anywhere}
+.wv-patch .add{background:#e4f7ee;color:#166348}
+.wv-patch .del{background:#fceceb;color:#973e39}
+.wv-patch .hunk{background:#edebfd;color:#584bb2}
+.wv-hint,.wv-note,.wv-empty{font-size:15px;line-height:1.8;background:var(--paper);padding:12px 17px;border-radius:8px;margin:0 0 18px}
+.wv-note details{margin-top:12px}
+.wv-note p{margin:8px 0}
+.wv-note summary,.wv-hint summary{cursor:pointer}
+.wv-empty{text-align:center;color:var(--muted);padding:48px}
+@media(max-width:960px){.wv-pair{gap:8px;grid-template-columns:1fr 20px 1fr;padding:12px}.wv .gb-grid{grid-template-columns:1fr}.wv .gb-list{max-height:250px}}
+.wv-single .gb-list{display:none}
+.wv-single .gb-detail{max-width:860px}

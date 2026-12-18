@@ -1,0 +1,54 @@
+import { invoke } from "@tauri-apps/api/core"
+
+export type Material = {path:string, role:string, state:string, locator:string}
+export type Citation = {title:string,locator:string,path:string,source:string,url:string,detail:string}
+export type Appendix = {reviews:Citation[],limits:string[],reports:Citation[],sources:Citation[],runs:Citation[],
+	standard:Record<string,string>,axioms:Record<string,Citation>,missing:string[],local:boolean}
+export type Claim = {id:string, title:string,text:string,purpose?:string,kind:string,gap:string,next:string,needs:string[],closure:string[],issues:string[],files:Material[],origin?:string,check?:{label:string,code:string,analysis:string,tier?:string,tierLabel?:string,natural?:boolean,appendix?:Appendix,scope?:string,assumptions?:string[]},context?:{id:string,label:string}[]}
+export type Document = {path:string, related?:{claims:string[],title:string,usage:string,group:string}, group:string, groups?:string[], external?:boolean, hidden?:boolean, stamp:string, size:number}
+export type Reading = Record<string,{title:string,alerts:string[]}>
+export type ReviewPath = "source"|"original"|"audit"|"paper"|"report"
+export type ReviewItem = {id:string,title:string,paperTitle:string,section:string,claim:string,registered:string,
+	paths:Partial<Record<ReviewPath,string>>,active:boolean,audited:boolean,decision:string,lean:string,
+	steps:number,targets:number,pending:boolean,issues:string[]}
+export type Batch = {title:string,implicit:boolean,items:ReviewItem[]}
+export type Source = {title:string,claims:string[],status:string,impact:string,url?:string,path?:string,version?:string,locator?:string}
+export type Survey = {sections:{title:string,text:string,issues:string[]}[],symbols:Record<string,{name:string,meaning:string}>,
+	sources:Record<string,Source>,updated:string,synced?:string,history:{key:string,date:string}[]}
+export type Research = {main:string[],frontier:string[],affected:string[],revisit:string[],hasSurvey:boolean,
+	sources:Record<string,Source>,topics:Record<string,{title:string,path:string,claims:string[],obstacle?:string,revisit?:string}>,
+	inbox:{title:string,url:string,claim:string,date:string,match:string[]}[]}
+export type Data = {title:string, mode:string, git:boolean, files:Document[], claims:Claim[], reading:Reading, warnings:string[], inventoryErrors?:string[], revision:number,
+	reviews?:Batch|{error:string},
+	survey?:Survey,research?:Research,lean?:{current?:{claim:string,status:string},suspended?:{claim:string,reason:string,kind:string,until:string}[],debt:{id:string,uses:number}[]},
+	intro?:{goal:string,background?:string,path?:string,focus?:string}|null}
+export type Observation = {alias:string, at:string, status:string, summary:string, links:{label:string,path:string,stamp:string}[]}
+export type Catalog = {roots:string[], example:string, workspace?:string, launch?:string|null, lastProject?:string|null, preview?:boolean|null, warning?:string, observations?:Record<string,Observation>}
+export function observation(catalog:Catalog,root:string)
+{
+	const entry=catalog.observations?.[root]
+	if(entry&&[entry.alias,entry.at,entry.status,entry.summary].every(s=>typeof s==="string"&&s.trim())
+		&&Array.isArray(entry.links)&&entry.links.every(l=>l&&[l.label,l.path,l.stamp].every(s=>typeof s==="string")))
+		return entry
+}
+export function project_name(catalog:Catalog,root:string)
+{
+	if(root===catalog.example&&root)return "内置示例"
+	return observation(catalog,root)?.alias||leaf(root)
+}
+export type Actions = {
+	preview:boolean, data:Data, root:string, claim:Claim|undefined, pick:(id:string)=>void, go:(p:string)=>void,
+	open:(path:string)=>void, note:()=>void, refresh:()=>Promise<void>, notify:(s:string)=>void
+}
+export const stateNames:Record<string,string>={unbound:"未绑定版本",same:"与登记一致",changed:"已更改",empty:"空文件",unavailable:"缺失或不可读"}
+export const roles:Record<string,string>={proof:"证明",source:"来源",lean:"Lean 声明",build:"编译回执",review:"独立复核",note:"原文",data:"实验",axioms:"外引说明",readback:"类型盲读"}
+export const kinds:Record<string,string>={result:"研究结论",lemma:"引理",question:"问题",map:"地图索引",open:"待研究",method:"方法",handoff:"交接草稿",counterexample:"反例",withdrawn:"已撤回"}
+export function call<T>(root:string,op:string,params:object={}):Promise<T>
+{
+	return invoke<T>("desk_call",{request:{...params,root,op}})
+}
+
+export function leaf(name:string)
+{
+	return name.split(/[\\/]/).pop()||name
+}

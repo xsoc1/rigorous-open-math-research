@@ -70,7 +70,17 @@ Example `P/plan.json`, with paths relative to P except `brief` inside `stage`:
 }
 ```
 
-For strict proofs omit both external fields. Use project-relative paths
+For strict proofs omit both external fields. For a full MathDesk result,
+use the exact claim statement and point `body` to the proof (`"@proof.md"`).
+The default locator for a separate proof is `L1`. Inline bodies bind
+the staged brief itself at `fact:T.body` (replace T by the fact ID).
+For a section or additional proof set `"proofs":{"T":{"proof.md":"§2"}}`
+in the plan, with paths inside the stage. Use the same locators in the claim.
+The comparison sheet pins each statement and proof selection. Keep the
+original confirmation as the claim's `axioms` attachment; the receipt binds
+its version. Old receipts without anchors remain historical for new bindings.
+
+Use project-relative paths
 for evidence files and fragments (relative to the offline `evidence/` root
 in a workflow export). Include all authors and an
 optional `definitions` array of relevant formal definition files without
@@ -114,7 +124,12 @@ coordinator-attested tool records, not a service signature.
 seal rechecks current machine evidence, both approvals and all input bytes.
 Both return a short status; on failure stop at `BLOCKED`. Deliver only
 the new directory: read `README.md` and `LEAN.json` for the
-claim map, formal types, checked versions, reviews and premises.
+claim map, formal types, checked versions, reviews and premises. The
+appendix derives foundations and additional axioms per theorem from the
+checked declarations, not the allowlist. Give the original edition/URL in
+`citation` and theorem/page in `locator`; preserve confirmation and library
+search for independent inspection. Bind the packet and both reports to
+the exact claim when using MathDesk. Never infer prose approval from a build.
 `LEAN_STRICT` uses only allowed foundations. `LEAN_WITH_EXTERNAL_AXIOMS`
 identifies exactly which proofs rely on citations. Neither command writes
 canonical state, commits, publishes or authorizes transmission.

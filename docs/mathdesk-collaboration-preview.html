@@ -1,0 +1,361 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none';script-src 'unsafe-inline';style-src 'unsafe-inline';form-action 'none';base-uri 'none'">
+<title>MathDesk · 项目协作设计预览</title>
+<style>
+*{box-sizing:border-box}
+:root{font:15px/1.65 "Segoe UI","Microsoft YaHei UI","PingFang SC",sans-serif;--ink:#1c2034;--accent:#5b4ac3;--rule:#e6e8f0;--muted:#626a80;--sage:#ece9ff;--pale:#f5f5ff;--paper:#f8f9fc;color:#33384b;background:white}
+body,h1,h2,h3,p,ul{margin:0}
+button,input,textarea,select{font:inherit;color:inherit}
+button{cursor:pointer;background:none;border:0;padding:0;display:inline-flex;align-items:center;gap:7px;text-align:left;color:var(--accent)}
+button:hover{color:#37249e}
+:focus-visible{outline:3px solid #ac9bf1;outline-offset:2px}
+button:disabled{opacity:.6;cursor:default}
+svg{width:18px;height:18px;stroke:currentColor;stroke-width:1.7;stroke-linecap:round;stroke-linejoin:round;fill:none;flex:none}
+body{display:grid;grid-template-columns:208px minmax(0,1fr);min-height:100vh}
+aside{background:var(--paper);border-right:1px solid var(--rule);padding:22px 14px;color:#485067}
+.brand{display:flex;align-items:center;gap:9px;margin:0 6px 27px;font:650 24px "Segoe UI",sans-serif;letter-spacing:-.6px;color:var(--ink)}
+.brand svg{width:35px;height:35px;padding:4px;border-radius:10px;background:linear-gradient(145deg,#8574ed,#5040bd);color:white}
+.nav{display:flex;align-items:center;gap:12px;padding:10px 13px;border-radius:7px;margin-bottom:4px;font-size:14px}
+.nav.active{background:var(--sage);color:var(--accent);font-weight:600}
+.project{color:var(--ink);background:white;border:1px solid #dfe2ed;font-weight:600;gap:8px}
+.divider{font-size:13px;color:var(--muted);padding:20px 13px 10px}
+header,.heading,.line,.actions,.tabs,.info{display:flex;align-items:center;gap:12px;flex-wrap:wrap}
+header,.heading,.line{justify-content:space-between}
+header{min-height:61px;padding:10px clamp(22px,3vw,52px);border-bottom:1px solid var(--rule);font-size:14px}
+header b{color:var(--ink)}
+main{min-width:0}
+.wrap{max-width:1500px;padding:29px clamp(22px,3vw,52px) 40px;margin:auto}
+.heading{margin-bottom:23px}
+h1,h2,h3{color:var(--ink);font-weight:650;line-height:1.42}
+h1{font-size:29px;margin-bottom:5px}
+h2{font-size:22px;margin:10px 0 9px}
+h3{font-size:16px;margin:22px 0 10px}
+.muted,small,time{color:var(--muted);font-size:13px}
+.info{font-size:14px;color:var(--muted);gap:9px}
+.info i{width:7px;height:7px;border-radius:50%;background:#378165}
+.outline,.primary{border:1px solid #daddeb;padding:9px 15px;border-radius:7px;font-weight:550;font-size:14px;color:#424964;justify-content:center}
+.primary,.primary:hover{background:var(--accent);border-color:var(--accent);color:white}
+.outline:hover{background:var(--paper)}
+.tabs{border-bottom:1px solid var(--rule);gap:23px}
+.tabs button{padding:3px 2px 12px;border-bottom:3px solid transparent;color:var(--muted)}
+.tabs [aria-pressed=true]{border-color:var(--accent);font-weight:600;color:var(--accent)}
+.tabs em{font:500 13px/22px "Segoe UI",sans-serif;background:var(--paper);min-width:23px;border-radius:7px;text-align:center}
+.tabs [aria-pressed=true] em{background:var(--sage)}
+.board{display:grid;grid-template-columns:minmax(285px, .85fr) minmax(0,1.65fr);gap:25px;margin-top:21px;align-items:start}
+#queue{display:grid;gap:6px}
+.item{overflow-wrap:anywhere;display:block;width:100%;border:1px solid transparent;padding:15px 16px 17px;border-radius:9px;color:#40475d}
+.item:hover{background:var(--paper)}
+.item[aria-current=true]{background:var(--pale);border-color:#d7d2f7}
+.item strong{font-size:16px;line-height:1.5;color:var(--ink);display:block;margin:7px 0 5px;overflow-wrap:anywhere}
+.item[aria-current=true] strong{color:#44359a}
+.item small{display:block;margin-top:9px}
+.item p{font-size:14px}
+.kind,.pill{display:inline-flex;align-items:center;gap:6px;font-weight:600;font-size:13px}
+.kind{color:#376f61}
+.kind.issue{color:#526197}
+.kind svg{width:16px;height:16px}
+.pill{padding:2px 9px;border-radius:5px;font-weight:550;background:#f2f3f7;color:#56627b}
+.violet{color:var(--accent);background:var(--sage)}
+.amber{color:#8b5212;background:#fff3dc}
+.green{color:#216952;background:#e8f6f0}
+article{min-width:0;border:1px solid #e0e3ee;padding:22px 26px 25px;border-radius:12px;box-shadow:0 2px 4px #18433304;overflow-wrap:anywhere}
+.by{margin-bottom:20px}
+article .tabs{font-size:14px}
+article .tabs button{padding-bottom:9px}
+.summary{border-left:3px solid #8979dc;background:#f7f7fe;padding:13px 17px;margin-top:19px;line-height:1.85}
+.equation{font:21px/1.4 Cambria,Georgia,serif;text-align:center;color:var(--ink);margin:7px 0}
+.sub{font-size:14px;color:#505b70}
+details{border-top:1px solid var(--rule);margin-top:17px;padding-top:13px}
+summary{cursor:pointer;color:var(--accent);font-size:14px}
+details p{margin-top:10px}
+.foot{border-top:1px solid var(--rule);padding-top:17px;margin-top:20px}
+.timeline{border-left:1px solid #dcdfea;margin:19px 0 0 5px;list-style:none;padding:0 0 0 21px}
+.timeline li{padding:0 0 16px;position:relative}
+.timeline li:before{position:absolute;content:"";top:8px;left:-26px;width:8px;height:8px;background:#9286d8;outline:4px solid white;border-radius:50%}
+.timeline p,li p{white-space:pre-line;margin-top:4px}
+.review{padding:16px 0;border-bottom:1px solid var(--rule)}
+.review p{margin-top:6px}
+.alert{margin:14px 0 0;padding:11px 14px;font-size:14px;background:#fff8eb;color:#744912;border-radius:6px}
+.agentbox{background:var(--pale);border:1px solid #dedbf6;border-radius:9px;margin-top:16px;padding:14px 17px}
+.agentbox p{margin:7px 0;font-size:14px}
+label.follow{display:flex;align-items:center;gap:9px}
+.follow input{accent-color:var(--accent);width:16px;height:16px;margin:0}
+.hidden,[hidden]{display:none!important}
+dialog{width:min(560px,95%);padding:22px 26px 24px;color:inherit;background:white;border:1px solid var(--rule);border-radius:12px;box-shadow:0 16px 65px #181d3e30}
+dialog::backdrop{background:#24213c48}
+form label{font-size:14px;display:block;margin-top:14px;color:#485167}
+input,textarea,select{display:block;width:100%;background:white;border:1px solid #d8ddeb;border-radius:7px;padding:9px 11px;margin-top:5px;resize:vertical;color:var(--ink)}
+form .actions{justify-content:flex-end;margin-top:22px}
+#message{position:fixed;right:28px;bottom:24px;background:#28293f;color:white;padding:12px 20px;border-radius:8px;box-shadow:0 4px 15px #0002;max-width:90vw}
+@media(max-width:1130px){body{grid-template-columns:1fr}aside{display:none}}
+@media(max-width:840px){.board{grid-template-columns:1fr}#queue{display:flex;overflow:auto;padding:3px}.item{min-width:250px}.item p,.item small{display:none}.tabs{gap:12px}.wrap{padding:18px}.heading{align-items:start}article{padding:18px}.actions{gap:9px}}
+</style>
+</head>
+<body>
+<aside aria-label="示意导航">
+<div class="brand"><svg viewBox="-24 -24 48 48"><ellipse rx="19" ry="8"/><ellipse rx="19" ry="8" transform="rotate(60)"/><ellipse rx="19" ry="8" transform="rotate(120)"/><circle r="3" fill="#f2c26e" stroke="none"/></svg>MathDesk</div>
+<div class="nav project"><span data-i="folder"></span>BVE 研究</div>
+<div class="divider">项目目录</div>
+<div id="rail"></div>
+</aside>
+<main>
+<header>
+<div class="info">BVE 研究　/　<b>项目协作</b></div>
+<div class="info"><span class="pill">离线原型 · 示例数据</span><button id="advance"><span data-i="refresh"></span>演示一次更新</button></div>
+</header>
+<div class="wrap">
+<div class="heading">
+<div><h1>项目协作</h1><div class="info"><i></i><span id="synced">示例仓库 · 14:32 同步</span><span>·</span><span>主线 main</span><span>·</span><span>每 30 秒检查</span></div></div>
+<div class="actions"><button class="outline" id="issue"><span data-i="issue"></span>新建 Issue</button><button class="primary" id="pull"><span data-i="pr"></span>发起 PR</button></div>
+</div>
+<nav class="tabs" id="filters" aria-label="筛选协作事项"></nav>
+<div class="board">
+<section id="queue" aria-label="协作事项"></section>
+<article id="detail" aria-live="polite"></article>
+</div>
+</div>
+</main>
+<dialog id="editor">
+<form id="form">
+<div class="line"><h2 id="title"></h2><button type="button" id="cancel">取消</button></div>
+<div class="muted" id="destination"></div>
+<div id="fields"></div>
+<div class="actions"><span class="muted">仅在此页模拟，刷新后还原</span><button class="primary" id="submit"></button></div>
+</form>
+</dialog>
+<div hidden role="status" id="message"></div>
+<script>
+const $=id=>document.getElementById(id)
+const Icons={
+	folder:"M3 5h7l2 3h9v12H3Z",
+	grid:"M3 3h7v7H3ZM14 3h7v7h-7ZM3 14h7v7H3ZM14 14h7v7h-7Z",
+	book:"M12 6Q7 3 2 5v14q5-2 10 1 5-3 10-1V5q-5-2-10 1v14",
+	map:"M9 12l7-6M9 12l7 6M3 12a3 3 0 1 0 6 0 3 3 0 1 0-6 0M16 5a2.5 2.5 0 1 0 5 0 2.5 2.5 0 1 0-5 0M16 19a2.5 2.5 0 1 0 5 0 2.5 2.5 0 1 0-5 0",
+	ring:"M3 12a9 9 0 1 0 18 0 9 9 0 1 0-18 0M8 12l3 3 5-6",
+	issue:"M3 12a9 9 0 1 0 18 0 9 9 0 1 0-18 0M11 12a1 1 0 1 0 2 0 1 1 0 1 0-2 0",
+	lib:"M4 4v16M9 4v16M14 4v16M17 5l4 14",
+	file:"M5 2h9l5 5v15H5ZM14 2v5h5M9 12h6M9 16h6",
+	pr:"M5 8v8M3 6a2 2 0 1 0 4 0 2 2 0 1 0-4 0M3 18a2 2 0 1 0 4 0 2 2 0 1 0-4 0M14 3l-3 3 3 3M11 6h4q4 0 4 4v6M17 18a2 2 0 1 0 4 0 2 2 0 1 0-4 0",
+	branch:"M6 3v13M4 18a2 2 0 1 0 4 0 2 2 0 1 0-4 0M16 6a2 2 0 1 0 4 0 2 2 0 1 0-4 0M6 14q12 0 12-6",
+	refresh:"M20 10a8 8 0 0 0-14-3l-3 3m0-6v6h6M4 14a8 8 0 0 0 14 3l3-3m0 6v-6h-6"
+}
+const icon=k=>'<svg viewBox="0 0 24 24" aria-hidden="true"><path d="'+Icons[k]+'"/></svg>'
+const esc=t=>String(t).replaceAll("&","&amp;").replaceAll("<","&lt;").replaceAll(">","&gt;").replaceAll('"',"&quot;")
+document.querySelectorAll("[data-i]").forEach(el=>el.replaceWith(document.createRange().createContextualFragment(icon(el.dataset.i))))
+$("rail").innerHTML=["研究总览","研究综述","研究地图","项目材料","批量审稿","资产检索","交付核对","项目协作","版本记录"].map((t,i)=>'<div class="nav '+(i===7?"active":"")+'">'+icon(["grid","book","map","folder","file","lib","ring","pr","branch"][i])+t+'</div>').join("")
+
+const Issues=[
+	{id:42,task:"gap",type:"PR",state:"待我复核",tone:"violet",own:true,author:"林澈",time:"14:28",title:"补全第十二谱隙的特征值编号论证",summary:"已补零点计数，请核对两次延拓。",link:"关联 Issue #36",text:"在 [0, 1] 上，存在仅取 1 和 4、关于中点对称的分段常密度 ρ，使两端 Dirichlet 问题 −u″ = λρu 的相邻特征值满足",equation:"λ₁₃ − λ₁₂ < 0.255933600",limit:"因此旧表值 0.25593826 不是最小值。此处不主张已找到最优密度。",delta:"原稿只列出两个根所在的区间。新稿利用接口符号和中点条件数出内零点，再由振荡定理确定编号。",proof:"每段相位长度小于 π，段内至多有一个零点。第一组在左半弦有 5 个内零点，中点为零，奇延拓得 11 个内零点；第二组在左半弦有 6 个内零点，中点导数为零，偶延拓得 12 个内零点。按从 1 起的 Dirichlet 编号，两根依次为第 12、13 个特征值。",checks:[["新稿整项","未外部复核","还需核对振荡定理的假设和编号。"],["六次区间计算","已 Lean 复核","只覆盖整数外包和有理比较，不能替代特征值编号。该步骤的公理闭包为空。"],["原文依据","已附定位","Zettl，Recent Developments in Sturm-Liouville Theory，定理 1.4.1(3)。本问题是正则分离边界问题，书中从 0 编号。"]],events:[["14:28","林澈","请求复核新稿，重点看奇偶延拓。"],["14:12","林澈","提交第十二谱隙的编号证明。"],["13:40","周遥","建议把区间内有根与根的编号分开论证。"]]},
+	{id:39,task:"source",type:"PR",state:"有阻碍",tone:"amber",own:false,author:"周遥",time:"14:16",title:"核对相邻特征值比的增长条件",summary:"核对外引定理对可测密度的适用范围。",link:"关联 Issue #31",text:"固定 L > 0、0 < a ≤ b。若 a ≤ ρ ≤ b 几乎处处成立，则弦的相邻 Dirichlet 特征值之比对每个 n ≥ 1 都大于 1，且随 n 趋于无穷而趋于 1。",delta:"这份变更只修订引用说明。需要确认原文是否要求密度连续，再决定能否保留当前表述。",checks:[["外引核对","待确认","新稿尚待核对原文条件；主线版本的公理清单不能代替本次核对。"]],events:[["14:16","周遥","请提供原文中正权函数的假设位置。"]]},
+	{id:36,type:"Issue",state:"进行中",tone:"green",own:true,author:"我",time:"13:40",title:"怎样确认两个射击根的编号？",summary:"林澈已提交证明，等待独立核对。",link:"关联 PR #42",text:"已知两段区间各含一个射击根，如何证明它们恰是第 12、13 个特征值？",delta:"验收时需给出内零点个数、边界条件和振荡定理的原文定位。",events:[["13:40","林澈","我来补上奇偶延拓和零点计数。"]]},
+	{id:37,task:"seal",type:"PR",state:"待审阅",tone:"",own:false,author:"许宁",time:"12:25",title:"补充六次区间计算的核验附录",summary:"只涉及整数运算，已有完整 Lean 回执。",link:"第十二谱隙 · 局部引理",text:"在指定的六个输入区间上，整数外包给出表中各项确定的符号，且 255933600 < 255938260。",delta:"只补全这条计算引理的核验附录，不改动谱隙主命题。",checks:[["计算引理","已 Lean 复核","六次整数外包和有理比较，公理闭包为空。"]],events:[["12:25","许宁","提交公理附录供复核。"]]},
+	{id:33,type:"Issue",state:"待认领",tone:"",author:"许宁",time:"11:05",title:"能否给出第十二谱隙的统一下界？",summary:"需要覆盖全部允许的密度，而非有限网格。",link:"谱隙极值",text:"对所有满足 1 ≤ ρ ≤ 4 的可测密度，能否给出一个可计算的正常数 c，使 λ₁₃ − λ₁₂ ≥ c？",delta:"请说明常数如何计算，以及估计为何对整个密度类成立。只取得特殊情形时，注明使用的附加假设。",events:[["11:05","许宁","提出问题，欢迎先给出分段常密度的界。"]]}
+]
+let Active=42,Filter=0,Tab=0,Next=43,Changed=false,Timer
+const Selected=()=>Issues.find(x=>x.id===Active)
+const Kind=x=>'<span class="kind '+(x.type==="PR"?"":"issue")+'">'+icon(x.type==="PR"?"pr":"issue")+x.type+" #"+x.id+"</span>"
+const Pill=x=>'<span class="pill '+x.tone+'">'+x.state+'</span>'
+function showMessage(Text)
+{
+	clearTimeout(Timer)
+	$("message").textContent=Text
+	$("message").hidden=false
+	Timer=setTimeout(()=>$("message").hidden=true,3600)
+}
+function tabs(Id,Names,Index,Change)
+{
+	const El=$(Id)
+	El.innerHTML=Names.map((n,i)=>'<button aria-pressed="'+(i===Index)+'">'+n+'</button>').join("")
+	Array.from(El.children).forEach((b,i)=>b.onclick=()=>Change(i))
+}
+function render()
+{
+	const Sets=[Issues,Issues.filter(x=>x.own),Issues.filter(x=>x.type==="PR"),Issues.filter(x=>x.type==="Issue")]
+	tabs("filters",["全部","与我有关","PR","Issue"].map((s,i)=>s+" <em>"+Sets[i].length+"</em>"),Filter,i=>{Filter=i;Tab=0;render()})
+	const Rows=Sets[Filter]
+	if(!Rows.some(x=>x.id===Active)) Active=Rows[0].id
+	$("queue").innerHTML=Rows.map(x=>'<button class="item" aria-current="'+(x.id===Active)+'"><div class="line">'+Kind(x)+Pill(x)+'</div><strong>'+esc(x.title)+'</strong><p>'+esc(x.summary)+'</p><small>'+x.author+' · '+x.time+'</small></button>').join("")
+	Array.from($("queue").children).forEach((b,i)=>b.onclick=()=>{Active=Rows[i].id;Tab=0;render()})
+	detail()
+}
+// Offline fixtures represent independent reports, not mathematical verification.
+const Cases={
+	gap:{
+		scope:"研究稿 · 整项自然语言复核",
+		work:"独审编号和延拓证明，核对振荡定理。已核验的区间计算直接复用。",
+		reports:[
+			{verdict:"CHANGES_REQUIRED",reason:"编号论证漏写了原书从 0 编号、本项目从 1 编号的换算。请在引用振荡定理处写明 11、12 个内零点分别对应哪一项。"},
+			{verdict:"APPROVED",reason:"新稿已补齐编号换算。新的独立审稿人核对了完整证明及所用定理，回执已匹配新稿。仅区间计算通过 Lean，整项按研究稿审阅。",natural:true}
+		]
+	},
+	source:{
+		scope:"研究稿 · 整项自然语言复核",
+		work:"核实外引原文是否允许可测密度。原文不可得时列出缺项，不猜测适用条件。",
+		reports:[{verdict:"INCOMPLETE",reason:"缺少所引定理的版本及原文定位，无法确认对可测密度是否成立。请补证后再审。"}]
+	},
+	seal:{
+		scope:"正式成果 · 整项 Lean 复核",
+		work:"已有完整的 Lean 复核记录。核对声明、证明定位、依据版本和公理附录，不重复编译。",
+		reports:[{verdict:"APPROVED",reason:"声明、六次整数外包及有理比较与封存范围一致，公理闭包为空。只批准这项计算，不扩及谱隙主命题。",lean:true}]
+	}
+}
+function decision(X)
+{
+	const Rule=Cases[X.task]
+	const Report=Rule.reports[X.version||0]
+	const Enough=X.task==="seal"?Report.lean:Report.natural
+	if(Report.verdict==="CHANGES_REQUIRED") return ["请求修改","amber",Report.reason]
+	if(Report.verdict!=="APPROVED"||!Enough) return ["等待补证","amber",Report.reason]
+	return ["批准","green",Report.reason]
+}
+function agentPanel(X)
+{
+	if(!X.result) return ""
+	const [Action,Tone,Reason]=X.result
+	const Status=X.share?(Action==="等待补证"?"仅评论":"已模拟提交审阅"):"仅本人可见"
+	return '<section class="agentbox"><div class="line"><b>Agent 审阅 · 第 '+(1+(X.version||0))+' 稿</b><span class="pill '+Tone+'">'+(X.share?"":"建议 · ")+Action+'</span></div><p>'+esc(Reason)+'</p><div class="line muted"><span>'+Status+(X.follow?" · 新稿自动复审":"")+'</span>'+(X.follow?'<button id="stop">停止自动复审</button>':'')+'</div></section>'
+}
+function runReview(X)
+{
+	if(X.result) return
+	X.result=decision(X)
+	const [Action,Tone,Reason]=X.result
+	const Revision="第 "+(1+(X.version||0))+" 稿"
+	X.own=true
+	if(X.share)
+	{
+		X.events.unshift(["刚刚","Agent · "+Revision+" · "+(Action==="等待补证"?"仅评论":Action),Reason])
+		X.time="刚刚"
+		X.state=Action==="批准"?"审阅通过":Action==="请求修改"?"待作者修改":"待补证"
+		X.tone=Tone
+		X.summary=Action==="批准"?"已达到本次审阅要求，等待维护者合并。":Action==="请求修改"?"需补上振荡定理的编号换算。":"待提供所引定理的版本和原文位置。"
+		X.returned=Action==="请求修改"
+	}
+	if(Action==="请求修改") $("advance").innerHTML=icon("refresh")+"演示作者更新"
+	if(X.task==="gap"&&Action==="批准"&&X.share)
+	{
+		X.checks[0]=["新稿整项","已自然语言复核","新稿完整独审回执已绑定。编号与延拓尚不属于 Lean 核验范围。"]
+	}
+	Tab=1
+}
+function delegate(X)
+{
+	const Rule=Cases[X.task]
+	$("title").textContent="交给 Agent 审阅"
+	$("destination").textContent="PR #"+X.id+" · "+X.title
+	$("fields").innerHTML='<div class="summary"><strong>'+Rule.scope+'</strong><p>'+Rule.work+'</p></div>'+
+		'<label>审阅结果<select name="mode"><option value="publish">模拟提交到 GitHub · 批准、请求修改或仅评论</option><option value="private">只生成审阅建议</option></select></label>'+
+		'<label class="follow"><input type="checkbox" name="follow" checked>作者推送新稿时，自动复审受影响的部分</label>'+
+		'<p class="muted">只针对本条 PR。由独立审稿人核对，缺少依据时不批准，不改原稿、不合并。</p>'
+	$("submit").textContent="模拟委托审阅"
+	$("form").onsubmit=e=>{
+		e.preventDefault()
+		const Data=new FormData(e.target)
+		X.follow=Data.has("follow")
+		X.share=Data.get("mode")==="publish"
+		$("editor").close()
+		runReview(X)
+		render()
+	}
+	$("editor").showModal()
+}
+function detail()
+{
+	const X=Selected()
+	const PR=X.type==="PR"
+	const Top='<div class="line">'+Kind(X)+Pill(X)+'</div><h2>'+esc(X.title)+'</h2><div class="info by">'+X.author+' · '+X.time+' 更新　'+esc(X.link)+'</div><nav class="tabs" id="subtabs" aria-label="查看详情"></nav>'
+	let Body=""
+	if(Tab===0)
+	{
+		Body='<div class="summary">'+esc(X.text)+(X.equation?'<div class="equation">'+X.equation+'</div><div class="sub">'+X.limit+'</div>':'')+'</div><h3>'+(PR?"本次改动":"怎样算完成")+'</h3><p>'+esc(X.delta)+'</p>'
+		if(X.version) Body+='<p class="sub">新稿补注：原书从 0 编号，11、12 个内零点对应本项目从 1 编号的第 12、13 个特征值。</p>'
+		if(X.proof) Body+='<details><summary>展开证明节选</summary><p>'+esc(X.proof)+'</p></details>'
+		if(PR) Body+='<div class="alert">'+(X.task==="gap"?'整项'+X.checks[0][1]+'。Lean 只核验了区间计算。':X.task==="source"?'外引条件尚待核对。':X.task==="seal"?'仅核对计算引理及其附录。':'草稿尚未送审。')+'</div>'
+	}
+	else if(PR && Tab===1)
+	{
+		Body=X.checks.map(e=>'<div class="review"><div class="line"><b>'+e[0]+'</b><span class="pill '+(e[1].startsWith("已")?"green":"amber")+'">'+e[1]+'</span></div><p>'+e[2]+'</p></div>').join("")
+	}
+	else Body='<ul class="timeline">'+X.events.map(e=>'<li><b>'+e[1]+'</b>　<time>'+e[0]+'</time><p>'+esc(e[2])+'</p></li>').join("")+'</ul>'
+	const Related=X.id===42?36:X.id===36?42:null
+	const Agent=X.task&&!X.result?'<button id="agent" class="primary">交给 Agent 审阅</button>':""
+	const Review=X.id===42 && !X.returned && !X.result?'<button class="outline" id="revise">请求修改</button>':""
+	$("detail").innerHTML=Top+agentPanel(X)+Body+'<div class="line foot"><div class="actions"><button id="comment">添加评论</button>'+Review+Agent+'</div>'+(Related?'<button id="related">查看'+(PR?"问题":"证明变更")+' →</button>':X.state==="待认领"?'<button id="claim" class="outline">认领问题</button>':'')+'</div>'
+	const EventTab='讨论与进度 <em>'+X.events.length+'</em>'
+	tabs("subtabs",PR?["命题与证明","复核依据",EventTab]:["问题",EventTab],Tab,i=>{Tab=i;detail()})
+	$("comment").onclick=()=>compose("comment")
+	if(Agent) $("agent").onclick=()=>delegate(X)
+	if($("stop")) $("stop").onclick=()=>{X.follow=false;detail()}
+	if(Review) $("revise").onclick=()=>compose("review")
+	if(Related) $("related").onclick=()=>{Active=Related;Filter=0;Tab=0;render()}
+	if($("claim")) $("claim").onclick=()=>{X.own=true;X.state="进行中";X.tone="green";X.events.unshift(["刚刚","我","已认领此问题。"]);X.summary="我已认领，正在研究。";X.time="刚刚";Tab=1;render()}
+}
+function compose(Mode)
+{
+	const PR=Mode==="pull",Revise=Mode==="review",Reply=Mode==="comment"||Revise
+	const X=Selected()
+	$("title").textContent=PR?"发起草稿 PR":Revise?"请求作者修改":Reply?"添加评论":"新建 Issue"
+	$("destination").textContent="示例私有仓库 · "+(PR?"我的分支 → main":Reply?X.type+" #"+X.id:"项目协作")
+	$("fields").innerHTML=(Reply?"":'<label>'+(PR?"本次变更":"问题标题")+'<input name="name" required maxlength="90" value="'+(PR?"补充弦谱隙计算的误差说明":"")+'"></label>')+
+		(PR?'<div class="summary">已选本地版本 · 2 份材料<br>误差估计正文、区间运算说明<br><small>只推送选定分支的已提交历史，不包含本机批注。</small></div>':Reply?"":'<label>问题类型<select name="kind"><option>数学问题</option><option>证明疑点</option><option>文献线索</option><option>复核请求</option></select></label>')+
+		'<label>'+(PR?"结论及仍需核对的部分":Revise?"指出具体问题和需要补充的依据":Reply?"意见或原文依据":"陈述、条件与预期结果")+'<textarea required name="body" rows="4">'+(PR?"补充区间递推的舍入方向。只涉及计算范围，不改变特征值编号。":Revise?"请写明振荡定理原书的编号起点，并说明如何换算到本项目的第 12、13 个特征值。":"")+'</textarea></label>'
+	$("submit").textContent=PR?"模拟发起草稿 PR":Revise?"模拟请求修改":Reply?"模拟发表评论":"模拟创建 Issue"
+	$("form").onsubmit=e=>{
+		e.preventDefault()
+		const Data=new FormData(e.target),Text=Data.get("body").trim(),Name=Data.get("name")?.trim()
+		if(!Text||(!Reply&&!Name)) return
+		if(Reply)
+		{
+			if(Revise)
+			{
+				X.returned=true;X.state="待作者修改";X.tone="amber";X.summary="已请求作者修改，等待新稿。"
+				$("advance").innerHTML=icon("refresh")+"演示作者更新"
+			}
+			X.events.unshift(["刚刚",Revise?"我 · 请求修改":"我",Text]);X.own=true;X.time="刚刚";Tab=X.type==="PR"?2:1
+		}
+		else
+		{
+			Active=Next++
+			Issues.unshift({id:Active,type:PR?"PR":"Issue",own:true,author:"我",state:PR?"草稿":"待认领",tone:"",time:"刚刚",title:Name,summary:Text.slice(0,48),text:Text,link:PR?"我的分支 → main":Data.get("kind"),delta:PR?"包含 2 份已保存的材料，等待送审。":"等待协作者确认范围并提交结果。",events:[["刚刚","我",Text]],checks:[["草稿","未外部复核","等待独立复核材料。"]]})
+			Tab=0;Filter=0
+		}
+		$("editor").close()
+		render()
+		showMessage("仅更新了本页示例，未发送到 GitHub。")
+	}
+	$("editor").showModal()
+}
+$("issue").onclick=()=>compose("issue")
+$("pull").onclick=()=>compose("pull")
+$("cancel").onclick=()=>$("editor").close()
+$("advance").onclick=()=>{
+	const X=Issues.find(x=>x.id===42)
+	if(X.returned)
+	{
+		X.events=X.events.filter(e=>e[0]!=="14:33")
+		X.returned=false;X.state="待我复核";X.tone="violet";Changed=true
+	}
+	else Changed=!Changed
+	if(Changed) X.events.unshift(["14:33","林澈","已按意见补上原书从 0 编号、本项目从 1 编号的对应关系。请对照新稿检查。"])
+	else X.events=X.events.filter(e=>e[0]!=="14:33")
+	X.version=Changed?1:0
+	X.result=null
+	X.state="待我复核";X.tone="violet"
+	X.checks[0]=["新稿整项","未外部复核","还需核对振荡定理的假设和编号。"]
+	X.time=X.events[0][0]
+	X.summary=Changed?"作者已推送新稿，请对照编号约定。":"已补零点计数，请核对两次延拓。"
+	$("synced").textContent="示例仓库 · "+(Changed?"14:33":"14:32")+" 同步"
+	$("advance").innerHTML=icon("refresh")+(Changed?"还原演示":"演示一次更新")
+	Active=42;Filter=0;Tab=Changed?2:0
+	if(X.follow && Changed) runReview(X)
+	if(!Changed) X.follow=false
+	render()
+}
+render()
+</script>
+</body>
+</html>

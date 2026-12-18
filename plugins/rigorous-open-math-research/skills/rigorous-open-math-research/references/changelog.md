@@ -1,5 +1,14 @@
 # Release history
 
+## 2.1.3 (local development, 2026-12-17)
+
+Check reusable results during ongoing research, before relying on them.
+
+## 2.1.2 (local development, 2026-12-16)
+
+Offer optional probes for doubtful steps and numerical gaps without
+prescribing a proof strategy.
+
 ## 2.1.1 (2026-12-12)
 
 Specify what the reader must receive, not a fixed reasoning strategy. Preserve

@@ -67,6 +67,6 @@ python scripts/verify_lean_project.py --project <lean-project> --build --output 
 
 ## Version
 
-- 2.3.0. See the
+- 2.5.4. See the
   [Source38 baseline](#local-source38-integration-224) and
   [release history](skills/lean-verify/references/changelog.md).

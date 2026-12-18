@@ -202,7 +202,7 @@ def capture_alias_rows(project, States):
 		return []
 	import research_corrections as corrections
 	try:
-		Store = corrections.load_store(project)
+		Store = corrections.store_for_read(project)
 		SourceRoot = inside(project, library_root(project) / "sources")
 		Rows = []
 		for Node in Store["nodes"].values():

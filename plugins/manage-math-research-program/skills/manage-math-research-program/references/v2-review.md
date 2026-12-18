@@ -87,7 +87,7 @@ the actual readback, formal evidence and intended theorem.
 
 ## Trust and recovery
 
-The explicit trust boundary is `COORDINATOR_ATTESTED_TOOL_TRANSCRIPT`. Native
+The native trust boundary is `COORDINATOR_ATTESTED_TOOL_TRANSCRIPT`. Native
 responses must be saved by the trusted coordinator outside the reviewer's write
 scope. The helper detects inconsistent or stale records, not a malicious
 coordinator fabricating a complete transcript. It provides no OS sandbox or
@@ -100,3 +100,33 @@ timeout, missing reviewer or unavailable Lean check leaves the relevant
 obligation open. Preserve the packet and actual agent/job identity for resuming
 collection; do not restart unknown external work automatically. Re-reviewing a
 changed proof uses a new packet and a fresh stateless reviewer.
+
+
+## External session adapter
+
+A coordinator may delegate an existing packet to another host. For file,
+text or isolated MCP transport use workflow's `agent_review.py export-frozen`.
+It preserves the original packet ID. Keep the native dispatch and final
+output outside the reviewer's write scope. Supply this separate dispatch to
+`dispatch --spawn-transcript`:
+
+```json
+{"tool":"mathdesk.external/v1","host":"HOST","coordinator":"OPERATOR",
+ "dispatch_reference":"NATIVE_RUN_RECORD","session_id":"STABLE_NATIVE_ID",
+ "packet_sha256":"ORIGINAL_PACKET_ID","fresh_context":true,"read_only":true,"attested":true}
+```
+
+After independently verifying completion, supply to `receive --completion-transcript`:
+
+```json
+{"schema":"mathdesk.external-completion/v1","session_id":"STABLE_NATIVE_ID",
+ "completion_reference":"NATIVE_COMPLETION_RECORD","attested":true,"output":"RAW_JSON_TEXT"}
+```
+
+Replace the placeholders with real records, preserving the untouched output
+as a JSON string. Do not ask the reviewer to fill out either envelope.
+Use separate identities for blind readback and comparison. External approvals
+must have no outstanding limitations. Recheck with `verify`. The trust label
+is `COORDINATOR_ATTESTED_EXTERNAL_SESSION`, not a native transcript. A host
+unable to witness isolation returns an advisory opinion only. Receivers
+requiring native provenance (including correction release) retain that policy.

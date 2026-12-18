@@ -123,6 +123,39 @@ def parse_output(completed: subprocess.CompletedProcess[str]) -> dict[str, objec
     return json.loads(completed.stdout or completed.stderr)
 
 
+def check_snapshot_queries(Project: Path) -> None:
+	Base = ["query", "--project", str(Project)]
+	Seed = run(*Base, "snapshot")
+	Seed.check_returncode()
+	Snapshot = parse_output(Seed)["snapshot"]
+	Graph = ["--expected-blueprint-sha256", Snapshot["blueprint_sha256"]]
+	Inventory = ["--expected-inventory-sha256", Snapshot["inventory_sha256"]]
+	Closure = ["math-closure", "--context", "CTX-DEFAULT"]
+	for Args in (
+		[*Graph, *Inventory, *Closure],
+		[*Closure, *Graph, *Inventory],
+		["--", *Graph, *Inventory, *Closure],
+		[*Graph, "artifact-meta", "--node", "DEF-GATEWAY-ARTIFACT", *Inventory, "--compact"],
+		["snapshot", Graph[0] + "=" + Graph[1]],
+	):
+		Result = run(*Base, *Args)
+		Result.check_returncode()
+		Payload = parse_output(Result)
+		if not Payload["ok"] or Payload["snapshot"] != Snapshot:
+			raise AssertionError("query read a different snapshot")
+		if "--compact" in Args and len(Result.stdout.splitlines()) != 1:
+			raise AssertionError("compact output was not forwarded")
+
+	for Args in ([Graph[0], Inventory[1], *Closure], [*Closure, Inventory[0], Graph[1]]):
+		Result = run(*Base, *Args)
+		if Result.returncode != 5 or parse_output(Result)["error"]["code"] != "SNAPSHOT_MISMATCH":
+			raise AssertionError("stale snapshot was not rejected by the query engine")
+	for Args in ([*Graph, *Closure, *Graph], [*Closure, Inventory[0] + "="],
+			["--", "--statistics-root", str(Project), "snapshot"]):
+		if run(*Base, *Args).returncode == 0:
+			raise AssertionError("ambiguous snapshot or replacement root accepted")
+
+
 def main() -> int:
     with tempfile.TemporaryDirectory() as temp_dir:
         project = Path(temp_dir) / "project"
@@ -182,6 +215,7 @@ def main() -> int:
             print(artifact.stderr)
             return 1
 
+        check_snapshot_queries(project)
         submission = project / "blueprint" / "submissions" / "SUB-GATEWAY-NOOP"
         proposal = {
             "schema_version": "2.2",

@@ -1,5 +1,49 @@
 # Release history
 
+## 2.5.4 (local development, 2026-12-18)
+
+Locate workflow 2.18.0 in a versioned cache. Lean verification and its acceptance criteria are unchanged.
+
+## 2.5.3 (local development, 2026-12-18)
+
+Pair the unchanged Lean gate with workflow 2.17.0 for post-merge evidence checks.
+
+## 2.5.2 (local development, 2026-12-18)
+
+Pair the existing Lean gate with workflow 2.16.0. No change to proof or independent-review requirements.
+
+## 2.5.1 (local development, 2026-12-18)
+
+Distinguish external readback and comparison provenance. Reject session aliases between roles. Pair with workflow 2.15.0.
+
+## 2.5.0 (local development, 2026-12-18)
+
+Retain actual target axioms during development and cite reviewed external premises by theorem in sealed appendices. Pair with workflow 2.14.0.
+
+## 2.4.0 (local development, 2026-12-18)
+
+Errors first and public re-export reduction for restricted hosts. Keep reviewed external inputs separate. Pair with workflow 2.13.0.
+
+## 2.3.4 (local development, 2026-12-18)
+
+Keep the intended conclusions in focus across files, use the pinned library
+and distinguish auxiliary proof terms from type drift. Pair with workflow 2.12.1.
+
+## 2.3.3 (local development, 2026-12-17)
+
+Pair with workflow 2.12.0. Preserve blocked targets while independent
+research continues. No changes to the verification or submission criteria.
+
+## 2.3.2 (local development, 2026-12-17)
+
+Pair development jobs with workflow 2.10.0. Use the existing exact-target
+verifier at research milestones; no new proof or submission criterion.
+
+## 2.3.1 (local development, 2026-12-16)
+
+Distinguish registry leads from the pinned theorem and the proof route.
+No change to the verifier or submission policy.
+
 ## 2.3.0 (2026-12-13)
 
 Add [submission checks](v2-submission.md) with one exact theorem per claim,

@@ -72,7 +72,9 @@ class DeliveryTests(unittest.TestCase):
 		Map = self.read("research_map.md")
 		self.assertEqual(Map.count("-.->"), 1)
 		self.assertEqual(Map.count("-. 参考 .->"), 2)
-		self.assertIn("非证明前提: L2", Map)
+		self.assertIn("非证明前提: " + next(F["label"] for F in self.Facts if F["id"]=="L2"), Map)
+		self.assertNotIn("## L2 ·", Map)
+		self.assertNotIn(r"\topic{1. ", Paper)
 
 	def test_no_proof_no_paper(self):
 		del self.Facts[:2]
@@ -107,7 +109,7 @@ class DeliveryTests(unittest.TestCase):
 			self.assertIn(Value, Report)
 			self.assertIn(Value, Home)
 			self.assertNotIn(Value, Paper)
-		self.assertIn("非证明前提: L2", self.read("research_map.md"))
+		self.assertIn("非证明前提: " + next(F["label"] for F in self.Facts if F["id"]=="L2"), self.read("research_map.md"))
 
 	def test_reuse_optional_in_both_languages_with_diagnostic_status(self):
 		self.Spec["lang"] = "en"

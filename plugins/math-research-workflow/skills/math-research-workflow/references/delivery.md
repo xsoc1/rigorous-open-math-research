@@ -1,13 +1,29 @@
 # Hand research to a reader
 
+Apply [math-writing](mathematical-writing.md) to mathematical text.
 Use the requested format. For a short update give the change, exact gap and
 a direct proof link. Don't build a packet for routine work.
+
+For long projects include the [current survey](living-research.md) with notation
+and cited sources. For Git, [check the generated edition and selected paths](living-research.md#github)
+from a clean copy before authorized publication. Resolve stale sections against the original proofs or label
+what remains open. The survey is a reading companion, not a substitute for
+the exact proof packet. New implications need their own verification.
 
 For a substantial handoff, write for someone without the chat. Lead with the
 original target, strongest result and key idea. If open, give the exact missing
 implication, what each serious approach achieved or ruled out, and a question
 where human judgment matters. Never substitute an easier target. Keep useful
 results even off the main route. Keep scheduling separate from truth.
+
+For each result give a short title that predicts the conclusion, then the
+full statement (objects, quantifiers, hypotheses, conclusion). Keep the
+proof and its exact location separate. Distinguish premises from context.
+On projects using MathDesk, update the [result record](result-record.md)
+and check the [reading links](result-record.md#reading-links) saved during research.
+Use the same statement in all views; keep IDs, prompts,
+Lean source and receipts out of reading prose. Say exactly which step is
+checked, under which external assumptions and what remains analytical.
 
 Select just the relevant statements, proofs, dependency edges and evidence.
 Follow project IDs and current correction gates. For Blueprint, use the active

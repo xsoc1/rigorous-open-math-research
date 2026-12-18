@@ -4,16 +4,33 @@ Follow existing layout, language and IDs. Preserve human notes and frozen
 evidence. Replace initial “not checked” text and diagram after even a partial
 survey. Update only pages whose answers change.
 
-- **README.md**: one screen. Lead with the question and why it matters.
-  Give the sharpest supported result, scope and direct source. Distinguish
-  prior work from this project's contribution. Link map, survey and next step.
-  Include a tested reproduction command if useful, not run history.
+- **state/overview.md**: [mathematical goal and background](mathematical-writing.md).
+  Use `## Research goal` and `## Background` or `## 研究目标` and `## 数学背景`.
+  Keep the quantifiers and assumptions, explain the gap and cite its source.
+- **README.md** is the repository entrance, not the survey. Aim for one screen:
+  one sentence on the question and scope; one paragraph on the strongest
+  supported result, its author, verification level and remaining limit;
+  direct links to proof and evidence, map, survey and contribution route.
+  If nothing is established, say what is open. Give one tested reproduction
+  command when useful. Update when those answers change. Keep proof details,
+  literature comparisons, notation, timelines and Agent tasks off this page.
 - **research_map.md**: stable IDs for questions, results and gaps. Solid arrow
   = input → consumer; dashed = proposed route. Give status in words, not just
   color. Split large branches into linked submaps.
 - **literature/survey.md**: source comparisons and search gaps.
+- **docs/living-survey.md**: the [reader's survey](living-research.md). First actual reading
+  starts it. Maintain affected sections, not a diary. **state/research.json** links
+  the frontier, topic proofs, sources and notation; it grants no proof status.
+  In Git, link README to [the generated edition](living-research.md#github),
+  `docs/survey-github.md`. Keep private copies out of public links and indexes.
+- **state/claims.json**: for MathDesk handoffs use the [result record](result-record.md).
+  Maintain one statement and link its proof, not a second prose checklist.
+- **state/materials.json**: [link useful sources, computations and failures](result-record.md#reading-links)
+  as they arise. Record their use and limits, not duplicate files.
 - **state/RESUME.md**: live jobs, uncertainty and the next action with pointers.
 - **AGENTS.md**: local constraints, dated decisions and useful commands.
+- **research_hints.md**: optional [guide](research-hints.md) linked from new
+  project instructions. Not a survey record or an extra handoff to maintain.
 
 Grow on demand: `docs/` arguments, `tools/` reusable results, `research/library/`
 managed sources, `research/artifacts/` evidence, `research/work/` scratch,

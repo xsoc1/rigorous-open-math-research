@@ -2,6 +2,8 @@
 
 [English](README_EN.md) | [使用与迁移](docs/v2.0-guide.md) | [实施与验证](docs/v2.0-implementation-status.md)
 
+**[下载 MathDesk 0.7.0 · Windows x64 单文件版](https://github.com/xsoc1/rigorous-open-math-research/releases/download/mathdesk-v0.7.0/MathDesk.exe)** · 仅供个人研究学习使用. 内置四个插件、研究地图、Git 与数学日报公开资料库. [快速开始](desktop/README.md).
+
 让 Codex 从一个数学问题开始, 查清已有结果和真正的缺口, 把证明、反例与未解决的依赖留给下一位研究者.
 
 > 用 $math-research-workflow 在工作区新开独立项目, 研究一个给定图族能否有统一的谱隙下界. 先调研并画出依赖, 暂不求解.
@@ -9,6 +11,10 @@
 **新项目先调研, 再求解.** 短开题先读材料, 一次创建本地 Git 仓库和文档. 长调研先建仓, 随查随记. 从 `README.md` 了解结论及范围, 从 `research_map.md` 看依赖图, 从 `literature/survey.md` 找原文, 从 `state/RESUME.md` 接手. 不自动创建远端、提交或发布.
 
 **接续已有项目**沿用原结构和当前进度, 直接处理能改变判断的下一步. **临时提问**不建仓.
+
+**有疑点时**查[研究提示](docs/research-blind-spots.md). 新仓自带 `research_hints.md`, 旧仓可从离线手记打开, 无须安装技能或改动项目.
+
+**从外部调用**: [轻量数学研究 Harness](plugins/math-research-workflow/skills/math-research-workflow/references/harness.md) 直接读取项目. Codex、其他模型或普通脚本可以通过 JSON 命令行或可选 MCP 接手, 查证据、记缺口、导出离线手记. 不需要特定模型、聊天记录或后台服务.
 
 **交给人接手**时, 说“整理本轮研究, 给我简报、证明正文和可复核材料”. [按需交付](plugins/math-research-workflow/README.md#交给另一位研究者)从同一组材料生成简报、独立正文、依赖图和证据包. 日常解题不启动生成器.
 

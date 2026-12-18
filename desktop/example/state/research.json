@@ -1,0 +1,48 @@
+{
+  "schema": "mathdesk/research-v1",
+  "revision": 0,
+  "main": [
+    "T1",
+    "C1"
+  ],
+  "frontier": [
+    "Q2"
+  ],
+  "topics": {
+    "cycle": {
+      "title": "从精确谱隙到缩放极限",
+      "path": "proofs/limit.md",
+      "claims": [
+        "T1",
+        "C1"
+      ]
+    }
+  },
+  "symbols": {
+    "cycle": {
+      "name": "$C_n$",
+      "meaning": "顶点按模 $n$ 编号的无向简单环图，$n\\ge 3$。"
+    },
+    "L": {
+      "name": "$L$",
+      "meaning": "组合拉普拉斯矩阵 $D-A$。不采用归一化拉普拉斯矩阵。"
+    },
+    "lambda": {
+      "name": "$\\lambda_j$",
+      "meaning": "从 $1$ 开始按升序排列、重特征值重复计数的第 $j$ 个特征值。"
+    }
+  },
+  "sources": {
+    "modes": {
+      "title": "离散 Fourier 模态与单位根求和",
+      "path": "proofs/modes.md",
+      "version": "环图的谱隙 · 内置阅读示例",
+      "locator": "特征向量的构造与正交性计算",
+      "status": "read",
+      "claims": [
+        "L1"
+      ],
+      "impact": "项目内的推导。利用单位根的等比求和，验证不同频率的模态两两正交。"
+    }
+  }
+}

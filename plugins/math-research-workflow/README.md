@@ -2,6 +2,9 @@
 
 按委托开题、接续或核验数学工作. 新项目从调研开始, 旧项目从有证据的进度继续.
 
+长期项目以[研究综述与专题证明](skills/math-research-workflow/references/living-research.md)交付.
+用 `research` 同步前沿与受影响的小节, `intake` 按障碍从本地新资料中找线索, 不另开服务.
+
 > 用 $math-research-workflow 在指定工作区新开一个独立项目, 研究给定图族的谱隙.
 > 先开题, 找出最接近的定理, 画出依赖和缺口, 先不求解.
 
@@ -10,15 +13,38 @@
 替代 `--gap`. 长调研先建仓以便中断恢复. **已有项目**沿用原目录和问题编号, 不重复初始化.
 **一次性提问**直接处理. 不自动提交、推送或创建远端.
 
+有用的材料随研究进展[关联到具体问题或命题](skills/math-research-workflow/references/result-record.md#reading-links).
+短开题自动关联已有调研. 在阶段交接或新命题里写一次 `materials`, 插件负责合并与去重.
+补录用 `math_harness.py link`. 证明原件、直接前提与 Lean 复核范围仍单独登记.
+
+**[批量审稿](skills/math-research-workflow/references/harness.md#batch-review)** 由 agent 先列范围, 每篇随保存登记审核、修订稿和覆盖说明. `math_harness.py review` 接收新增路径, 自动关联并接续下一篇. 用 `brief` 恢复, 在 MathDesk 查看进度与未补齐的缺口. 普通研究不建清单.
+
 | 需要 | 入口 |
 | --- | --- |
+| 查原件、判断能否复用、定位缺口或中断接续 | [按疑点选提示](skills/math-research-workflow/references/research-hints.zh.md) · `hint reuse` 或面板“研究提示” |
+| 在 Codex、其他宿主和脚本间接力, 或打开离线研究手记 | [Harness: JSON CLI 与可选 MCP](skills/math-research-workflow/references/harness.md) · [程序](scripts/math_harness.py) |
 | 选目录、初始化、选择调研渠道 | [开题](skills/math-research-workflow/references/project-start.md) · [建仓脚本](scripts/start_project.py) |
 | 写读者首页、画研究地图 | [页面分工与实例](skills/math-research-workflow/references/project-pages.md) |
+| 按命题交付给 MathDesk | [题名、陈述、证明、关联与核验范围](skills/math-research-workflow/references/result-record.md) |
 | 交付简报、独立正文、地图和复现材料 | [交付](skills/math-research-workflow/references/delivery.md) · [格式](skills/math-research-workflow/references/delivery-format.md) |
 | 分配独立子问题、将结果用于证明 | [协作与核对](skills/math-research-workflow/references/collaboration.md) |
 | 中断恢复、保存进度和任务 | [续接](skills/math-research-workflow/references/v2-continuity.md) · [工具](scripts/research_state.py) |
 | 处理审查、形式化对照和纠错 | [核验](skills/math-research-workflow/references/v2-verification-loop.md) |
 | 解读旧任务包、checkpoint、跨根交接 | [1.x 兼容](skills/math-research-workflow/references/v1-compatibility.md) |
+
+## 研究时就做 Lean 核验
+
+先补值得复用的旧前提. 每个要保留的结果按原陈述运行一次
+[精确目标核验](skills/math-research-workflow/references/harness.md#lean),
+失败先修, 中断后用 `brief` 接续. 受阻用 `--suspend` 留下原因与恢复条件, 允许独立探索,
+用 `--resume` 恢复原组. 直接用 Lean 也遵循同样规则.
+
+Git 项目保存研究索引时自动维护本机忽略规则和 [GitHub 版综述](skills/math-research-workflow/references/living-research.md#github). 只改一份正文, 不自动上传.
+
+需要协作时, 从[实际合入版本](skills/math-research-workflow/references/agent-review.md#integration)核对整合和复用范围. README 只作[仓库入口](skills/math-research-workflow/references/project-pages.md). 调研、试算和普通手记不加手续. CLI 配套 lean-verify 2.5.4, 无需 MCP 或后台服务.
+
+命题绑定时自动显示[复核分级与附录](skills/math-research-workflow/references/result-record.md#review-appendix).
+用 `python scripts/result_record.py PROJECT --evidence ID` 查看外引原文、核验范围和公理, 不重新启动 Lean.
 
 ## 交给另一位研究者
 

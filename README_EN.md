@@ -2,6 +2,8 @@
 
 [中文](README.md) | [Use and migration](docs/v2.0-guide.md) | [Implementation and validation](docs/v2.0-implementation-status.md)
 
+**[Download MathDesk 0.7.0 for Windows x64](https://github.com/xsoc1/rigorous-open-math-research/releases/download/mathdesk-v0.7.0/MathDesk.exe)** · For personal research and study. One executable includes all four plugins, the map, Git and the public math-frontier-digest archive. [Quick start](desktop/README.md).
+
 Use Codex to identify the strongest known result, isolate the mathematical gap and leave reusable evidence for the next researcher.
 
 > Use $math-research-workflow to start an independent project on a uniform spectral gap for a given graph family. Survey and map the dependencies first. Stop before solving.
@@ -9,6 +11,10 @@ Use Codex to identify the strongest known result, isolate the mathematical gap a
 **New projects** start with a focused survey before solving. For a short survey, read first and create the local Git repository and pages in one pass. For a longer investigation, initialize first to save progress. Read `README.md` for the answer and scope, `research_map.md` for dependencies, `literature/survey.md` for sources and `state/RESUME.md` for the next step. No automatic remote, commit or publication.
 
 **Continuations** reuse the existing layout and current progress. **One-off questions** need no repository.
+
+**When stuck**, open [research hints by question](plugins/math-research-workflow/skills/math-research-workflow/references/research-hints.md). New projects carry `research_hints.md`; older projects can use `hint reuse --lang en` without migration.
+
+**External hosts** can use the [research harness](plugins/math-research-workflow/skills/math-research-workflow/references/harness.md) via a JSON CLI or optional stdio MCP tools. Exchange draft results, inspect source changes and export offline snapshots without a particular model, chat history or service.
 
 [Current flow](docs/pipeline-full-flow.md) · [Opening survey](plugins/math-research-workflow/skills/math-research-workflow/references/project-start.md) · [Map and README example](plugins/math-research-workflow/skills/math-research-workflow/references/project-pages.md)
 

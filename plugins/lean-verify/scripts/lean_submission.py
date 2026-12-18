@@ -124,7 +124,24 @@ def prepare_inputs(Project, PlanFile, Review):
 	Brief = json.loads(include(BriefPath, "submitted material"), object_pairs_hook=Review.unique_object)
 	Facts = inventory(Brief, Plan["roots"])
 	Relative = BriefPath.relative_to(Folder)
-	check_material(Brief, Stage, Path("evidence") if Relative.parts[0] == "evidence" else Path("."))
+	Base = Path("evidence") if Relative.parts[0] == "evidence" else Path(".")
+	check_material(Brief, Stage, Base)
+	def fragment(Value):
+		return (Base / Value.strip()[1:]).as_posix()
+	def reviewed_text(Value):
+		if(not Value.strip().startswith("@")):
+			return Value
+		return include(Stage[fragment(Value)], "submitted material").decode("utf-8-sig").strip()
+	def proof_anchors(Fact):
+		Body = Fact.get("body","").strip()
+		Locations = dict(Plan.get("proofs",{}).get(Fact["id"],{}))
+		if(Body.startswith("@")):
+			Locations.setdefault(fragment(Body),"L1")
+		elif(Body):
+			Locations[Relative.as_posix()] = "fact:"+Fact["id"]+".body"
+		for Name, Loc in Locations.items():
+			require(Name in Stage and isinstance(Loc,str) and Loc.strip(), "invalid proof anchor: "+Name)
+		return dict(proof_files={N:Files[Stage[N]]["sha256"] for N in Locations},proof_locators=Locations)
 	Citations = Plan.get("citations", {})
 	require(isinstance(Citations, dict), "citations must map exact axiom names to records")
 	Formal, Roots, External, Claims = [], {}, {}, []
@@ -147,11 +164,14 @@ def prepare_inputs(Project, PlanFile, Review):
 		Listed = Fact.get("external_axioms", [])
 		require(isinstance(Listed, list) and sorted(Listed) == Row["external_axioms"],
 			f"{Key}: brief must show actual external axioms: {Row['external_axioms']}")
+		# Freeze the reader-facing statement and proof selection before comparison.
+		Row.update(statement=reviewed_text(Fact["statement"]), **proof_anchors(Fact))
 		Roots[Key] = Row
 		for Name in Row["external_axioms"]:
 			Used.setdefault(Name, set()).add(Scope)
 		Claims.append(dict(id="fact:" + Key, verification="formal", statement=
 			f"Compare submitted fact {Key} ({Fact['kind']}) and the blind readback of {Row['declaration']}. "
+			"Check the exact statement, proof files and locators in the coverage sheet against the staged originals. "
 			"Check all definitions, quantifiers, scope, dependencies, and the exact conclusion including polarity. "
 			"Reject weakened targets, hidden premises and observations presented as general proofs."))
 	require(set(Citations) == set(Used), "missing or unused external citation; required: " + str(sorted(Used)))
@@ -164,7 +184,8 @@ def prepare_inputs(Project, PlanFile, Review):
 		require(Confirmation.strip() and Search.strip() and Confirmation != Search, "separate confirmation and lookup evidence required")
 		Scope, Row = inspect(Item["manifest"], True)
 		require(Row["declaration"] == Name and Used[Name] == {Scope}, f"{Name}: citation must be checked in the consuming module and environment")
-		External[Name] = dict(Row, citation=Item["citation"], locator=Item["locator"])
+		External[Name] = dict(Row, citation=Item["citation"], locator=Item["locator"],
+			confirmation_sha256=Files[Lib.relative(Project,Review.bound_path(Project,Item["confirmation"]))]["sha256"])
 		Claims.append(dict(id="citation:" + Name, verification="formal", statement=
 			f"Audit external axiom {Name}. Check independent confirmation at the exact cited locator, "
 			"the formal reading against the source including assumptions, and actual search for callable equivalents "
@@ -221,9 +242,20 @@ def coverage_page(Summary, Lang):
 	for Key, Row in Summary["roots"].items():
 		Names = ", ".join(map(code, Row["external_axioms"])) or tr("无", "None")
 		Lines.append(f"{Key} | {code(Row['declaration'])} | {Names}")
+	Declarations = {D["declaration"]:D for D in Summary["declarations"]}
+	Lines.extend(["",tr("## 复核附录 · 传递公理闭包","## Review appendix · transitive axiom closure"),""])
+	for Key, Root in Summary["roots"].items():
+		Names = Declarations[Root["declaration"]]["axioms"]
+		Foundations = [N for N in Names if N not in Root["external_axioms"]]
+		Lines.append("- "+Key+" · "+tr("基础公理: ","Foundations: ")+(", ".join(map(code,Foundations)) or tr("无","None")))
 	if(Summary["citations"]):
-		Lines.extend(["", tr("列出公理的定理仅在这些前提下通过 Lean 核验. 引用本身未由 Lean 证明.",
-			"Theorems listing axioms are checked relative to those premises. Lean did not prove the cited results.")])
+		Lines.extend(["",tr("### 外部数学前提与原文","### External premises and originals"),"",
+			tr("引用本身未由 Lean 证明. 上表标明每项结论使用的前提.",
+				"Lean did not prove the citations. The table maps each result to its premises."),""])
+		for Name, Ref in Summary["citations"].items():
+			Lines.append("- "+code(Name)+" · "+escape(Ref["citation"])+" · "+escape(Ref["locator"]))
+	Lines.extend(["",tr("核查依据见 [LEAN.json](LEAN.json) 的 declarations、citations、readback 和 review.",
+		"See declarations, citations, readback and review in [LEAN.json](LEAN.json).")])
 	return ("\n".join(Lines) + "\n").encode("utf-8")
 
 
@@ -244,7 +276,11 @@ def run_gate(Args, Review):
 	if(Args.action == "review"):
 		return Review.create_packet(Project, Comparison)
 	Audit, _ = approved(Project, Review, Comparison, Args.review)
-	require(Audit["reviewer_id"] != Reader["reviewer_id"], "separate reviewers required")
+	def session(Receipt):
+		return Receipt["reviewer_id"].casefold().removeprefix("external:")
+	require(session(Audit)!=session(Reader), "separate reviewers required")
+	if(any(R["reviewer_id"].startswith("external:") for R in (Reader,Audit))):
+		Summary["review_trust"] = dict(readback=Reader["trust"],review=Audit["trust"])
 	Summary.update(schema="lean-submission/v1", declarations=Formal,
 		readback=Reader["packet_sha256"], review=Audit["packet_sha256"],
 		reviewers=[Reader["reviewer_id"], Audit["reviewer_id"]], trust=Audit["trust"],

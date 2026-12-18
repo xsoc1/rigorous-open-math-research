@@ -1,0 +1,200 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'unsafe-inline'; style-src 'unsafe-inline'; base-uri 'none'; form-action 'none'">
+<title>研究手记 · Math Research</title>
+<style>
+:root {--paper:#fbfaf6;--ink:#182e30;--quiet:#586969;--rule:#d8dcd3;--sea:#08685f;--rust:#a04a23;--serif:Georgia,"Songti SC","SimSun",serif}
+*{box-sizing:border-box}
+body{margin:0;font:15px/1.68 "Segoe UI","Microsoft YaHei UI",sans-serif;color:var(--ink);background:var(--paper);overflow-wrap:anywhere}
+button,input{font:inherit;color:inherit}
+button{cursor:pointer;text-align:left;background:none;border:0;padding:0}
+button:hover{color:var(--sea);text-decoration:underline}
+button:focus-visible{outline:2px solid var(--sea);outline-offset:3px}
+header,main,footer{max-width:1480px;margin:auto;padding-inline:4.5vw}
+header{display:flex;align-items:center;gap:14px;padding-block:23px;border-bottom:1px solid var(--rule)}
+header strong{font-size:19px;letter-spacing:.06em}
+header span{margin-left:auto;font-size:13px;color:var(--quiet)}
+#mark{width:40px;color:var(--sea);flex-shrink:0}
+main{display:grid;grid-template-columns:210px minmax(0,1fr);gap:4vw}
+aside{border-right:1px solid var(--rule);padding:38px 24px 0 0}
+section{min-width:0;padding-block:35px}
+small,.meta,footer{font-size:13px;color:var(--quiet)}
+.label{font-size:12px;font-weight:600;letter-spacing:.1em;color:var(--quiet)}
+#projects button,#files button{display:block;width:100%;margin:8px 0;padding:10px 13px;border-radius:7px}
+#projects b{font-size:15px;display:block;font-weight:600}
+#projects button[aria-pressed=true],#files button[aria-pressed=true]{background:#e1ede7;color:var(--sea);box-shadow:inset 3px 0 var(--sea)}
+#projects button small{display:block;margin-top:3px}
+#files button{padding-block:7px;font-size:14px;margin:3px 0}
+hr{border:0;border-top:1px solid var(--rule);margin:24px 0}
+h1,h2,p,pre{margin:0}
+h1{font:600 clamp(26px,3.2vw,40px)/1.24 var(--serif);margin:12px 0}
+#caption{color:var(--sea);font:600 12px/1.6 Consolas,monospace;letter-spacing:.12em}
+#columns{display:grid;grid-template-columns:minmax(0,1.21fr) minmax(0,1fr);gap:2.8vw;margin-top:30px}
+#entries,#reader{min-width:0}
+.bar{display:flex;align-items:center;gap:9px;justify-content:space-between;margin-bottom:13px;flex-wrap:wrap}
+.bar b{font-size:17px}
+#filter{border:1px solid var(--rule);border-radius:6px;background:#fffefa;padding:5px 10px;max-width:100%;width:158px;font-size:14px}
+article{position:relative;border-left:1px solid #c4d4ca;padding:0 0 28px 23px;margin-left:5px}
+article:before{position:absolute;content:"";top:8px;left:-5px;border:2px solid var(--paper);border-radius:50%;background:#7f9993;width:7px;height:7px}
+article:first-child:before{background:var(--sea)}
+article:last-child{border-color:transparent}
+.badge{display:inline-block;color:var(--sea);font-size:13px;font-weight:600;margin-right:8px}
+article h2{font-size:20px;line-height:1.48;margin:8px 0 6px}
+p,pre{white-space:pre-wrap}
+p + p{margin-top:10px}
+p span{font-weight:600;margin-right:10px;color:var(--rust)}
+p.next span{color:var(--sea)}
+.evidence{margin:12px 0 6px;display:flex;flex-wrap:wrap;gap:7px}
+.evidence button{display:inline-block;background:#eff2ed;padding:4px 8px;font:13px/1.5 Consolas,monospace;color:#16514f;border-radius:5px;max-width:100%;overflow-wrap:anywhere}
+.evidence button[data-state=changed],.evidence button[data-state=unavailable],#warnings{color:var(--rust)}
+#reader{align-self:start;position:sticky;top:16px}
+#sheet{border:1px solid var(--rule);border-radius:9px;background:#fffefa;padding:20px;box-shadow:0 2px 5px #26373205}
+#file{display:block;font:14px/1.5 Consolas,monospace;padding-bottom:13px;border-bottom:1px solid var(--rule);color:var(--sea)}
+pre{font:15px/1.78 var(--serif);max-height:63vh;overflow:auto;overflow-wrap:anywhere;padding-top:14px;tab-size:3}
+pre.code{font:14px/1.6 Consolas,monospace}
+#more,#warnings{margin-top:12px}
+#more:empty,#warnings:empty{display:none}
+footer{padding-block:20px;border-top:1px solid var(--rule)}
+#guide-open{font-size:14px;color:var(--sea);white-space:nowrap;border-bottom:1px solid currentColor}
+#guide{width:min(680px,94vw);max-height:85dvh;padding:0 clamp(16px,4vw,34px) 14px;border:1px solid var(--rule);border-radius:13px;color:inherit;background:var(--paper)}
+#guide::backdrop{background:#0d282b65}
+#guide .bar{position:sticky;top:0;background:var(--paper);padding:17px 0 10px;margin-bottom:0}
+#guide h2{font:600 22px/1.45 var(--serif)}
+#guide button,#guide a,#guide details[open] summary{color:var(--sea)}
+#guide small{display:block;margin:0 0 15px}
+#guide details{border-top:1px solid var(--rule)}
+#guide summary{padding:13px 0;cursor:pointer;font-weight:600}
+#guide p:last-child{margin-bottom:18px}
+@media(max-width:450px){header{flex-wrap:wrap}header span{order:1;min-width:100%}#guide-open{margin-left:auto}}
+@media(max-width:1050px){#columns{grid-template-columns:1fr}#reader{position:static}aside{padding-right:12px}main{grid-template-columns:175px minmax(0,1fr)}}
+@media(max-width:700px){main{display:block}aside{border:0;padding:16px 0}#projects,#files{display:flex;gap:8px;overflow:auto}#projects button,#files button{width:auto;min-width:128px;flex-shrink:0}#projects button{max-width:218px}section{padding-top:8px}header span{max-width:155px;text-align:right}hr{margin:8px 0}#mark{width:32px}header{gap:8px}article{padding-left:15px}}
+</style>
+</head>
+<body>
+<header>
+<svg id="mark" aria-hidden="true" viewBox="0 0 44 44" fill="none" stroke="currentColor" stroke-width="1.8">
+<circle cx="22" cy="22" r="18"/><ellipse cx="22" cy="22" rx="9" ry="18" transform="rotate(36 22 22)"/><path d="M2 30L42 14"/><circle cx="33" cy="17.6" r="4" fill="#bb5627" stroke="#fbfaf6"/></svg>
+<strong>研究手记</strong><span id="stamp"></span><button id="guide-open" aria-haspopup="dialog">研究提示</button>
+</header>
+<dialog id="guide" aria-labelledby="guide-title">
+<div class="bar"><h2 id="guide-title">从疑点找入口</h2><button id="guide-close" autofocus>关闭</button></div>
+<small>只看能改变判断的一节。这些提示不属于项目证据。外部链接在新窗口打开。</small>
+</dialog>
+<main>
+<aside><div class="label">研究项目</div><nav id="projects"></nav><hr><div class="label">项目材料</div><nav id="files"></nav></aside>
+<section>
+<div id="caption"></div><h1 id="title"></h1><div class="meta" id="subtitle"></div><p id="warnings"></p>
+<div id="columns">
+<div id="entries"><div class="bar"><b>交接记录</b><input type="search" placeholder="搜索本页记录" aria-label="搜索本页记录" id="filter"></div><div id="rows"></div><small id="more"></small></div>
+<div id="reader"><div class="bar"><b>原文预览</b><small>快照时的文件内容</small></div><div id="sheet"><span id="file"></span><pre tabindex="0" id="body"></pre><small id="tail"></small></div></div>
+</div>
+</section>
+</main>
+<footer>本地只读快照 · 交接记录为作者草稿。文件一致仅表示与记录时的版本相同，不能替代数学复核或 Lean 核验。</footer>
+<script type="application/json" id="data"><!--SNAPSHOT--></script>
+<script>
+const snapshot = JSON.parse(document.getElementById('data').textContent);
+const byId = id => document.getElementById(id);
+const pad = n => String(n).padStart(2,'0');
+const time = t => new Date(t).toLocaleString('zh-CN',{hour12:false,month:'2-digit',day:'2-digit',hour:'2-digit',minute:'2-digit'});
+const kinds = {survey:'调研',lemma:'引理',reduction:'归约',counterexample:'反例',obstruction:'障碍',computation:'计算',lean:'Lean 草稿',handoff:'交接'};
+const labels = {'README.md':'项目首页','research_map.md':'研究地图','literature/survey.md':'文献调研','state/RESUME.md':'接续页','RESUME.md':'接续页','whiteboard.md':'白板'};
+function add(parent,tag,text,cl) {
+	const child=document.createElement(tag);
+	if(text!=null) child.textContent=text;
+	if(cl) child.className=cl;
+	parent.append(child);
+	return child;
+}
+const guide=byId('guide');
+byId('guide-close').onclick=()=>guide.close();
+byId('guide-open').onclick=()=>{
+	if(!guide.querySelector('details')) {
+		for(const hint of Object.values(snapshot.hints)) {
+			const section=add(guide,'details');
+			add(section,'summary',hint.title);
+			for(const text of hint.text.split('\n\n')) {
+				const p=add(section,'p');
+				let start=0;
+				for(const m of text.matchAll(/\[([^\]]+)\]\((https:\/\/[^\s)]+)\)/g)) {
+					p.append(text.slice(start,m.index));
+					const a=add(p,'a',m[1]);
+					a.href=m[2]; a.target='_blank'; a.rel='noopener noreferrer';
+					start=m.index+m[0].length;
+				}
+				p.append(text.slice(start));
+			}
+		}
+	}
+	guide.showModal();
+};
+let current;
+function show(path,focus=false) {
+	const doc=current.documents[path];
+	byId('file').textContent=path || '未找到项目页';
+	byId('body').textContent=doc ? doc.text : '此快照没有收录该文件，请在项目中核对原文。';
+	byId('body').className=/\.(lean|tex)$/.test(path)?'code':'';
+	byId('body').scrollTop=0;
+	byId('tail').textContent=doc?.truncated?'节选至 12,000 字符，后续请查原文。':'';
+	for(const b of byId('files').children) b.setAttribute('aria-pressed',String(b.dataset.path===path));
+	if(focus && innerWidth<=1050) byId('reader').scrollIntoView();
+}
+function timeline() {
+	const rows=byId('rows'), query=byId('filter').value.trim().toLowerCase();
+	rows.replaceChildren();
+	for(const row of current.entries) {
+		const n=row.note;
+		if(query && ![kinds[n.kind],n.topic,n.finding,n.gap,n.next,n.actor,n.id,...Object.keys(row.files)].join(' ').toLowerCase().includes(query)) continue;
+		const node=add(rows,'article');
+		add(node,'span',kinds[n.kind],'badge');
+		add(node,'small',['#'+row.revision,time(row.at),n.actor].filter(Boolean).join('  ·  '));
+		add(node,'h2',n.topic);
+		add(node,'p',n.finding);
+		for(const [label,value,cl] of [['缺口',n.gap,'gap'],['下一步',n.next,'next']]) {
+			if(!value) continue;
+			const p=add(node,'p',null,cl); add(p,'span',label); p.append(value);
+		}
+		const files=add(node,'div',null,'evidence');
+		for(const [path,state] of Object.entries(row.files)) {
+			const b=add(files,'button',path+' · '+({same:'一致',changed:'已变更',unavailable:'不可用'})[state]);
+			b.dataset.state=state; b.onclick=()=>show(path,true);
+		}
+		const u=n.usage||{};
+		const metrics=[['输入',u.input_tokens],['输出',u.output_tokens],['工具调用',u.tool_calls]].filter(v=>v[1]!=null);
+		if(metrics.length) add(node,'small','自报 · '+metrics.map(([k,v])=>k+' '+v.toLocaleString()).join(' / '));
+	}
+	if(!rows.children.length) add(rows,'p',current.entries.length?'没有匹配的记录。':'此项目没有结构化交接。可直接阅读接续页和研究地图。','meta');
+	byId('more').textContent=current.before?'仅收录最近 20 条；更早记录请用 history 分页读取。':'';
+}
+function select(i) {
+	current=snapshot.projects[i];
+	Array.from(byId('projects').children).forEach((b,j)=>b.setAttribute('aria-pressed',String(i===j)));
+	byId('caption').textContent='PROJECT  /  '+pad(i+1);
+	byId('title').textContent=current.title;
+	byId('subtitle').textContent=current.project+'   ·   '+current.revision+' 条交接   ·   '+Object.keys(current.documents).length+' 份原文';
+	byId('warnings').textContent=current.warnings.concat(current.omitted?['另有 '+current.omitted+' 份文件未收录。']:[]).join('\n');
+	byId('files').replaceChildren();
+	for(const path of Object.keys(current.pages)) {
+		const b=add(byId('files'),'button',labels[path]||path);
+		b.dataset.path=path; b.onclick=()=>show(path,true);
+	}
+	for(const path of current.drafts) {
+		const b=add(byId('files'),'button',path);
+		b.dataset.path=path; b.onclick=()=>show(path,true);
+	}
+	byId('filter').value='';timeline();
+	show(['state/RESUME.md','RESUME.md','whiteboard.md','research_map.md'].find(k=>current.documents[k])||Object.keys(current.documents)[0]);
+}
+byId('stamp').textContent='离线快照  /  '+new Date(snapshot.at).toLocaleString('zh-CN',{hour12:false});
+snapshot.projects.forEach((p,i)=>{
+	const b=add(byId('projects'),'button');
+	add(b,'b',p.title);add(b,'small',p.revision+' 条交接');b.onclick=()=>select(i);
+});
+byId('filter').oninput=timeline;
+select(0);
+</script>
+</body>
+</html>

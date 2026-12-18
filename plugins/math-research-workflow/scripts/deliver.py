@@ -174,12 +174,11 @@ def render(Meta, Nodes):
 
 	Goal = Meta["goal"]
 	Root = Nodes[Goal]
-	Numbers = proof_numbers(Nodes)
 	def status(Node):
 		return tr(*KINDS[Node["kind"]])
 
 	def heading(K):
-		return f"{Numbers[K]}. {Nodes[K]['label']}"
+		return Nodes[K]["label"]
 
 	def math_start(Label):
 		Start = tex_start(Zh, Label, Meta["title"])
@@ -266,7 +265,7 @@ def navigation(Meta, Nodes, Docs, Files, Pdf):
 		N = Numbers[K]
 		IsOpen = Node["kind"] == "open"
 		Status = tr(*KINDS[Node["kind"]])
-		Graph.append(f'    n{N}["{K} · {Node["label"]} ({Status})"]')
+		Graph.append(f'    n{N}["{Node["label"]} ({Status})"]')
 		for P in Node["needs"]:
 			Graph.append(f"    n{Numbers[P]} " + ("-.->" if IsOpen else "-->") + f" n{N}")
 		for Name in Node["external_axioms"]:
@@ -276,14 +275,14 @@ def navigation(Meta, Nodes, Docs, Files, Pdf):
 			Graph.append(f"    {Axioms[Name]} --> n{N}")
 		for P in Node["related"]:
 			Graph.append(f"    n{Numbers[P]} -. " + tr("参考", "Context") + f" .-> n{N}")
-		Details.append(f"## {K} · {Node['label']} / {Status}")
+		Details.append(f"## {Node['label']}\n\n{Status}")
 		Details.append(Node["statement"].replace(r"\[", "$$").replace(r"\]", "$$"))
 		if(Node["needs"]):
-			Details.append(tr("依赖: ", "Inputs: ") + ", ".join(Node["needs"]))
+			Details.append(tr("依赖: ", "Inputs: ") + ", ".join(Nodes[P]["label"] for P in Node["needs"]))
 		if(Node["external_axioms"]):
 			Details.append(tr("引用公理: ", "External axioms: ") + ", ".join(Node["external_axioms"]))
 		if(Node["related"]):
-			Details.append(tr("仅供参考, 非证明前提: ", "Context only, not premises: ") + ", ".join(Node["related"]))
+			Details.append(tr("仅供参考, 非证明前提: ", "Context only, not premises: ") + ", ".join(Nodes[P]["label"] for P in Node["related"]))
 		if(Node["kind"] in PAPER):
 			Details.append(f"[{tr('正文', 'Note')} {Sections[K]}](paper.{'pdf' if Pdf else 'tex'})")
 		else:
@@ -291,7 +290,7 @@ def navigation(Meta, Nodes, Docs, Files, Pdf):
 		if(Node["links"]):
 			Details.append(" · ".join(link(X) for X in dict.fromkeys(Node["links"])))
 	Graph.append("```")
-	Map = [tr("# 研究地图", "# Research map") + " / " + Meta["goal"],
+	Map = [tr("# 研究地图", "# Research map") + " / " + Nodes[Meta["goal"]]["label"],
 		tr("[交付首页](README.md) · 实线表示依赖, 虚线表示待补路线. 标有“参考”的边不参与证明.",
 			"[Overview](README.md) · Solid: dependency. Dashed: proposed. Context edges are not premises."),
 		"\n".join(Graph), *Details]

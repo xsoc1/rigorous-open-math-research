@@ -1,0 +1,438 @@
+#!/usr/bin/env python3
+"""Project-first mathematics harness. JSON CLI; optional project-bound MCP."""
+from __future__ import annotations
+
+import argparse
+import heapq
+import json
+import os
+from pathlib import Path
+import re
+import sqlite3
+import sys
+
+import lean_step
+import public_delivery
+import reading_materials
+from reading_materials import local, require_text
+import research_state as state
+import start_project
+
+API = "math-harness/v1"
+KINDS = ("survey", "lemma", "reduction", "counterexample", "obstruction", "computation", "lean", "handoff")
+PAGES = ("README.md", "state/RESUME.md", "RESUME.md", "whiteboard.md", "research_map.md", "literature/survey.md")
+TEXT = {".md", ".tex", ".lean", ".txt", ".csv", ".tsv"}
+ID = r"[a-z0-9][a-z0-9_-]{0,63}"
+TICKET = re.compile(r"([0-9]{8})-(" + ID + r")\.json")
+MAX_BYTES = 2_000_000
+HERE = Path(__file__).resolve().parent
+
+
+def result(**Values):
+	return {"schema": API, **Values}
+
+
+def project(Directory):
+	Root = Path(Directory).expanduser().resolve(strict=True)
+	if(not Root.is_dir()):
+		raise ValueError("expected a project directory")
+	return Root
+
+
+def material(Root, Name):
+	Item = local(Root, Name)
+	if(Item.suffix.lower() not in TEXT or any(P.startswith(".") for P in Name.split("/"))):
+		raise ValueError("expected a non-hidden research document")
+	if(not Item.is_file() or Item.stat().st_size > MAX_BYTES):
+		raise ValueError("missing or oversized research document: " + Name)
+	return Item
+
+
+def read_page(Root, Name, Offset=0, Limit=4000, Captured=None):
+	if(type(Offset) is not int or Offset < 0):
+		raise ValueError("offset must be a nonnegative character index")
+	Bytes = Captured if Captured is not None else material(Root, Name).read_bytes()
+	Body = Bytes.decode("utf-8-sig")
+	return result(path=Name, text=Body[Offset:Offset + Limit],
+		next_offset=Offset + Limit if len(Body) > Offset + Limit else None)
+
+
+def recent_materials(Root):
+	"""Discover named drafts in legacy projects, never a recursive repository scan."""
+	for Folder in ("notes", "proofs", "lean"):
+		try:
+			Parent = local(Root, Folder)
+			if(not Parent.is_dir()):
+				continue
+			for Child in Parent.iterdir():
+				if(Child.suffix.lower() not in TEXT or Child.name.startswith(".")):
+					continue
+				Name = Folder + "/" + Child.name
+				try:
+					yield material(Root, Name).stat().st_mtime_ns, Name
+				except (ValueError, OSError):
+					continue
+		except (ValueError, OSError):
+			continue
+
+
+def job_ids(Root):
+	Folder = local(Root, ".research-state/jobs")
+	return heapq.nsmallest(20, (P.stem for P in Folder.glob("*.json"))) if Folder.is_dir() else []
+
+
+def reconcile(Root, JobId):
+	"""Project only the workflow's status facts, never commands, request keys or logs."""
+	if(not re.fullmatch(r"[A-Za-z0-9][A-Za-z0-9_.-]{0,99}", JobId)):
+		raise ValueError("invalid job id")
+	local(Root, ".research-state/jobs/" + JobId + ".json")
+	Job = state.job_status(Root, JobId)
+	Keys = ("job_id", "kind", "state", "observed_state", "inputs_match", "result_evidence_matches",
+		"mathematical_verdict", "recorded_inputs_match_current", "updated_at")
+	return result(job={K: Job[K] for K in Keys if K in Job}, dispatched=False)
+
+
+def validate(Note):
+	if(not isinstance(Note, dict)):
+		raise ValueError("expected a handoff object")
+	Required = {"base", "id", "topic", "kind", "finding", "next"}
+	if(not Required <= Note.keys() or Note.keys() - Required - {"gap", "evidence", "actor", "usage"}):
+		raise ValueError("fields: base, id, topic, kind, finding, next; optional gap, evidence, actor, usage")
+	if(type(Note["base"]) is not int or not 0 <= Note["base"] < 99999999):
+		raise ValueError("base must be the revision returned by brief")
+	if(not re.fullmatch(ID, require_text(Note["id"], "id", 64)) or Note["kind"] not in KINDS):
+		raise ValueError("use a lowercase slug id and one of: " + ", ".join(KINDS))
+	for Key in ("topic", "finding", "next", "gap", "actor"):
+		if(Key in Note):
+			require_text(Note[Key], Key, 160 if Key in ("topic", "actor") else 2000)
+	Paths = Note.get("evidence", [])
+	if(not isinstance(Paths, list) or len(Paths) > 12 or not all(isinstance(P, str) for P in Paths) or len(set(Paths)) != len(Paths)):
+		raise ValueError("use up to 12 distinct evidence paths")
+	Usage = Note.get("usage", {})
+	if(not isinstance(Usage, dict) or Usage.keys() - {"input_tokens", "output_tokens", "tool_calls"}
+			or any(type(N) is not int or N < 0 for N in Usage.values())):
+		raise ValueError("usage accepts nonnegative input_tokens, output_tokens and tool_calls only")
+
+
+def ledger(Root):
+	Folder = local(Root, "state/handoffs")
+	Entries = {}
+	if(Folder.exists()):
+		for Item in sorted(Folder.iterdir()):
+			if(Item.name.startswith(".")):
+				continue  # atomic_write temp file
+			Match = TICKET.fullmatch(Item.name)
+			if(not Match or int(Match[1]) != len(Entries) + 1 or Match[2] in Entries):
+				raise ValueError("ambiguous handoff history: " + Item.name)
+			Entries[Match[2]] = Item
+	return Entries
+
+
+def load_entry(Item):
+	local(Item.parent, Item.name)
+	if(not Item.is_file() or Item.stat().st_size > 100_000):
+		raise ValueError("invalid handoff file")
+	Row = json.loads(Item.read_text(encoding="utf-8"))
+	if(not isinstance(Row, dict) or Row.get("schema") != API):
+		raise ValueError("unknown handoff format")
+	Note = Row["note"]
+	validate(Note)
+	require_text(Row["at"], "at", 80)
+	if(Item.name != filename(Note) or not isinstance(Row.get("inputs"), dict)
+			or set(Row["inputs"]) != set(Note.get("evidence", []))):
+		raise ValueError("handoff identity or evidence mismatch")
+	for Name, Binding in Row["inputs"].items():
+		if(not isinstance(Binding, dict) or Binding.get("resolved_path") != Name):
+			raise ValueError("invalid evidence binding")
+		state.require_hash(Binding.get("sha256"))
+	return Row
+
+
+def filename(Note):
+	return f"{Note['base'] + 1:08d}-{Note['id']}.json"
+
+
+def link(Root, Materials):
+	with state.writer_lock(local(Root,".research-state/claims.lock")):
+		return reading_materials.merge(Root,Materials)
+
+
+def record(Root, Note):
+	# Keep the v1 note readable by existing clients. Only explicit CLI requests
+	# carry supplemental links; the immutable ticket retains the replay input.
+	Materials = []
+	if(isinstance(Note,dict) and "materials" in Note):
+		Note = Note.copy()
+		Materials = Note.pop("materials")
+		if(not isinstance(Materials,list)):
+			raise ValueError("expected a materials array")
+	validate(Note)
+	with state.writer_lock(local(Root, ".research-state/harness.lock")):
+		Entries = ledger(Root)
+		Key = Note["id"]
+		if(Key in Entries):
+			Ticket = load_entry(Entries[Key])
+			if(Ticket["note"] != Note or Ticket.get("materials",[])!=Materials):
+				raise ValueError("id already belongs to a different handoff")
+			return result(status="replayed", id=Key, revision=Note["base"] + 1, head=len(Entries))
+		if(Note["base"] != len(Entries)):
+			raise ValueError("stale base; read brief and reconcile before recording")
+		Paths = Note.get("evidence", [])
+		for Name in Paths:
+			material(Root, Name)
+		Row = result(note=Note, at=state.utc_now(), inputs=state.input_snapshot(Root, Paths))
+		if(Materials):
+			Row["materials"] = Materials
+		Target = local(Root, "state/handoffs/" + filename(Note))
+		Data = state.json_bytes(Row)
+		if(len(Data) > 100_000):
+			raise ValueError("shorten the handoff to 100 KB; cite longer documents as evidence")
+		# Commit the idempotent links first: interruption cannot acknowledge
+		# a handoff with missing references. Retry the same request.
+		Added = dict(links_added=link(Root,Materials)) if Materials else {}
+		state.atomic_write(Target, Data, None)
+		return result(status="recorded", id=Key, revision=len(Entries) + 1, head=len(Entries) + 1, **Added)
+
+
+def history(Root, Limit=10, Before=None, Capture=None):
+	if(type(Limit) is not int or not 1 <= Limit <= 50 or
+			(Before is not None and (type(Before) is not int or Before < 1))):
+		raise ValueError("limit must be 1..50; before must be a positive revision")
+	Files = list(ledger(Root).values())
+	End = min(len(Files), Before - 1) if Before else len(Files)
+	Start = max(0, End - Limit)
+	Rows, Current = [], {}
+	for Item in reversed(Files[Start:End]):
+		Data = load_entry(Item)
+		Note = Data["note"]
+		Checks = {}
+		for Name, Original in Data["inputs"].items():
+			try:
+				if(Name not in Current):
+					Body = material(Root, Name).read_bytes()
+					Current[Name] = state.digest(Body)
+					if(Capture is not None and len(Capture) < 24):
+						Capture[Name] = Body
+				Checks[Name] = "same" if Current[Name] == Original["sha256"] else "changed"
+			except (OSError, ValueError):
+				Checks[Name] = "unavailable"
+		Rows.append(dict(revision=Note["base"] + 1, at=Data["at"], note=Note, files=Checks, verdict="draft"))
+	return result(revision=len(Files), entries=Rows, before=Start + 1 if Start else None)
+
+
+def brief(Root, Count=1, Capture=None):
+	Report = history(Root, Count, Capture=Capture)
+	Pages, Warnings = {}, []
+	try:
+		if(any(local(Root,K).is_file() for K in ("state/research.json","docs/living-survey.md",".research-state/intake.json"))):
+			import research_notes, intake
+			Data = research_notes.load(Root)[1]
+			Report["research"] = research_notes.summary(Root,Data)
+			Report["research"]["inbox"] = intake.inbox(Root,Data)[:3]
+			if((Root/".git").exists() and Report["research"]["survey"] and not Report["research"]["revisit"]
+				and not local(Root,public_delivery.PAGE).is_file()):
+				Warnings.append("GitHub survey missing; rebuild locally with research --github.")
+	except (OSError,ValueError,TypeError,AttributeError,KeyError) as Error:
+		Warnings.append("Could not inspect research index: "+str(Error))
+	try:
+		if(local(Root,"state/review-batch.json").is_file()):
+			import batch_review
+			Report["review"] = batch_review.summary(batch_review.load(Root)[2])
+	except (OSError,ValueError,TypeError,AttributeError,KeyError) as Error:
+		Warnings.append("Could not inspect review batch: "+str(Error))
+	try:
+		Lean = lean_step.brief(Root,Report["entries"])
+		if(Lean):
+			Report["lean"] = Lean
+	except (OSError,ValueError,TypeError,AttributeError,KeyError) as Error:
+		Warnings.append("Could not inspect Lean progress: "+str(Error))
+	for Name in PAGES:
+		try:
+			if(local(Root, Name).is_file()):
+				Pages[Name] = read_page(Root, Name, Limit=800, Captured=Capture.get(Name) if Capture else None)
+		except (ValueError, OSError) as Error:
+			Warnings.append(str(Error))
+	Title = Pages.get("README.md", {}).get("text", "").strip().split("\n")[0].lstrip("# ")[:120]
+	Drafts = [Name for _, Name in heapq.nlargest(8, recent_materials(Root))]
+	Names = Drafts + [N for E in Report["entries"] for N,S in E["files"].items() if S!="unavailable"]
+	if(Names):
+		try:
+			Pending = reading_materials.unlinked(Root,Names)
+			if(Pending):
+				Report["unlinked_materials"] = Pending
+		except (ValueError,OSError,TypeError,AttributeError,KeyError) as Error:
+			Warnings.append("Could not check reading links: "+str(Error))
+	return dict(Report, project=Root.name, title=Title or Root.name, pages=Pages, warnings=Warnings,
+		drafts=Drafts, job_ids=job_ids(Root),
+		policy="Check original scope and current pages. Handoffs are drafts. Reconcile unknown jobs by ID; never redispatch on a missing reply.")
+
+
+def find(Catalog, Query, Limit=3, Manage=None, Root=None):
+	Maximum = 3 if Root else 10
+	if(type(Limit) is not int or not 1 <= Limit <= Maximum):
+		raise ValueError(f"limit must be 1..{Maximum}")
+	require_text(Query, "query", 500)
+	Name = "manage-math-research-program"
+	Scripts = Path(Manage).resolve() if Manage else HERE.parents[1] / Name / "skills" / Name / "scripts"
+	if(not (Scripts / "research_catalog.py").is_file()):
+		raise ValueError("provide the trusted manage skill scripts directory with --manage-scripts")
+	sys.path.insert(0, str(Scripts))
+	try:
+		if(Root):
+			import research_library
+			Data = research_library.reuse_tools(Root, Query, limit=Limit)
+		else:
+			import research_catalog
+			Data = research_catalog.catalog(Path(Catalog).resolve(strict=True), Query, Limit)
+	finally:
+		sys.path.pop(0)
+	return result(discovery=Data, verdict="leads_only")
+
+
+def run():
+	Parser = argparse.ArgumentParser(description=__doc__)
+	Sub = Parser.add_subparsers(dest="action", required=True)
+	Hint = Sub.add_parser("hint", help="read one optional research hint, without a project")
+	Hint.add_argument("topic", choices=start_project.TOPICS)
+	Hint.add_argument("--lang", choices=("zh", "en"), default="zh")
+	for Action in ("init", "brief", "record", "link", "history", "read", "job", "reuse", "find", "board", "mcp", "lean", "review","research","intake"):
+		P = Sub.add_parser(Action,description="Start a manuscript batch with items, or update the current id with audit, paper, registered, decision and report. Resume with brief." if Action=="review" else None)
+		if(Action != "find"):
+			P.add_argument("--project", type=Path, required=True, action="append" if Action in ("board","intake") else "store")
+		if(Action in ("mcp", "find")):
+			P.add_argument("--catalog", type=Path, required=Action == "find")
+		if(Action in ("mcp", "find", "reuse")):
+			P.add_argument("--manage-scripts", type=Path)
+		if(Action in ("history", "find", "reuse")):
+			P.add_argument("--limit", type=int, default=10 if Action == "history" else 3)
+		if(Action == "init"):
+			P.add_argument("--title", type=start_project.one_line, required=True)
+			P.add_argument("--question", type=start_project.one_line, required=True)
+			P.add_argument("--lang", choices=("en", "zh"), default="zh")
+			P.add_argument("--background", type=start_project.one_line)
+		elif(Action=="intake"):
+			P.add_argument("--feed",type=Path,help="local stories.js, digest.sqlite3 or JSON list; MathDesk defaults to its offline public archive")
+			P.add_argument("--since",default="0001-01-01")
+			P.add_argument("--query",default="")
+			P.add_argument("--limit",type=int,default=5)
+			P.add_argument("--save",action="store_true",help="queue local leads, not citations")
+		elif(Action in ("record","link","review","research")):
+			Choice = P.add_mutually_exclusive_group() if Action=="research" else P
+			Choice.add_argument("--input", type=Path, help="UTF-8 JSON file; otherwise read stdin")
+			if(Action=="research"):
+				Choice.add_argument("--show",action="store_true",help="read the editable metadata without snapshots")
+				Choice.add_argument("--github",action="store_true",help="rebuild the local GitHub edition without acknowledging sections")
+				Choice.add_argument("--local-only",nargs="+",metavar="FILE",help="ignore exact untracked private files")
+		elif(Action == "history"):
+			P.add_argument("--before", type=int)
+		elif(Action == "read"):
+			P.add_argument("--path", required=True)
+			P.add_argument("--offset", type=int, default=0)
+		elif(Action == "job"):
+			P.add_argument("--id", required=True)
+		elif(Action == "lean"):
+			P.add_argument("--claim", required=True)
+			P.add_argument("--targets", help="project-relative lean-verify target list")
+			Switch = P.add_mutually_exclusive_group()
+			Switch.add_argument("--suspend",choices=("math","tool"),help="save this branch without treating it as proved")
+			Switch.add_argument("--resume",action="store_true",help="restore without executing")
+			P.add_argument("--reason")
+			P.add_argument("--until",help="condition for revisiting the blocker")
+			P.add_argument("--proof", help="project-relative original statement and proof")
+			P.add_argument("--lean-project", help="project-relative Lean root, if nested")
+			P.add_argument("--revise", help="why the original inputs needed correction")
+			P.add_argument("--output", type=Path, help="external evidence directory; omit to plan without execution")
+			P.add_argument("--lean", default="lean")
+			P.add_argument("--lake", default="lake")
+			P.add_argument("--direct", action="store_true")
+			P.add_argument("--timeout", type=float, default=60)
+		elif(Action in ("find", "reuse")):
+			P.add_argument("--query", required=True)
+		elif(Action == "board"):
+			P.add_argument("--out", required=True, type=Path)
+		elif(Action == "mcp"):
+			P.add_argument("--allow-record", action="store_true")
+	Args = Parser.parse_args()
+	if(Args.action == "hint"):
+		return result(topic=Args.topic, lang=Args.lang, **start_project.hints(Args.lang)[Args.topic])
+	if(Args.action == "init"):
+		Files = start_project.opening_files(Args.title, Args.question, Args.lang,Background=Args.background)
+		Root = start_project.start_project(Args.project, Files)
+		return result(project=str(Root), survey_status="NOT_STARTED", revision=0)
+	if(Args.action == "find"):
+		return find(Args.catalog, Args.query, Args.limit, Args.manage_scripts)
+	if(Args.action == "board"):
+		from math_board import export
+		return export([project(P) for P in Args.project], Args.out)
+	if(Args.action=="intake"):
+		import intake, public_digest
+		Args.feed = Args.feed or public_digest.default_feed()
+		if(not Args.feed):
+			raise ValueError("Supply --feed or use the MathDesk public archive")
+		return result(discovery=intake.discover([project(P) for P in Args.project],Args.feed,
+			Args.since,Args.query,Args.limit,Args.save),verdict="leads_only")
+	Root = project(Args.project)
+	if(Args.action == "mcp"):
+		from math_mcp import serve
+		return serve(Root, Args)
+	if(Args.action == "job"):
+		return reconcile(Root, Args.id)
+	if(Args.action == "lean"):
+		return result(lean=lean_step.run(Root,Args))
+	if(Args.action == "reuse"):
+		return find(None, Args.query, Args.limit, Args.manage_scripts, Root)
+	if(Args.action in ("record","link","review","research")):
+		if(Args.action=="research" and (Args.github or Args.local_only)):
+			import research_notes
+			return result(research=research_notes.publication(Root,Args.local_only))
+		if(Args.action=="research" and Args.show):
+			import research_notes
+			Data = research_notes.load(Root)[1]
+			return result(research={K:Data[K] for K in ("revision","main","frontier",*research_notes.GROUPS)})
+		Data = Args.input.read_bytes() if Args.input else sys.stdin.buffer.read()
+		Request = json.loads(Data.decode("utf-8-sig"))
+		if(Args.action=="research"):
+			import research_notes
+			return result(research=research_notes.apply(Root,Request))
+		if(Args.action=="review"):
+			import batch_review
+			try:
+				return result(review=batch_review.apply(Root,Request))
+			except AttributeError as Error:
+				raise ValueError("invalid review or binding: "+str(Error)) from Error
+		if(Args.action=="link"):
+			if(not isinstance(Request,dict) or set(Request)!={"materials"}):
+				raise ValueError("expected an object containing only materials")
+			return result(links_added=link(Root,Request["materials"]))
+		return record(Root,Request)
+	if(Args.action == "read"):
+		return read_page(Root, Args.path, Args.offset)
+	if(Args.action == "history"):
+		return history(Root, Args.limit, Args.before)
+	Report = dict(brief(Root), hint_topics=start_project.TOPICS)
+	# Only the CLI host can opt into recent local leads. Never follow a project-supplied feed.
+	import public_digest
+	Feed = public_digest.default_feed()
+	if(Feed):
+		from datetime import date,timedelta
+		import intake
+		try:
+			Since = (date.today()-timedelta(days=2)).isoformat()
+			New = intake.discover([Root],Feed,Since,"",3,False)[0]["leads"]
+			if(New):
+				Report["new_leads"] = New
+		except (ValueError,OSError,KeyError,TypeError,AttributeError,sqlite3.Error) as Error:
+			Report["warnings"].append("Could not read the local digest: "+str(Error))
+	return Report
+
+
+if(__name__ == "__main__"):
+	try:
+		Data = run()
+		if(Data is not None):
+			print(json.dumps(Data, ensure_ascii=True))
+			if(Data.get("lean",{}).get("status")=="incomplete"):
+				sys.exit(1)
+	except (OSError, ValueError, TypeError, KeyError, AttributeError, ImportError, RuntimeError, sqlite3.Error) as Error:
+		print(json.dumps(result(error=str(Error)), ensure_ascii=True))
+		sys.exit(1)

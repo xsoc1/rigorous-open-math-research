@@ -9,6 +9,7 @@ when available. More agents are not stronger evidence.
 assumptions and conventions, inputs, allowed actions, and what to return.
 Delegate from the level with tools. Keep the shared proof or progress file
 with one writer. An author can test their work but cannot approve it.
+For a PR or another agent host, use [portable review](agent-review.md).
 
 Example: a proposed transformation may preserve the equation but change the
 boundary conditions. While deriving its inverse, ask another researcher:
