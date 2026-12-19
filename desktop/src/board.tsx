@@ -4,7 +4,7 @@ import {Actions,call} from "./model"
 import {Markdown,Modal} from "./read"
 import type {ReviewSeed} from "./collab"
 import "./board.css"
-import {MathChange,type Variant} from "./impact"
+import {CitationNotice,MathChange,type Variant} from "./impact"
 import {Activity,CheckResults,type Checks} from "./activity"
 import {PurposeLine} from "./standards"
 
@@ -299,6 +299,8 @@ export function Board({api,handoff,compareMerged,page}:{api:Actions,page:string,
 									<MathChange change={v} names={names} openProof={openFile}/>
 								</div>)}
 								{variants.some(v=>!v.changed)&&<button className="link" onClick={()=>expand(!expanded)}>{expanded?"收起未变命题":"另选未变命题 · "+variants.filter(v=>!v.changed).length}</button>}
+								<CitationNotice sources={Object.fromEntries(variants.filter(v=>keys.includes(v.id))
+									.flatMap(v=>Object.entries(v.linkOnly||{})))}/>
 								<select aria-label="送审要求" value={goal} onChange={e=>standard(e.target.value)}><option value="research">研究稿</option><option value="formal">正式成果</option><option value="strict">严格核验</option></select>
 								{!d.isDraft&&<label className="inline"><input type="checkbox" checked={auto} onChange={e=>repeat(e.target.checked)}/>跟随此 PR：只重新送审所选项中依据变动的命题。目标分支变化时重新核对全部所选项。</label>}
 								<button className="primary" disabled={busy||!keys.length||!!problem} onClick={()=>run(async()=>{

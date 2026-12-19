@@ -171,7 +171,11 @@ def handle(Request, Cache):
 		return Data
 	if(Op=="catalogue"):
 		return catalogue(Root)
+	if(Op in ("writing-check","writing-select","writing-import","writing-update")):
+		import writing
+		return writing.dispatch(Cache,Request)
 	if(Op=="toolkit"):
+		import writing_standard
 		Base = Path(__file__).resolve().parents[1]
 		Skills = []
 		for Name in ("math-research-workflow","manage-math-research-program","lean-verify","rigorous-open-math-research"):
@@ -179,7 +183,7 @@ def handle(Request, Cache):
 			Meta = json.loads((Plugin/".codex-plugin/plugin.json").read_text(encoding="utf-8"))
 			File = (Plugin/"skills"/Name/"SKILL.md").resolve(strict=True)
 			Skills.append(dict(id=Name,version=Meta["version"],file=str(File)))
-		return dict(folder=str(Base/"plugins"),cli=str(Base/"mathdesk.cmd"),skills=Skills)
+		return dict(folder=str(Base/"plugins"),cli=str(Base/"mathdesk.cmd"),skills=Skills,writing=writing_standard.preview(Cache))
 	if(Op=="standards"):
 		# One fixed, bundled text shared with the agent; never load project instructions.
 		return dict(text=(start_project.REFERENCES/"research-standards.md").read_text(encoding="utf-8"))

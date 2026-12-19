@@ -1,0 +1,19 @@
+.kit-panel>p{font-size:15px;color:var(--muted);margin:6px 0 16px}
+.kit-panel h3{display:flex;align-items:center;gap:8px;font-size:16px;letter-spacing:0}
+.kit-panel h3 svg{color:var(--accent)}
+.kit-panel .bar{margin:0;gap:8px;flex-wrap:wrap}
+.kit-panel .bar button,.kit-release button{display:inline-flex;font-size:14px;gap:5px;text-decoration:none}
+.kit-panel button.link:hover{text-decoration:underline}
+.kit-language input[hidden]{display:none}
+.kit-panel button svg{width:16px;height:16px}
+.kit-language{background:var(--pale);border-radius:10px;padding:12px 16px 14px;margin-bottom:13px}
+.kit-language select{margin:6px 0;min-height:39px}
+.kit-language small{display:block;margin-top:5px;line-height:1.6;font-size:14px}
+.kit-release{margin-top:11px;padding-top:10px;border-top:1px solid #dcdaf5;font-size:14px}
+.kit-release p{color:var(--muted);margin:3px 0}
+.kit-release .inline{gap:14px;margin-top:4px}
+.kit-tools button{font-size:15px;border-bottom:1px solid var(--rule);width:100%;padding:8px 0}
+.kit-tools span{font-size:14px;color:var(--muted);font-variant-numeric:tabular-nums;margin-left:auto}
+.kit-tools svg{color:var(--muted)}
+.kit-copy{display:flex;justify-content:flex-end;margin-top:18px}
+.kit-feedback{margin:8px 0 0;font-size:14px;color:var(--muted)}

@@ -17,3 +17,7 @@
 .delta-pair p,.delta-reason,.delta-single p{font-size:15px;line-height:1.75}
 .delta-reason{color:#7e4d22}
 @container (min-width: 730px){.delta-pair{grid-template-columns:repeat(2,minmax(0,1fr))}}
+.citation-notice{margin:12px 0;border-left:3px solid #c88c39;background:#fff8ea;padding:10px 14px;color:#744418;font-size:14px;overflow-wrap:anywhere}
+.citation-notice summary{font-weight:600;cursor:pointer}
+.citation-notice p,.gb .citation-notice p{margin:7px 0;line-height:1.65;font-size:14px}
+.citation-notice ul{margin:6px 0 1px;padding-left:20px}

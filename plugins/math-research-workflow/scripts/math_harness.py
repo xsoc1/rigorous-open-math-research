@@ -480,14 +480,19 @@ def execute(Args):
 		return history(Root, Args.limit, Args.before)
 	Report = dict(brief(Root,Claim=Args.claim), hint_topics=start_project.TOPICS)
 	Focus = Report.get("lean",{}).get("desk_now",{}).get("focus")
-	if(Focus):
-		try:
-			import agent_review
-			Note = agent_review.current_return(Root,Focus)
-			if(Note):
-				Report["review_return"] = Note
-		except (ValueError,OSError,KeyError,TypeError,AttributeError) as Error:
-			Report["warnings"].append("Could not read local review feedback: "+str(Error))
+	# Desktop preferences are private to the local CLI and registered projects.
+	import agent_review
+	try:
+		Cache = agent_review.registered_workspace(Root)
+		if(Cache is not None):
+			if(Focus):
+				Note = agent_review.current_return(Root,Focus,Cache)
+				if(Note):
+					Report["review_return"] = Note
+			import writing_standard
+			Report["writing_standard"] = writing_standard.active(Cache)
+	except (ValueError,OSError,KeyError,TypeError,AttributeError) as Error:
+		Report["warnings"].append("Could not read local workspace context: "+str(Error))
 	# Only the CLI host can opt into recent local leads. Never follow a project-supplied feed.
 	import public_digest
 	Feed = public_digest.default_feed()

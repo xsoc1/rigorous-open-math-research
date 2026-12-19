@@ -29,7 +29,7 @@ if(Test-Path -LiteralPath "$Binary/WebView2Loader.dll")
 $Files=git -C $Parent -c core.quotepath=false ls-files -- .agents/plugins/marketplace.json plugins desktop/core desktop/template desktop/example
 if($LASTEXITCODE -or !($Files -contains "desktop/core/desk.py")){throw "Build from the release Git checkout"}
 if(!($Files -contains "$Workflow/skills/math-research-workflow/references/research-standards.md")){throw "Missing bundled research standards"}
-foreach($Required in "scripts/project_modules.py","scripts/research_check.py","scripts/claim_changes.py","assets/collaboration/LICENSE","assets/collaboration/mathdesk.yml","assets/collaboration/zh/.github/ISSUE_TEMPLATE/research-proposal.md","assets/collaboration/en/.github/ISSUE_TEMPLATE/research-proposal.md","assets/collaboration/zh/CONTRIBUTING.md","assets/collaboration/zh/.github/pull_request_template.md","assets/collaboration/en/CONTRIBUTING.md","assets/collaboration/en/.github/pull_request_template.md")
+foreach($Required in "scripts/writing_standard.py","skills/math-research-workflow/references/writing-language.md","scripts/project_modules.py","scripts/research_check.py","scripts/claim_changes.py","assets/collaboration/LICENSE","assets/collaboration/mathdesk.yml","assets/collaboration/zh/.github/ISSUE_TEMPLATE/research-proposal.md","assets/collaboration/en/.github/ISSUE_TEMPLATE/research-proposal.md","assets/collaboration/zh/CONTRIBUTING.md","assets/collaboration/zh/.github/pull_request_template.md","assets/collaboration/en/CONTRIBUTING.md","assets/collaboration/en/.github/pull_request_template.md")
 {
 	if(!($Files -contains "$Workflow/$Required")){throw "Missing collaboration input: $Required"}
 }
@@ -83,7 +83,7 @@ if(Test-Path "$PSScriptRoot/README.md"){
 	"..\plugins\manage-math-research-program\skills\manage-math-research-program\assets\blueprint-accepted-knowledge\tools"
 	"..\plugins\math-research-workflow\skills\math-research-workflow\scripts"
 ) | Set-Content "$Out/runtime/python314._pth" -Encoding ascii
-& "$Out/runtime/python.exe" -I -B -X utf8 -c "import lean_develop, research_assets, blueprint_query, performance_alert; lean_develop.workflow_module()"
+& "$Out/runtime/python.exe" -I -B -X utf8 -c "import lean_develop, research_assets, blueprint_query, performance_alert, writing; lean_develop.workflow_module()"
 if($LASTEXITCODE){throw "Bundled plugin imports or Lean workflow pairing failed"}
 & "$Out/runtime/python.exe" -I -B -X utf8 -c "from pathlib import Path; import sys,research_notes,public_digest,yaml; public_digest.read(public_digest.BUNDLED); research_notes.apply(Path(sys.argv[1]).resolve(),{'sync':'*'}); Path(sys.argv[2]).write_bytes(research_notes.public_delivery.DEFAULTS.encode())" "$Out/example" "$Out/template/.gitignore"
 if($LASTEXITCODE){throw "Cannot prepare the built-in reader example"}

@@ -11,7 +11,8 @@ import {ReadingLayer} from "./peek"
 import {ReviewBatch} from "./reviews"
 import {use_directory} from "./directory"
 import {Workspace} from "./workspace"
-import {Copy,Blocks,ArrowLeftRight} from "lucide-react"
+import {Toolkit} from "./toolkit"
+import {Blocks,ArrowLeftRight} from "lucide-react"
 import {Board} from "./board"
 import {AppUpdate,BuildLabel} from "./updates"
 import {Collab,ReviewSeed} from "./collab"
@@ -34,30 +35,6 @@ function Brand({open}:{open:()=>void})
 	return <div className="brand"><svg viewBox="-24 -24 48 48" aria-hidden="true">
 		{[0,60,120].map(a=><ellipse key={a} rx="19" ry="8" fill="none" stroke="currentColor" strokeWidth="1.65" transform={"rotate("+a+")"}/>)}
 		<circle r="3" fill="#f2c26e"/></svg><span>MathDesk<BuildLabel open={open}/></span></div>
-}
-
-function Toolkit({api,close}:{api:Actions,close:()=>void})
-{
-	const [kit,set]=useState<{folder:string,cli:string,skills:{id:string,version:string,file:string}[]}>()
-	const [status,report]=useState("")
-	useEffect(()=>{call<typeof kit>(api.root,"toolkit").then(set).catch(e=>report(String(e)))},[api.root])
-	async function copy(text:string){
-		try{await navigator.clipboard.writeText(text);report("已复制到剪贴板")}
-		catch{window.prompt("复制到剪贴板",text)}
-	}
-	return <Modal title="内置研究插件" close={close}>
-		<p>四个插件随研究台提供。让外部助手读取工作流和当前项目，再按需调用命令行，无需另装技能。</p>
-		{kit&&<>
-			{kit.skills.map(s=><button key={s.id} className="asset" title={"复制路径："+s.file} onClick={()=>copy(s.file)}>
-				<div><strong>{{"math-research-workflow":"数学研究工作流","manage-math-research-program":"项目与资产管理","lean-verify":"Lean 复核","rigorous-open-math-research":"开放问题研究"}[s.id]||s.id} · {s.version}</strong>
-				<small>{s.id}</small></div><Copy/></button>)}
-			<p className="muted">实际编译需要项目指定的 Lean 工具链。仅将项目路径交给有权读取它的助手。</p>
-			<div className="inline actions"><button className="primary" onClick={()=>copy(
-				"读取 "+kit.skills.find(s=>s.id==="math-research-workflow")?.file+" 和项目根目录的 AGENTS.md。研究稿按工作流中的 references/research-standards.md 撰写与复核。先执行以下 PowerShell 命令了解现状，再按我的要求工作。\n& '"+kit.cli.replaceAll("'","''")+"' brief --project '"+api.root.replaceAll("'","''")+"'"
-			)}><Copy/>复制项目接入说明</button><button className="outline" onClick={()=>copy(kit.folder)}>复制插件目录</button></div>
-		</>}
-		<small role="status">{status}</small>
-	</Modal>
 }
 
 function App()
@@ -212,7 +189,7 @@ function App()
 		<aside className="rail">
 			<Brand open={()=>setModal("update")}/>
 			<button className="project" title={root} onClick={()=>setModal("projects")}><FolderOpen/><span>{project||"选择项目"}</span><ChevronDown/></button>
-			<div className="section">项目目录<button title="内置研究插件" disabled={!data} onClick={()=>setModal("kit")}><Blocks/>插件</button></div>
+			<div className="section">项目目录<button title="插件与语言标准" disabled={!data} onClick={()=>setModal("kit")}><Blocks/>插件</button></div>
 			<nav aria-label="项目目录">{pages.map(({id,label,icon:Icon,section})=><div key={id}>
 				{section&&<div className="section">{section}</div>}
 				<button aria-current={page===id?"page":undefined} onClick={()=>go(id)}><Icon/>{label}</button></div>)}</nav>

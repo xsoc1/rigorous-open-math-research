@@ -1,5 +1,6 @@
 """Offline boundary tests. No external GitHub or model account."""
 from pathlib import Path
+import base64
 import json
 import sys
 import tempfile
@@ -28,6 +29,40 @@ class BoardTests(unittest.TestCase):
 		self.Files = {"a.md":b"a","b.md":b"b","p.md":b"prerequisite"}
 		self.Data = {"schema":"mathdesk/claims-v1","claims":[dict(id=K,title=K,kind="lemma",text=K,
 			needs=["P"] if K=="A" else [],files=[dict(path=K.lower()+".md",role="proof",locator="L1")]) for K in "ABP"]}
+
+	def test_truncated_review_uses_pinned_text_blob_only(self):
+		Oid = "e"*40
+		Body = ("核验\n"*74000).encode()
+		Head = self.Item["headRefOid"]
+		Items = [(Head,"brief.json"),(Head,"verification/LEAN.json")]
+		Large = dict(oid=Oid,isBinary=False,isTruncated=True,byteSize=len(Body),text="核验")
+		Rows = dict(p0=dict(isBinary=False,isTruncated=False,byteSize=2,text="{}"),p1=Large)
+		Rest = dict(sha=Oid,encoding="base64",size=len(Body),content=base64.encodebytes(Body).decode())
+		with patch.object(board,"verify",return_value=Rows),patch.object(gh,"api",return_value=Rest) as Get:
+			self.assertEqual(queue.blobs(self.Config,Items),dict(zip(Items,[b"{}",Body])))
+			Get.assert_called_once_with("repos/org/math/git/blobs/"+Oid)
+			for Fields in (dict(sha="a"*40),dict(size=2),dict(content="YQ=="),dict(content="***"),
+				dict(content="/w=="),dict(encoding="utf-8")):
+				Get.return_value = dict(Rest,**Fields)
+				with self.assertRaises(ValueError):
+					queue.blobs(self.Config,Items)
+			Get.reset_mock()
+			for Fields in (dict(isBinary=True),dict(oid="../other"),dict(byteSize=2_000_001)):
+				Rows["p1"] = dict(Large,**Fields)
+				with self.assertRaises(ValueError):
+					queue.blobs(self.Config,Items)
+			Get.assert_not_called()
+
+	def test_link_only_sources_follow_prerequisites_on_compare(self):
+		Pull = queue.pull(self.Config,self.Item)
+		Source = dict(status="used",title="Flow",version="edition 1",locator="Lemma 4",depends=["P"],url="https://example.org/flow")
+		Book = dict(sources=dict(flow=Source,background=dict(Source,depends=[]),local=dict(Source,path="library/read.md")))
+		self.Files["state/research.json"] = wire.state.json_bytes(Book)
+		with patch.object(queue,"blobs",side_effect=self.get):
+			Rows = {R["id"]:R for R in queue.compare(self.Config,Pull,[])}
+		self.assertEqual(Rows["A"]["linkOnly"],{"flow":"Flow · edition 1"})
+		self.assertEqual(Rows["P"]["linkOnly"],Rows["A"]["linkOnly"])
+		self.assertNotIn("linkOnly",Rows["B"])
 
 	def get(self,Config,Queries):
 		Head = self.Item["headRefOid"]

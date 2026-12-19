@@ -131,6 +131,15 @@ def prepare(Root, Selected, Goal="research", Pull=None):
 	return bind_files(Root,claims(Root),Selected,Goal,Pull)
 
 
+def link_only(References):
+	"""Used references without a registered text path. This is a hint, not a verdict."""
+	return {K:S["title"] for K,S in References.items() if S.get("url") and not S.get("path")}
+
+
+def packet_links(Packet):
+	return {K:Title for C in Packet["claims"] for K,Title in link_only(C.get("references",{})).items()}
+
+
 def identity(Packet):
 	return Packet.get("frozen") or state.digest(state.json_bytes(Packet))
 
@@ -259,8 +268,17 @@ def return_note(Report, Key):
 	Open = [C for C in Report["claim_results"] if C["verdict"]!="APPROVED"]
 	Reasons = [C["reason"] for C in Open if C["id"] in (Key,"fact:"+Key,"premises:"+Key)]
 	Coverage = [C["reason"] for C in Open if C["id"]=="coverage"]
-	# Keep concrete findings before the general audit narrative. Prefer a complete item.
-	Notes = [S.strip() for S in [*Reasons,*Report["findings"],*Report["limitations"],*Coverage] if isinstance(S,str) and S.strip()]
+	# Lean review returns structured findings. The public packet protocol still uses strings.
+	Findings = []
+	for Issue in Report["findings"]:
+		if(isinstance(Issue,dict)):
+			Where = " ".join(S.strip() for S in (Issue.get("path"),Issue.get("locator")) if isinstance(S,str) and S.strip())
+			Issue = Issue.get("reason")
+			if(Where and isinstance(Issue,str)):
+				Issue = Where+"： "+Issue
+		if(isinstance(Issue,str) and Issue.strip()):
+			Findings.append(Issue)
+	Notes = [S.strip() for S in [*Findings,*Reasons,*Coverage,*Report["limitations"]] if isinstance(S,str) and S.strip()]
 	Text = ""
 	for Item in dict.fromkeys(Notes):
 		Next = Text+" · "+Item if Text else Item
@@ -288,16 +306,23 @@ def remember_return(Store, P, Result):
 	state.atomic_write(Item,state.json_bytes(Pending),Before)
 
 
+def registered_workspace(Root):
+	Locator = Path.home()/".mathdesk"/"location.txt"
+	if(not Locator.is_file()):
+		return None
+	Cache = Path(Locator.read_text(encoding="utf-8-sig").strip())
+	if(not Cache.is_absolute() or not (Cache/"workspace.json").is_file()):
+		return None
+	if(Root not in [Path(P) for P in parse(read(Cache/"workspace.json"))["projects"]]):
+		return None
+	return Cache
+
+
 def current_return(Root, Key, Cache=None):
 	"""Local CLI only. Never disclose the user's Desk workspace to an MCP client."""
 	if(Cache is None):
-		Locator = Path.home()/".mathdesk"/"location.txt"
-		if(not Locator.is_file()):
-			return None
-		Cache = Path(Locator.read_text(encoding="utf-8-sig").strip())
-		if(not Cache.is_absolute() or not (Cache/"workspace.json").is_file()):
-			return None
-		if(Root not in [Path(P) for P in parse(read(Cache/"workspace.json"))["projects"]]):
+		Cache = registered_workspace(Root)
+		if(Cache is None):
 			return None
 	Home = store(Cache,Root)
 	Raw = state.read_optional(Home/"returns.json")
@@ -450,7 +475,10 @@ def main():
 	if(A.mode in ("pack","export-frozen")):
 		P,Files = prepare(A.project.resolve(),A.claim,A.goal) if A.mode=="pack" else frozen(A.packet.resolve())
 		fresh_file(A.out,archive(P,Files))
-		return dict(packet=identity(P),inputs=len(Files),selected=P["selected"])
+		Info = dict(packet=identity(P),inputs=len(Files),selected=P["selected"])
+		if(A.mode=="pack" and (Links:=packet_links(P))):
+			Info["link_only"] = Links
+		return Info
 	P,Files = unpack(read(A.packet,LIMIT+14_000_000))
 	if(A.mode=="mcp"):
 		return serve(P,Files,A.out)

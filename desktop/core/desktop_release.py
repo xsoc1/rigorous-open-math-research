@@ -30,21 +30,24 @@ def stable(Releases):
 	return max(Builds,key=lambda B:B[0])[1]
 
 
-def latest():
+def public_json(Link):
 	import pr_review as gh
-	Link = "repos/"+REPO+"/releases?per_page=30"
 	try:
 		Tool = gh.cli()
 		if(Tool and subprocess.run([Tool,"auth","status","--hostname","github.com","--active"],
 			cwd=Path(__file__).parent,stdin=subprocess.DEVNULL,stdout=subprocess.DEVNULL,stderr=subprocess.DEVNULL,
 			timeout=10,**gh.state.hidden_child_options()).returncode==0):
-			return stable(gh.api(Link))
+			return gh.api(Link)
 		Query = Request("https://api.github.com/"+Link,headers={"Accept":"application/vnd.github+json","User-Agent":"MathDesk"})
 		with urlopen(Query,timeout=12) as Response:
-			return stable(json.loads(Response.read(2_000_000)))
+			return json.loads(Response.read(2_000_000))
 	except HTTPError as Error:
 		if(Error.code in (403,429)):
 			raise ValueError("GitHub 暂时限制版本查询，请稍后重试或查看发布页。") from Error
-		raise ValueError("GitHub 发布页暂时不可用。") from Error
+		raise ValueError("GitHub 版本接口暂时不可用。") from Error
 	except (OSError,subprocess.TimeoutExpired,KeyError,TypeError,json.JSONDecodeError) as Error:
 		raise ValueError("暂时无法读取 GitHub 版本信息。请检查网络，或直接前往发布页。") from Error
+
+
+def latest():
+	return stable(public_json("repos/"+REPO+"/releases?per_page=30"))

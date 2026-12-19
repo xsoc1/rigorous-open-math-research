@@ -4,11 +4,12 @@ import {Actions,call,roles,stateNames} from "./model"
 import {Markdown} from "./read"
 import "./collab.css"
 import {PurposeLine} from "./standards"
+import {CitationNotice} from "./impact"
 
 type PR={repo:string,head:string,base:string,number:number,visibility:string,draft:boolean}
 export type ReviewSeed={pr:PR,selected:string[],goal:string,packet:string,raw:string}
 type Task={packet:string,selected:string[],pr:PR|null,titles:string[],goal:string}
-type Packet=Task & {inputs:string[],size:number,needs:number,authors:boolean}
+type Packet=Task & {linkOnly?:Record<string,string>,inputs:string[],size:number,needs:number,authors:boolean}
 type TaskRow=Task & {count:number,created:number}
 type Choice={packet?:string,reportId?:string}
 type RecordPage={rows:TaskRow[],past?:Past,error?:string}
@@ -195,6 +196,7 @@ export function Collab({api,seed,revision}:{api:Actions,seed?:ReviewSeed,revisio
 				{!packet&&selected.length>0&&!error&&(!url||pr)&&<small role="status">正在核对原件和直接前提…</small>}
 				{packet&&<details className="co-files"><summary>随附 {packet.needs} 项前提 · {packet.inputs.length} 份原件 · {Math.ceil(packet.size/1024)} KB</summary>
 					{packet.inputs.map(p=><div key={p}>{p}</div>)}</details>}
+				<CitationNotice sources={packet?.linkOnly}/>
 				{url&&!pr&&<small>先读取 PR 版本，或清空链接改为本地送审。</small>}
 				<div className="co-actions"><button className="primary" disabled={busy||!packet} onClick={()=>run(()=>save())}><Archive/>导出 ZIP 审阅包</button>
 					<button className="outline" disabled={busy||!packet} onClick={()=>run(async()=>copy(await call<string>(root,"review-prompt",request)))}><Copy/>复制送审内容</button>

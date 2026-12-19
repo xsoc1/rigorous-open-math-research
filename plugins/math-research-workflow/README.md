@@ -2,7 +2,7 @@
 
 按委托开题、接续或核验数学工作. 新项目从调研开始, 旧项目从有证据的进度继续.
 
-**MathDesk 0.8.3** 内置本工作流 `2.23.0`. 从“插件”复制项目接入说明交给外部助手. [写作约定](skills/math-research-workflow/references/research-standards.md)仅供按需查阅. [协作时](skills/math-research-workflow/references/topic-pr.md)在本地做完再提交草稿 PR, 不直接推送默认分支. 用研究提案讨论共同选择, 用 `ci --project P --base origin/main` 核对变化及受影响的证明.
+**MathDesk 0.8.5** 内置本工作流 `2.24.0`. 在“插件 → 语言标准”检查 math-writing 更新或导入自己的语言规范. 送审前核对只登记网址的引文. 有退修时先看摘要中的具体位置和理由. 从“插件”复制项目接入说明交给外部助手. [写作约定](skills/math-research-workflow/references/research-standards.md)仅供按需查阅. [协作时](skills/math-research-workflow/references/topic-pr.md)在本地做完再提交草稿 PR, 不直接推送默认分支. 用研究提案讨论共同选择, 用 `ci --project P --base origin/main` 核对变化及受影响的证明.
 
 长期项目以[研究综述和专题证明](skills/math-research-workflow/references/living-research.md)交付. 用 `research` 同步前沿与受影响的小节. [查找外部进展](skills/math-research-workflow/references/living-research.md#外部进展)时, 助手用 `intake` 从本地资料找线索. 单文件版附带数学日报公开副本, 仅在获准调研时用 `--refresh` 按需更新. 独立插件可用 `--feed` 指定资料. 候选不进入读者页面.
 

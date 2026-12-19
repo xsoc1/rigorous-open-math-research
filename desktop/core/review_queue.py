@@ -1,5 +1,6 @@
 """One opt-in handoff per PR. A remote revision is data, never a checkout."""
 from pathlib import Path
+import base64
 import re
 import tempfile
 
@@ -19,6 +20,22 @@ def pull(Config, Item):
 		author=(Item["author"] or {}).get("login",""),draft=Item["isDraft"])
 
 
+def truncated_text(Config, Blob):
+	"""Read exactly the immutable blob identified by the verified GraphQL response."""
+	Oid = Blob.get("oid")
+	ensure(isinstance(Oid,str) and re.fullmatch("[0-9a-f]{40}",Oid),"无法确认原件版本")
+	Data = board.gh.api("repos/"+Config["repo"]+"/git/blobs/"+Oid)
+	ensure(Data.get("sha")==Oid and Data.get("size")==Blob["byteSize"] and
+		Data.get("encoding")=="base64" and isinstance(Data.get("content"),str),"GitHub 返回的原件版本或长度不符")
+	try:
+		Body = base64.b64decode(Data["content"].replace("\n","").replace("\r",""),validate=True)
+		Body.decode("utf8")
+	except ValueError:
+		raise ValueError("GitHub 原件不是完整的 UTF-8 文本") from None
+	ensure(b"\x00" not in Body,"不能把二进制文件作为审阅文本")
+	return Body
+
+
 def blobs(Config, Queries):
 	"""Use variables for untrusted paths. Text only, bounded per query and across the task."""
 	ensure(len(Queries)<=480,"远端材料过多，请缩小范围或在本地送审")
@@ -33,7 +50,7 @@ def blobs(Config, Queries):
 	if(not Queries):
 		return {}
 	Args = {"p"+str(I):Rev+":"+review.safe_name(Name) for I,(Rev,Name) in enumerate(Queries)}
-	Fields = " ".join(K+":object(expression:$"+K+"){...on Blob{isBinary isTruncated byteSize text}}" for K in Args)
+	Fields = " ".join(K+":object(expression:$"+K+"){...on Blob{oid isBinary isTruncated byteSize text}}" for K in Args)
 	Data = board.verify(Config,Fields,Args,"".join(",$"+K+":String!" for K in Args))
 	Files = {}
 	Size = 0
@@ -41,10 +58,13 @@ def blobs(Config, Queries):
 		Blob = Data[K]
 		if(Blob is None):
 			continue
-		ensure(Blob.get("text") is not None and not Blob["isBinary"] and not Blob["isTruncated"],"远端原件无法完整读取: "+Q[1])
-		Body = Blob["text"].encode()
-		Size += len(Body)
-		ensure(len(Body)==Blob["byteSize"] and len(Body)<=2_000_000 and Size<=8_000_000,"远端只读预览超出文本限额")
+		Length = Blob["byteSize"]
+		ensure(not Blob["isBinary"] and (Blob["isTruncated"] or isinstance(Blob.get("text"),str)),
+			"无法读取远端文本: "+Q[1])
+		Size += Length
+		ensure(0<=Length<=2_000_000 and Size<=8_000_000,"远端只读预览超出文本限额")
+		Body = truncated_text(Config,Blob) if Blob["isTruncated"] else Blob["text"].encode()
+		ensure(len(Body)==Length,"远端文本长度不符: "+Q[1])
 		Files[Q] = Body
 	return Files
 
@@ -120,6 +140,17 @@ def compare(Config, Pr, Paths, Root=None):
 		for R in Rows:
 			if(R["id"] in Blocked):
 				R.update(eligible=False,updateBranch=True)
+	# The comparison already has the full source index; never fetch a citation URL.
+	ById = {R["id"]:R for R in Rows if R["eligible"]}
+	for Name,Source in Sources[H].items():
+		Uses = Source.get("depends",[])
+		if(not Uses or Source.get("path")):
+			continue
+		Links = review.link_only(review.review_evidence.cited_sources({Name:Source},Uses[0]))
+		if(Links):
+			for K in research_notes.downstream(Index,Uses):
+				if(K in ById):
+					ById[K].setdefault("linkOnly",{}).update(Links)
 	return Rows
 
 

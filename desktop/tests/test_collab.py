@@ -167,6 +167,44 @@ class PortableReview(unittest.TestCase):
 		self.assertIn(Issue,Note["reason"])
 		self.assertLessEqual(len(Note["reason"]),520)
 
+	def test_lean_finding_precedes_generic_review_limits(self):
+		Issue = dict(claim_id="coverage",path="appendix.md",locator="L5",reason="Include the missing hypothesis.")
+		self.R.update(verdict="CHANGES_REQUIRED",findings=[Issue],limitations=["Limited to frozen inputs."*30])
+		self.R["claim_results"] = [dict(id="coverage",verdict="CHANGES_REQUIRED",reason="See source.")]
+		Note = wire.return_note(self.R,"T1")
+		self.assertIn("appendix.md L5",Note["reason"])
+		self.assertIn(Issue["reason"],Note["reason"])
+		self.assertLessEqual(len(Note["reason"]),520)
+		# The public review interchange format still requires plain string findings.
+		self.R["claim_results"][0]["id"] = "T1"
+		with self.assertRaisesRegex(ValueError,"findings"):
+			self.check(None)
+
+	def test_link_only_reference_is_advisory_and_outside_the_packet(self):
+		Ref = dict(title="Flow",locator="L5",version="v1",status="used",impact="bound",
+			claims=["L1"],depends=["L1"],url="https://example.org/flow")
+		Book = self.Root/"state/research.json"
+		Data = json.loads(Book.read_bytes())
+		Data["sources"]["flow"] = Ref
+		Book.write_bytes(wire.state.json_bytes(Data))
+		self.prepare()
+		self.assertEqual(self.Task["linkOnly"],{"flow":"Flow · v1"})
+		Zip = self.Dir/"pending.zip"
+		self.op("export",**self.Task,output=str(Zip))
+		P,_ = wire.unpack(Zip.read_bytes())
+		self.assertNotIn("linkOnly",P)
+		self.assertEqual(wire.identity(P),self.Task["packet"])
+		Ref["path"] = "sources/flow.md"
+		Book.write_bytes(wire.state.json_bytes(Data))
+		with self.assertRaises((FileNotFoundError,ValueError)):
+			self.prepare()
+		File = self.Root/Ref["path"]
+		File.parent.mkdir(exist_ok=True)
+		File.write_text("source")
+		self.prepare()
+		self.assertEqual(self.Task["linkOnly"],{})
+		self.assertIn(Ref["path"],self.Task["inputs"])
+
 	def test_reject_incomplete_or_mixed_approval(self):
 		for Edit in (dict(checked_paths=[]),dict(packet_sha256="other"),dict(claim_results=[]),
 			dict(limitations=["unread source"]),dict(findings=["gap"])):

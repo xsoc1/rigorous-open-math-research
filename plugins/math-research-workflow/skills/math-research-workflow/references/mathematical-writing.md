@@ -1,6 +1,6 @@
 # 数学项目的写作约定
 
-与 math-writing 0.3.0-candidate.13 共用[研究规范与例稿](research-standards.md). 已安装时在撰写、修订或审阅数学文字时使用该技能, 专题细则按需读取. 此页供没有安装技能的作者沿用同一核心规范. 默认中文, 原稿和委托另有约定时从其约定.
+语言和排版先按用户指定的标准, 其次用本机接入说明或 `brief` 中的 `writing_standard.file`. 默认沿用 [math-writing 0.3.0-candidate.14 的数学语言](writing-language.md). 只读相关段落. 研究结果的证明、复核及协作要求见[研究规范与例稿](research-standards.md). 语言偏好不改变数学范围或证据要求.
 
 ## 总览
 

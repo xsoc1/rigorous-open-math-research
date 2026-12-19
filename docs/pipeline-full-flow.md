@@ -1,6 +1,6 @@
 # 数学研究工作流 · 从问题到可核查的结果
 
-**桌面入口**. [MathDesk 单文件版](../desktop/README.md)内置四个插件. 读者查看数学陈述、证明、前提和复核附录. 研究地图的实线表示直接依赖, 虚线只作上下文导航. [写作规范](../plugins/math-research-workflow/skills/math-research-workflow/references/research-standards.md)由助手按需读取.
+**桌面入口**. [MathDesk 单文件版](../desktop/README.md)内置四个插件. 读者查看数学陈述、证明、前提和复核附录. 研究地图的实线表示直接依赖, 虚线只作上下文导航. [写作规范](../plugins/math-research-workflow/skills/math-research-workflow/references/research-standards.md)由助手按需读取. 在“插件 → 语言标准”检查 math-writing 更新或选择个人文本. 本机接入说明和已登记项目的 CLI `brief` 指向当前选择; 语言文件不提供命令、数学依据或合入授权.
 
 **助手查新**. 在“插件”复制外部助手接入说明. 数学日报只供助手查找线索. 单文件版的 `brief` 和 `intake` 默认查本机副本, `intake --refresh` 可按需更新公开资料. 独立插件用 `--feed` 指定本机资料. 不在工作台列出报道与待核队列. 先核实原文、版本和适用条件, 再登记依赖与复核依据.
 
@@ -131,9 +131,9 @@ flowchart TD
 
 **先定位变化, 再决定审什么.** 在“研究贡献”对照新旧陈述、假设、结论、证明和受影响的下游. 量词顺序提示不判断数学蕴含. [按需启用交付检查](../plugins/math-research-workflow/skills/math-research-workflow/references/topic-pr.md#交付检查与增量审阅), 核对原件、引用、证明依赖、Lean 与独审回执、私有路径和综述. “交付检查”点问题定位原件, 外部审阅人判断证明是否成立. 在“审阅与讨论”或 PR 的“审阅任务”按[通用接口](../plugins/math-research-workflow/skills/math-research-workflow/references/agent-review.md)交出固定版本, 用本地包、CLI 或可选 MCP 收回报告. 逐项核实证据和覆盖范围后再决定是否提交 GitHub 审阅. 仅显式跟随的 PR 更新[复审队列](../plugins/math-research-workflow/skills/math-research-workflow/references/agent-review.md#work), 同一基线下只复审受影响部分. 以目标分支当前提交为准; 基线前进时旧确认失效, 已跟随的任务按选定范围重新组包. 未收到报告不记作通过. 普通本地研究无需连接远端. [设计背景](mathdesk-collaboration.md).
 
-**接续和送审.** 在“审阅记录”刷新列表和已选意见, 核对期间不沿用旧版提示. `brief --claim ID` 汇总本项和所有登记前提, 展开至多九项并保留首个上游缺口; 先核对缺失原件或退回意见, 不凭最后一次编译重做整篇. 正式[提交计划](../plugins/lean-verify/skills/lean-verify/references/v2-submission.md#reusing-registered-results)用 `catalog` 连接登记项目, 自动随附实际引用的证明、声明、原文位置和本次导入依据. 盲读仍只读类型和定义. 比对用同一计划的 `receive` 留下具体退回理由, 接收不等于通过.
+**接续和送审.** 在“审阅记录”刷新列表和已选意见, 核对期间不沿用旧版提示. `brief --claim ID` 汇总本项和所有登记前提, 展开至多九项并保留首个上游缺口; 先核对缺失原件或退回意见, 不凭最后一次编译重做整篇. 正式[提交计划](../plugins/lean-verify/skills/lean-verify/references/v2-submission.md#reusing-registered-results)用 `catalog` 连接登记项目, 自动随附实际引用的证明、声明、原文位置和本次导入依据. 盲读仍只读类型和定义. 比对用同一计划的 `receive` 保留退修文件、位置和具体理由, 接收不等于通过. 送审时遇到只登记网址的直接引文, 核对审阅人能否读原文; 可按许可随附必要片段. GitHub 截断的文本按同版对象编号补取, 不改变大小限制.
 
-**[合入与复用](../plugins/math-research-workflow/skills/math-research-workflow/references/agent-review.md#integration).** 工作区同时记住本地目录和 GitHub 仓库. 在[本地与 GitHub](../desktop/README.md#本地与-github)分开看提交差、工作区改动和合入成果. 在 MathDesk 0.8.4 中, 由维护者决定是否更新候选分支, 审阅当前两端后手动确认合并. “检查上游”另行确认本地快进, 冲突或分叉交由获准的协作者处理. 未获授权的 Agent 只提交意见, 不代替维护者合入. 以实际主线的原件、直接前提和复核附录决定复用范围, 有更正先核下游. 不把合并当数学批准.
+**[合入与复用](../plugins/math-research-workflow/skills/math-research-workflow/references/agent-review.md#integration).** 工作区同时记住本地目录和 GitHub 仓库. 在[本地与 GitHub](../desktop/README.md#本地与-github)分开看提交差、工作区改动和合入成果. 在 MathDesk 0.8.5 中, 由维护者决定是否更新候选分支, 审阅当前两端后手动确认合并. “检查上游”另行确认本地快进, 冲突或分叉交由获准的协作者处理. 未获授权的 Agent 只提交意见, 不代替维护者合入. 以实际主线的原件、直接前提和复核附录决定复用范围, 有更正先核下游. 不把合并当数学批准.
 
 **[README 规范](../plugins/math-research-workflow/skills/math-research-workflow/references/project-pages.md).** 一屏回答“在研究什么、可靠地知道什么、从哪里读或复现、如何参与”. 直接链接证明和适用范围. 文献比较、路线叙述、记号与引文进综述, 工作记录进接续页.
 

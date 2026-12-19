@@ -5,7 +5,17 @@ import "./impact.css"
 
 type Statement={text:string,needs:string[],interface?:StatementParts,formal?:{scope?:string,declaration?:string,coverage?:string,assumptions?:Record<string,string>}}
 export type Variant=Statement&{id:string,title:string,previous?:Statement,changed:boolean,added:boolean,removed:boolean,
-	tags:string[],causes:string[],downstream:string[],eligible:boolean,updateBranch?:boolean,proof?:{path:string,locator:string}}
+	tags:string[],causes:string[],downstream:string[],eligible:boolean,linkOnly?:Record<string,string>,updateBranch?:boolean,proof?:{path:string,locator:string}}
+export function CitationNotice({sources}:{sources?:Record<string,string>})
+{
+	const links=Object.entries(sources||{})
+	if(!links.length)return null
+	return <details className="citation-notice">
+		<summary>{links.length} 条引用只登记了网址</summary>
+		<p>离线审阅请附上可转发的原文片段和出处。若原文不能转发，请交给有权查阅的人核对。</p>
+		<ul>{links.map(([id,title])=><li key={id}>{title}</li>)}</ul>
+	</details>
+}
 export function Contract({value,expand=false}:{value?:StatementParts,expand?:boolean})
 {
 	if(!value)return null
