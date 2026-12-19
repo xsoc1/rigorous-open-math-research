@@ -234,7 +234,9 @@ fn bundled_reader()
 	let plugins = kit["skills"].as_array().unwrap();
 	assert_eq!(plugins.len(), 4);
 	for skill in plugins { assert!(std::path::Path::new(skill["file"].as_str().unwrap()).is_file()); }
-	let archive = call("digest");
-	assert!(archive["rows"].as_array().is_some_and(|rows| !rows.is_empty()));
-	assert_eq!(archive["warning"], "");
+	let guide = call("standards");
+	let path = base.join("plugins/math-research-workflow/skills/math-research-workflow/references/research-standards.md");
+	assert_eq!(guide["text"], std::fs::read_to_string(path).unwrap());
+	let data = call("snapshot");
+	assert!(data["research"].get("inbox").is_none());
 }

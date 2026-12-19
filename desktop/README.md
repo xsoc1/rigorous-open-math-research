@@ -1,23 +1,34 @@
-# MathDesk 0.7.0 · Windows 数学研究台
+# MathDesk 0.8.0 · Windows 数学研究台
 
-**仅供个人研究学习使用.** [下载 Windows x64 单文件版](https://github.com/xsoc1/rigorous-open-math-research/releases/download/mathdesk-v0.7.0/MathDesk.exe). 双击即可读内置示例, 或打开自己的项目. 升级前从托盘完全退出旧版. 已有工作区沿用原位置.
+**[下载 MathDesk.exe · Windows x64](https://github.com/xsoc1/rigorous-open-math-research/releases/download/mathdesk-v0.8.0/MathDesk.exe)** · [0.8.0 版本说明](https://github.com/xsoc1/rigorous-open-math-research/releases/tag/mathdesk-v0.8.0) · 仅供个人研究学习使用.
+
+直接运行这一个文件. 可离线阅读内置示例, 也可打开已有项目. 升级时, 先右键托盘图标选 **退出 MathDesk**, 再替换原来的 EXE. 已有工作区沿用原位置, 不必重新登记项目.
+
+[开始阅读](#开始阅读) · [交给外部助手](#单文件版的命令行) · [GitHub 协作](#github) · [工作区与恢复](#工作区与恢复) · [源码构建](#命令行与源码)
 
 - **研究地图**. 沿用[数学笔记](https://xsoc1.github.io/math-notes/#graph)的 Canvas 绘制、配色、分支布局与标签避让. 滚轮缩放, 拖动画布, 悬停预览. 点圆点追踪前提或下游, 点标题读证明. 实线箭头从前提指向使用者; 虚线只表示上下文.
-- **数学日报**. 内置 [math-frontier-digest](https://github.com/xsoc1/math-frontier-digest) 的公开报道和原文链接. 打开时先读本地, 无更新副本或超过一天才请求固定的公开 stories.js, 也可点“更新资料”. 仅解析 JSON, 不执行脚本. 更新失败继续用本地版本. 搜索词、项目和私有记录不发送给日报. 报道只提供线索, 引用须核对原文.
-- **外部助手**. 点左侧“插件”复制当前项目的接入说明, 交给可访问本机文件的助手. 工作流、资产管理、开放问题研究和 Lean 复核插件都在包内. 不安装全局插件, 不自动启用模型或改写用户配置.
+- **研究规范**. 在“写作与复核”按需查[命题、例稿、复核附录和协作](../plugins/math-research-workflow/skills/math-research-workflow/references/research-standards.md). 登记条目时点“查看例稿”, 在交付核对或委托审阅时查复核等级. 关掉例稿继续编辑, 不必切页.
+- **大项目阅读**. 先读命题、证明依据与综述, 另行载入完整目录和延伸阅读. 批量审稿直接找每篇相应的原件, 不等全库扫描. 目录未就绪或路径读取失败会提示, 不以部分目录冒充全部材料.
+- **外部助手**. 点左侧“插件 → 复制项目接入说明”, 交给可访问本机文件的助手. 工作流、资产管理、开放问题研究和 Lean 复核插件都在包内. 不安装全局插件, 不自动启用模型或改写用户配置.
+
+## 开始阅读
+
+没有登记项目时显示“环图的谱隙”. 点 **阅读证明** 看原文和公式, 将鼠标停在“离散 Fourier 模态”上查看引理陈述, 点题名直接读证明, 按 Esc 返回. 进入 **交付核对**, 点标题旁的下拉箭头切换到“缩放后的谱隙极限”, 沿表格读它所用的谱隙公式与特征基. 示例是解析阅读稿, 没有 Lean 或独审回执.
+
+**关闭与退出**: 点右上角 × 或按 Alt+F4, 窗口收进 Windows 系统托盘, 保留当前项目和阅读位置. 单击托盘图标或再次打开快捷方式即可恢复. 图标可能在任务栏的隐藏图标菜单里. 要完全关闭, 点击左上角项目名再点 **完全退出**, 或右键托盘图标选 **退出 MathDesk**. 托盘不可用时, 关闭窗口会直接退出.
 
 ## 单文件版的命令行
 
-PowerShell 中给 Windows 图形程序接管道, 等待其输出:
+在放置 `MathDesk.exe` 的目录打开 PowerShell. 将示例中的项目路径换成实际目录. 管道让 PowerShell 等待命令完成并显示结果:
 
 ```powershell
 .\MathDesk.exe --cli hint survey | Out-Host
 .\MathDesk.exe --cli brief --project "D:\Research\Cycle" | Out-Host
-.\MathDesk.exe --cli intake --project "D:\Research\Cycle" --query "谱隙" | Out-Host
+.\MathDesk.exe --cli intake --project "D:\Research\Cycle" --query "谱隙" --refresh | Out-Host
 .\MathDesk.exe --plugin-root | Out-Host
 ```
 
-`--plugin-root` 返回随包市场根目录, 含 `plugins`、`.agents/plugins/marketplace.json`、`runtime/python.exe` 及 `mathdesk.cmd`. 使用命令脚本可直接获取退出码. brief 检索近三日, intake 可查全部, 均只读本机副本; 显式 --feed 可切换资料源. 仅 --save 将候选加入项目收件箱, 不登记为证明前提.
+`--plugin-root` 返回随包市场根目录, 含 `plugins`、`.agents/plugins/marketplace.json`、`runtime/python.exe` 及 `mathdesk.cmd`. 使用命令脚本可直接获取退出码. 数学日报 [math-frontier-digest](https://github.com/xsoc1/math-frontier-digest) 仅供外部助手查找线索, 不在工作台展示报道或收件箱. `brief` 检索近三日, `intake` 可查全部, 默认只读本机副本. 加 `--refresh` 才按需更新公开资料 (无有效缓存或超过一天), 只请求固定的 stories.js, 不发送项目和查询词. 仅解析数据, 失败保留本机副本并返回提示. 指定 `--feed` 或 `MATH_RESEARCH_FEED` 时以该本地资料源为准. 仅 `--save` 写入候选; 核实原文并登记后, 文献和适用条件才进入研究综述与复核附录.
 
 首次启动将版本文件释放到 `%LOCALAPPDATA%\MathDesk\bin`, 更新后的公开资料在同级 `public` 目录. 本地项目和独立工作区不会随 EXE 复制. 使用 Windows 10/11 x64 的 WebView2 和 .NET Framework 4.8. 自带隔离 Python、PyYAML 和备用 MinGit; 优先用现有 Git. GitHub 操作另需用户授权的 gh, 编译证明另需相应版本 Lean/Lake. 运行程序不需要安装 Node 或 Rust.
 
@@ -25,27 +36,38 @@ PowerShell 中给 Windows 图形程序接管道, 等待其输出:
 
 ## GitHub
 
-在“项目协作”核对 GitHub 仓库、账号和默认分支, 再确认连接. 安装官方 GitHub CLI 后先用 `gh auth login` 登录, 可用 `gh auth status` 核对身份. Git 远端只作建议. 默认不连接, 连接只保存在独立工作区; 账号、仓库身份、可见性或权限变化后重新确认. 不受信的远端材料只作文本阅读.
+协作页的“如何协作”可直接切换任务:
+
+- 想保存现在的改动或回看旧稿, 用 **本地版本**. 只有确认后才提交到本机.
+- 想查哪些文件上了 GitHub、两版综述有何不同、合入的命题能不能沿用, 用 **本地与 GitHub**.
+- 想讨论一个疑点, 在 **议题与 PR** 发议题. 已有推送过的分支, 再发起拉取请求 (PR) 提议合入.
+- 想请人独立检查证明, 用 **委托审阅**. 交出指定版本, 收回报告时再核对原件和覆盖范围.
+
+在“议题与 PR”核对 GitHub 仓库、账号和默认分支, 再确认连接. 安装官方 GitHub CLI 后先用 `gh auth login` 登录, 可用 `gh auth status` 核对身份. Git 远端只作建议. 默认不连接, 连接只保存在独立工作区; 账号、仓库身份、可见性或权限变化后重新确认. 不受信的远端材料只作文本阅读.
 
 - **跟进**. 当前页可见时约 30 秒刷新一次, 切页或隐藏后不发起新轮询. 等待网络恢复时本页保留已读快照, 限流暂停至手动重试. 议题和 PR 各取最近 25 条, 可展开至各 100 条. 讨论显示最近 25 条评论和 15 次审阅, 原件对照列前 60 个文件, 只按需取文本. 失败或无权限不表示没有内容.
 - **讨论**. 可以插入当前命题发议题、认领给自己、评论、关闭或重开. 每次写入先看账号、可见性、目标和正文, 确认后提交并读回. 结果不明先在 GitHub 核对, 不自动重发.
-- **贡献**. 先用 Git 把明确授权的本地提交推至候选分支. 在“发起草稿 PR”中填写该分支, 或直接同名 Fork 的 `owner:branch`. 接收分支为已确认的默认分支. 更新时继续推原分支, 无需再建 PR. 草稿就绪后点击“转为待审”. 面板不推送、不拉取、不合并.
+- **贡献**. 先用 Git 把明确授权的本地提交推至候选分支. 在“发起草稿 PR”中填写该分支, 或直接同名 Fork 的 `owner:branch`. 接收分支为已确认的默认分支. 更新时继续推原分支, 无需再建 PR. 草稿就绪后点击“标记为可审阅”. 面板不推送、不拉取、不合并.
 - **复审**. 打开 PR → 委托审阅 → 读取命题与变动. 确认命题、要求和是否跟随新稿, 再生成任务. 远端只读文本有大小限制, 未登记命题的 PR 仍可讨论和对照. [外部宿主接入](../plugins/math-research-workflow/skills/math-research-workflow/references/agent-review.md#work). 报告是建议. 在对应提交的干净项目中核对本地原件和独立会话, 再决定 GitHub 审阅. 断开连接会停止后续委托, 原始证据保留在本机工作区.
 
 
-## 工作区对照
+<a id="工作区对照"></a>
 
-打开本地项目, 在“项目协作”确认 GitHub 仓库后, 两者同时保存在工作区. “工作区对照”按需比较本地提交、默认分支与未提交文件, 可按路径筛选并逐行查看. 本地与远端指针相同不表示没有未提交文件. 没有 Git 基线时只列远端目录, 按需查看同名文件. GitHub 目录不完整时停止, 隐藏文件、二进制和大文件不显示正文.
+## 本地与 GitHub
 
-打开“工作区对照 → 交付范围”, 可按目录、题名和路径查找. 页面只在进入或点“重新对照”时读取. 不启动后台扫描, 不改 .gitignore、综述、暂存区或远端.
+打开本地项目, 在“议题与 PR”确认 GitHub 仓库后, 两者同时保存在工作区. “本地与 GitHub → 文件差异”按需比较本地提交、默认分支与未提交文件, 可按路径筛选并逐行查看. 本地与远端指针相同不表示没有未提交文件. 没有 Git 基线时只列远端目录, 按需查看同名文件. GitHub 目录不完整时停止, 隐藏文件、二进制和大文件不显示正文.
+
+打开“本地与 GitHub → 材料去向”, 可按目录、题名和路径查找. 先看本机综述, 再按实际读取的 GitHub 版本核对. 仅在进入本页或点“重新对照”时做这次比较, 不改 .gitignore、综述、暂存区或远端.
 
 - **GitHub** 列出已核实的默认分支版本, 私有仓库会标明. 文件名打开可读的本地原件, 右侧外链指向该次提交. 只看差异可进入逐行对照. “命中忽略规则”找出已跟踪却符合当前排除规则的路径; 加入 .gitignore 不会撤回已提交的文件.
 - **仅本地保留** 列出 Git 忽略且该远端版本未收录的路径, 包括原始回执与缓存; 嵌套仓库按目录计. 未忽略的新文件为“待归类”. 已跟踪但默认分支没有的另列. 未关联或无法访问 GitHub 时只给出本机状态.
 - **研究综述** 以 Desk 正文、命题、记号和实引文献为准, 分别对照本机 docs/survey-github.md 和线上阅读版. “正文与附录一致”允许导航及附录次序不同. 有节待核对时先读原文. 通过随附工作流的 research 保存变更; 仅修复导出时用 mathdesk.cmd research --project P --github. 该命令只生成本机阅读版, 不提交或上传.
 
-从已合并的 PR 点“核对合入成果”, 分别看当时的变动与今天的主线. 多提交压缩或变基的起点不明确时, 由 Agent 确认范围. 从“研究成果”选命题核对直接前提、证明与复核附录, 复制复用依据. 本地与远端尚未对齐时先核对差异. “复制 Agent 整合任务”只复制定位和核对要求, 不启动模型也不授权写入. [外部 Agent 如何整合](../plugins/math-research-workflow/skills/math-research-workflow/references/agent-review.md#integration).
+从已合并的 PR 点“查看合入的结果”, 分别看当时的变动与今天的主线. 多提交压缩或变基的起点不明确时, 由 Agent 确认范围. 从“命题复用”选命题核对直接前提、证明与复核附录, 复制复用依据. 本地与远端尚未对齐时先核对差异. “复制整合要求”只复制定位和核对要求, 不启动模型也不授权写入. [外部 Agent 如何整合](../plugins/math-research-workflow/skills/math-research-workflow/references/agent-review.md#integration).
 
-## 协作审阅
+<a id="协作审阅"></a>
+
+## 委托审阅
 
 选择命题和用途, 展开原件名单, 导出 ZIP 或复制任务给任意 Agent 的新会话. 在“核对报告”选 JSON, 历史记录按项目保存在本机工作区. 身份未核实只保留建议, 不改复核等级. 关联 PR 需要在相应提交上操作. 只有主动读取或提交时才连接 GitHub, 提交需已登录的 GitHub CLI 和逐次确认. [接口与限制](../plugins/math-research-workflow/skills/math-research-workflow/references/agent-review.md).
 
@@ -63,12 +85,6 @@ PowerShell 中给 Windows 图形程序接管道, 等待其输出:
 “研究地图”在有标记时显示主线、前沿和全部. “交付核对”按直接引用次数列出待整项核验的结果,
 区分受阻分支、受争议引文影响的结果与独立验收. 研究中可用 lean --suspend / --resume
 保留原目标, 实际编译使用配套插件. intake 从指定本地资料中找线索, 不常驻抓取.
-
-## 开始阅读
-
-解压整个目录, 双击 **MathDesk.exe**. 没有登记项目时显示“环图的谱隙”. 点 **阅读证明** 看原文和公式, 将鼠标停在“离散 Fourier 模态”上查看引理陈述, 点题名直接读证明, 按 Esc 返回. 进入 **交付核对**, 点标题旁的下拉箭头切换到“缩放后的谱隙极限”, 沿表格读它所用的谱隙公式与特征基. 示例是解析阅读稿, 没有 Lean 或独审回执.
-
-**关闭与退出**: 点右上角 × 或按 Alt+F4, 窗口收进 Windows 系统托盘, 保留当前项目和阅读位置. 单击托盘图标或再次打开快捷方式即可恢复. 图标可能在任务栏的隐藏图标菜单里. 要完全关闭, 点击左上角项目名再点 **完全退出**, 或右键托盘图标选 **退出 MathDesk**. 托盘不可用时, 关闭窗口会直接退出.
 
 ## 工作区与恢复
 
@@ -93,8 +109,8 @@ PowerShell 中给 Windows 图形程序接管道, 等待其输出:
 - **研究地图**: 在图内搜编号或标题, 用方向键与回车定位. 悬停看陈述和关联, 点击圆点看原件和核对项, 点文字读证明. 用 **前提** 逆查依据, **下游** 看谁用到它, **双向** 看周围的关系. 用深度旁的 + 展开下一层, 悬停远处条目看路径. 箭头始终从前提指向使用者.
 - **全图**: 颜色表示条目类型, 不表示验证等级. 独立点只是未连线, **仅看有连线** 可暂时隐藏它们. 滚轮缩放, 拖动空白处平移, 右下角复位. 按 Esc 依次收起搜索、详情和全屏.
 - **登记条目**: 在研究地图中写出短题名和完整陈述, 软件分配内部编号. 选取直接前提及上下文关系, 标明原件用途, 保存研究稿. 这里的“登记”不代表数学验收. 临时进展用 **记录交接**, 可绑定原件, 不用为每一步建立条目.
-- **资产检索**: 默认只查当前项目, 可勾选打开过的其他项目. 命中用于定位原文; 复用时另核对条件、版本和撤回情况. 关闭程序后可以删除 工作区中的 `library.sqlite3`, 下次检索时重建缓存. 缓存包含所选材料的文本片段, 不随项目导出.
-- **版本记录**: 对可信的本地 Git 仓库, 点击读取, 选一个版本和文件看它与工作区的文本差异. 勾选变动文件、填写说明, 确认后按当下磁盘内容提交. 不接管已有暂存、变基或合并, 不推送. 提交使用项目的 Git 配置与钩子. 失败时先看暂存区.
+- **资产检索**: 输入时速查当前项目的命题、题名和路径. 按回车或点“检索全文”才索引并查找正文, 默认只查当前项目, 可勾选打开过的其他项目. 命中用于定位原文; 复用时另核对条件、版本和撤回情况. 关闭程序后可以删除工作区中的 `library.sqlite3`, 下次检索时重建缓存. 缓存包含所选材料的文本片段, 不随项目导出.
+- **本地版本**: 对可信的本地 Git 仓库, 点击读取, 选一个版本和文件看它与工作区的文本差异. 勾选变动文件、填写说明, 确认后按当下磁盘内容提交. 不接管已有暂存、变基或合并, 不推送. 提交使用项目的 Git 配置与钩子. 失败时先看暂存区.
 - **交付核对**: 先读所选命题、条件与适用范围, 点题名读证明, 用左侧箭头展开前提和原件. 解析复审与 Lean 分列. “有复审记录”只说明留有对应意见, 不代表整稿通过. 局部核验只覆盖注明的步骤, 外引逐项列出. 无正式回执的代码仍待复核.
 - **导出研究稿**: 选结论, 核对依赖、缺口和文件, 选择项目外的新 ZIP 文件. 摘要按命题名列出前提, `claims.json` 保留编号与版本信息, `materials/` 保存可交付的登记原件. 未绑定的原件按导出当下读取; 缺失、空白或与绑定版本不符的文件只标出缺项. 已撤回的前提会标记到下游, 只能作为带问题的研究稿保存. 正式封装仍须走原 Lean 审核路径, 不会因凑齐文件或通过一次编译而放行.
 
@@ -104,7 +120,7 @@ PowerShell 中给 Windows 图形程序接管道, 等待其输出:
 
 旧项目按 `problems/README.md` 中的编号表、开题地图的简单 Mermaid 子集或已有交接识别入口. 只把显式关系画成边; 旧 Markdown 表中的链接是导航线索. 有 `state/claims.json` 时, 研究地图优先使用清单, 补入问题表中未登记的编号. 新成果要在清单中登记, 只改旧图不会新增条目.
 
-目录遍历当前项目, 不按目录数或文件数截断. 跳过隐藏项、链接、嵌套仓库、依赖和构建目录. 阅读层排除 Agent 指令、Lean 源和机器记录; 出现访问错误时列出实际路径. 每页显示 50 份, 可输入页码跳转. 可阅读文本 (UTF-8 或带 BOM 的 UTF-16, 单份 8 MB 以内) 检索全文, 每份返回第一处命中, 分批显示, 阅读每段 64000 字符. PDF、图片、超限和其他附件可按路径查找, 点击文件夹图标在资源管理器中定位原件. 交接绑定按原协议上限 2 MB. 单份 ZIP 中登记原件合计上限 50 MB. 首版不内嵌 PDF、执行 Lean、自动跨仓判定依赖或自动合并分支.
+目录遍历当前项目, 不按目录数或文件数截断. 跳过隐藏项、链接、嵌套仓库、依赖和构建目录. 阅读层排除 Agent 指令、Lean 源和机器记录; 出现访问错误时列出实际路径. 每页显示 50 份, 可输入页码跳转. 可阅读文本 (UTF-8 或带 BOM 的 UTF-16, 单份 8 MB 以内) 检索全文, 每份返回第一处命中, 分批显示, 阅读每段 64000 字符. PDF、图片、超限和其他附件可按路径查找, 点击文件夹图标在资源管理器中定位原件. 交接绑定按原协议上限 2 MB. 单份 ZIP 中登记原件合计上限 50 MB. 工作台不内嵌 PDF、执行 Lean、自动跨仓判定依赖或自动合并分支.
 
 ## 命令行与源码
 
@@ -116,7 +132,7 @@ PowerShell 中给 Windows 图形程序接管道, 等待其输出:
 .\build.ps1 -Work F:\tools\desk-build -Out F:\tools\desk-portable
 ```
 
-单独测试: 从仓库根执行 `py -3 -B -X utf8 -m unittest discover -s desktop/tests`, 图谱、阅读和审稿逻辑用 Node 22.6+ 执行 `node --experimental-strip-types --test desktop/tests/atlas.test.mjs desktop/tests/reading.test.mjs desktop/tests/review.test.mjs`. 工作区迁移与恢复在完成前端构建后用 `cargo test --locked --release --manifest-path src-tauri/Cargo.toml` 在构建目录测试. 仅分发输出目录旁的 .exe. 请在 Git 检出中构建; 打包只选 Git 索引内的插件和示例. 单文件发行前, 将环境变量 MATHDESK_TEST_PACKAGE 设为 --plugin-root 的输出目录, 运行 `cargo test --locked --release --manifest-path src-tauri/Cargo.toml bundled_reader -- --ignored` 验证四项入口和日报经桌面消息接口可读. 单独打包时用 `package.ps1` 指定 release 目录和全新的输出路径. 首次打包需要取得 Python 3.14.9 embeddable x64, 也可传 `-PythonZip` 指向已取得的官方包.
+单独测试: 从仓库根执行 `py -3 -B -X utf8 -m unittest discover -s desktop/tests`, 图谱、阅读和审稿逻辑用 Node 22.6+ 执行 `node --experimental-strip-types --test desktop/tests/atlas.test.mjs desktop/tests/reading.test.mjs desktop/tests/review.test.mjs`. 工作区迁移与恢复在完成前端构建后用 `cargo test --locked --release --manifest-path src-tauri/Cargo.toml` 在构建目录测试. 仅分发输出目录旁的 .exe. 请在 Git 检出中构建; 打包只选 Git 索引内的插件和示例. 单文件发行前, 将环境变量 MATHDESK_TEST_PACKAGE 设为 --plugin-root 的输出目录, 运行 `cargo test --locked --release --manifest-path src-tauri/Cargo.toml bundled_reader -- --ignored` 验证四项插件入口、研究规范与桌面消息接口. 数学日报用上述助手命令行单独检查. 单独打包时用 `package.ps1` 指定 release 目录和全新的输出路径. 首次打包需要取得 Python 3.14.9 embeddable x64, 也可传 `-PythonZip` 指向已取得的官方包.
 
 ## 总览先读研究问题
 
@@ -152,7 +168,7 @@ Desk 与 [工作流插件](../plugins/math-research-workflow/skills/math-researc
 
 ## 批量审稿
 
-让 agent 负责批量审稿时, 使用 [review 命令](../plugins/math-research-workflow/skills/math-research-workflow/references/harness.md#batch-review)逐篇维护. 便携版从本目录运行 `mathdesk.cmd review --project P --input change.json`, 回执即下一篇. `mathdesk.cmd brief --project P` 恢复进度. 已有宿主审稿工具时继续沿用.
+让 agent 负责批量审稿时, 使用 [review 命令](../plugins/math-research-workflow/skills/math-research-workflow/references/harness.md#batch-review)逐篇维护. 单文件版从 `--plugin-root` 指出的目录运行 `mathdesk.cmd review --project P --input change.json`, 回执即下一篇. `mathdesk.cmd brief --project P` 恢复进度. 已有宿主审稿工具时继续沿用.
 
 点“已重写”看修订稿, 在同一窗口切换阅读版、原稿、审核记录和覆盖说明. 上一篇、下一篇遵循筛选结果; Esc 返回列表. 同一篇可以同时有修订稿和未补齐的证明. 进度条表示有审核记录的比例, 包括作者自查. “当前项”来自最近保存的队列, 不表示进程在线.
 

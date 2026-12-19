@@ -1,5 +1,11 @@
 # Release history
 
+## 2.5.5 (2026-12-19)
+
+Resolve workflow 2.20.0 for atomic saves and durable jobs in a versioned
+Codex cache. The pairing test reads both release manifests and checks both
+lookup directions. No changes to proof checks or review requirements.
+
 ## 2.5.4 (local development, 2026-12-18)
 
 Locate workflow 2.18.0 in a versioned cache. Lean verification and its acceptance criteria are unchanged.

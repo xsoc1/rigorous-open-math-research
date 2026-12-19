@@ -6,6 +6,7 @@ from __future__ import annotations
 import json
 import io
 import os
+import shutil
 from pathlib import Path
 import sys
 import tempfile
@@ -441,15 +442,29 @@ class DevelopControls(unittest.TestCase):
 
 	def test_versioned_cache_uses_paired_workflow_not_a_stale_copy(self):
 		from lean_runtime import workflow_scripts
+		# Derive both install locations from the release manifests, not from
+		# a second copy of the pins. A source checkout hides mismatched pins.
+		Plugins = Path(__file__).resolve().parents[3]
 		Cache = self.Base / "math-research"
-		Plugin = Cache / "lean-verify" / "2.5.4"
-		(Plugin / ".codex-plugin").mkdir(parents=True)
-		(Plugin / ".codex-plugin/plugin.json").write_text('{"version":"2.5.4"}')
-		(Cache / "math-research-workflow/2.0.2/scripts").mkdir(parents=True)
-		(Cache / "math-research-workflow/2.10.0/scripts").mkdir(parents=True)
-		Expected = Cache / "math-research-workflow/2.18.0/scripts"
-		self.assertEqual(workflow_scripts(Plugin / "scripts"), Expected)
+		def install_manifest(Name):
+			Manifest = (Plugins / Name / ".codex-plugin/plugin.json").read_bytes()
+			Destination = Cache / Name / json.loads(Manifest)["version"]
+			(Destination / ".codex-plugin").mkdir(parents=True)
+			(Destination / ".codex-plugin/plugin.json").write_bytes(Manifest)
+			return Destination / "scripts"
+
+		Verifier = install_manifest("lean-verify")
+		Workflow = install_manifest("math-research-workflow")
+		(Cache / "math-research-workflow/2.18.0/scripts").mkdir(parents=True)
+		(Cache / "math-research-workflow/99.0.0/scripts").mkdir(parents=True)
+		self.assertEqual(workflow_scripts(Verifier), Workflow)
 		self.assertEqual(workflow_scripts(Cache / "lean-verify/scripts"), Cache / "math-research-workflow/scripts")
+
+		# The CLI and verifier normally run in separate Python processes.
+		shutil.copytree(Plugins / "math-research-workflow/scripts", Workflow, ignore=shutil.ignore_patterns("__pycache__"))
+		Command = "import sys; sys.path.insert(0, sys.argv[1]); import lean_step; print(lean_step.verifier())"
+		Selected = subprocess.check_output([sys.executable, "-I", "-B", "-X", "utf8", "-c", Command, str(Workflow)], encoding="utf-8")
+		self.assertEqual(Path(Selected.strip()), Verifier / "lean_develop.py")
 
 	def test_workflow_adapter_reuses_actual_local_job_interface(self):
 		Workflow = workflow_module()

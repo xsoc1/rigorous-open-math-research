@@ -187,7 +187,7 @@ def workflow_scripts(Scripts):
 	"""Resolve the matching companion, never the newest arbitrary cache entry."""
 	Root = Scripts.parents[1]
 	if(Root.name == "lean-verify" and (Scripts.parent / ".codex-plugin/plugin.json").is_file()):
-		return Root.parent / "math-research-workflow" / "2.18.0" / "scripts"
+		return Root.parent / "math-research-workflow" / "2.20.0" / "scripts"
 	return Root / "math-research-workflow" / "scripts"
 
 

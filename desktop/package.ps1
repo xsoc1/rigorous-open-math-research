@@ -28,6 +28,7 @@ if(Test-Path -LiteralPath "$Binary/WebView2Loader.dll")
 # Only version-controlled application inputs. Never glob a checkout or a workspace.
 $Files=git -C $Parent -c core.quotepath=false ls-files -- .agents/plugins/marketplace.json plugins desktop/core desktop/template desktop/example
 if($LASTEXITCODE -or !($Files -contains "desktop/core/desk.py")){throw "Build from the release Git checkout"}
+if(!($Files -contains "$Workflow/skills/math-research-workflow/references/research-standards.md")){throw "Missing bundled research standards"}
 foreach($File in $Files)
 {
 	$Rel=$File -replace '^desktop/',''

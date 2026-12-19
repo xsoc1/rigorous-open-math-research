@@ -89,6 +89,7 @@ class Snapshot:
 		self.delta = changed(self.trees[Pin["before"]],self.trees[Pin["merged"]])
 		self.files = self.commits | self.work.keys() | self.delta
 		self.cache = {}
+		self.blobs = {}
 
 	def load(self, Revs, Names):
 		Queries = []
@@ -99,11 +100,13 @@ class Snapshot:
 					continue
 				ensure(Entry[0].startswith("100"),"不预览符号链接或子模块")
 				results.path(Name)
-				if(Rev in self.here):
+				if(Entry[1] in self.blobs):
+					self.cache[Rev,Name] = self.blobs[Entry[1]]
+				elif(Rev in self.here):
 					ensure(int(git(self.root,"cat-file","-s",Entry[1]))<=2_000_000,"文件过大，请在原位置核对")
 					Text = git(self.root,"cat-file","blob",Entry[1])
 					ensure("\0" not in Text and "\ufffd" not in Text,"二进制或非 UTF-8，无法逐行对照")
-					self.cache[Rev,Name] = Text.encode()
+					self.cache[Rev,Name] = self.blobs[Entry[1]] = Text.encode()
 				else:
 					Queries.append((Rev,Name))
 		Blobs = review_queue.blobs(self.config,Queries)
@@ -185,7 +188,9 @@ class Snapshot:
 	def report(self):
 		P = self.pin
 		History = None
-		if(P["head"] and P["remote"] in self.here):
+		if(P["head"] and P["head"]==P["remote"]):
+			History = [0,0]
+		elif(P["head"] and P["remote"] in self.here):
 			History = [int(V) for V in git(self.root,"rev-list","--left-right","--count",P["head"]+"..."+P["remote"]).split()]
 		Files = []
 		def priority(Name):
@@ -205,6 +210,16 @@ class Snapshot:
 
 
 def dispatch(Root, Config, Request):
+	if(Request["op"]=="board-versions" and Request.get("publication") is True and (Root/".git").exists()):
+		# Overlap the two local directory reads with the GitHub head lookup.
+		from concurrent.futures import ThreadPoolExecutor
+		import publication
+		with ThreadPoolExecutor(max_workers=2) as Pool:
+			return compare(Root,Config,Request,publication.checks(Root,Pool))
+	return compare(Root,Config,Request)
+
+
+def compare(Root, Config, Request, Checks=None):
 	S = Snapshot(Root,Config,Request)
 	if(Request["op"]=="board-file"):
 		Result = S.compare(Request)
@@ -218,6 +233,6 @@ def dispatch(Root, Config, Request):
 		Result = S.report()
 		if(Request.get("publication") is True):
 			import publication
-			Result["publication"] = publication.inspect(Root,S)
+			Result["publication"] = publication.inspect(Root,S,Checks)
 	ensure(board.branch(Root)==S.branch,"工作分支已更改，请刷新")
 	return Result

@@ -2,9 +2,15 @@
 
 [English](README_EN.md) | [使用与迁移](docs/v2.0-guide.md) | [实施与验证](docs/v2.0-implementation-status.md)
 
-**[下载 MathDesk 0.7.0 · Windows x64 单文件版](https://github.com/xsoc1/rigorous-open-math-research/releases/download/mathdesk-v0.7.0/MathDesk.exe)** · 仅供个人研究学习使用. 内置四个插件、研究地图、Git 与数学日报公开资料库. [快速开始](desktop/README.md).
+**[下载 MathDesk 0.8.0 · Windows x64 单文件版](https://github.com/xsoc1/rigorous-open-math-research/releases/download/mathdesk-v0.8.0/MathDesk.exe)** · [版本说明](https://github.com/xsoc1/rigorous-open-math-research/releases/tag/mathdesk-v0.8.0) · 仅供个人研究学习使用.
 
-让 Codex 从一个数学问题开始, 查清已有结果和真正的缺口, 把证明、反例与未解决的依赖留给下一位研究者.
+用 MathDesk 阅读数学项目, 从命题追到证明、直接前提和复核依据. 也可以让 Codex 或其他助手在同一项目中调研、写作和核验.
+
+- **读一篇证明**: 双击 `MathDesk.exe`, 试读“环图的谱隙”, 或点“打开文件夹”选择已有项目. 升级前请从托盘完全退出旧版, 原工作区继续使用. [快速开始](desktop/README.md#开始阅读)
+- **写作与协作**: 在“研究规范”查看[完整例稿和复核附录](plugins/math-research-workflow/skills/math-research-workflow/references/research-standards.md). 总览和批量审稿先显示所需原件, 不必等完整目录. [比较本地与 GitHub、提议合入或委托审阅](desktop/README.md#github)
+- **交给助手**: EXE 内置四个插件. 在“插件”中点“复制项目接入说明”, 交给能读本机文件的助手, 无需另装技能或配置 MCP. [数学日报](https://github.com/xsoc1/math-frontier-digest)只供助手查线索, 工作台展示经核对并登记的文献.
+
+## 从一个问题开始
 
 > 用 $math-research-workflow 在工作区新开独立项目, 研究一个给定图族能否有统一的谱隙下界. 先调研并画出依赖, 暂不求解.
 
@@ -51,9 +57,9 @@
 
 > 使用 $rigorous-open-math-research 继续这个问题. 根据当前数学进展选择方法, 有必要时使用文献或 Lean, 并保留能够帮助下一次研究的信息.
 
-## 安装
+## 在 Codex 中单独安装插件
 
-本版使用 workflow `2.4.0` 协调与交付研究, rigorous `2.1.1` 处理数学论证, manage `2.2.0` 维护资料与地图, Lean `2.3.0` [逐项核验正式提交](plugins/lean-verify/skills/lean-verify/references/v2-submission.md). 下列命令安装市场已发布版本, 不会自动加载本地工作树. 实际版本以加载路径和各组件的 `.codex-plugin/plugin.json` 为准.
+MathDesk 已内置上述四个组件. 直接用 Codex 市场时, 本版为工作流 `2.20.0`、数学论证 `2.1.3`、项目管理 `2.5.0` 和 [Lean 核验](plugins/lean-verify/skills/lean-verify/references/v2-submission.md) `2.5.5`. 使用 Lean 保存证明或接续任务时, 请将工作流和 Lean 插件一起升级.
 
 ```bash
 codex plugin marketplace add xsoc1/rigorous-open-math-research
@@ -104,6 +110,7 @@ python3 -X utf8 tests/test_research_state.py
 
 | 路径 | 内容 |
 | --- | --- |
+| [`desktop/`](desktop/README.md) | Windows 桌面端、命令行、内置示例和单文件打包 |
 | `plugins/` | 四个可安装组件, 简短入口及按需工具与参考 |
 | `tests/`, `scripts/` | 行为验证, 维护工具和独立实验装置 |
 | `docs/` | 2.0 指南, 实施结果, 方法调研和历史设计 |

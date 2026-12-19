@@ -3,7 +3,8 @@ import {ArrowLeftRight,BookOpen,Copy,FolderOpen,Github,RefreshCw} from "lucide-r
 import {Actions,call,kinds} from "./model"
 import type {Config} from "./board"
 import {Markdown} from "./read"
-import {Publication,PublicationView} from "./publication"
+import {Publication,PublicationView,SurveyCheck} from "./publication"
+import {PurposeLine} from "./standards"
 import "./workspace.css"
 
 type Pin={head:string,branch:string,remote:string,merged:string,before:string,number:number}
@@ -108,7 +109,7 @@ function Comparison(p:Props&{tab:string,initial:string})
 	const shown=files.filter(f=>matches(f.path)&&(filter==="全部"||filter==="提交间"&&f.commit||filter==="本次合入"&&f.pr||
 		filter==="未跟踪"&&f.work==="??"||filter==="已跟踪修改"&&f.work&&f.work!=="??"))
 	const item=claims.find(r=>r.id===key)||claims[0],file=shown.find(f=>f.path===key)||shown[0]
-	const proof=tab==="研究成果"
+	const proof=tab==="命题复用"
 	const total=proof?claims.length:shown.length
 	const dirty=files.filter(f=>f.work&&f.work!=="??").length,extra=files.filter(f=>f.work==="??").length
 	const cross=files.filter(f=>f.commit).length
@@ -116,15 +117,15 @@ function Comparison(p:Props&{tab:string,initial:string})
 	return <>
 		<div className="wv-pair">
 			<section><span><FolderOpen/>本地文件夹</span><b>{api.root}</b>
-				<small>{pin.head?(pin.branch||"游离提交")+" · "+code(pin.head):"无本地提交"}</small></section>
+				<small>{pin.head?(pin.branch||"游离提交")+" · "+code(pin.head):"尚无本地提交"}</small></section>
 			<ArrowLeftRight/>
 			<section><span><Github/>GitHub 仓库</span><b>{config.repo}</b>
 				<small>{config.base} · {code(pin.remote)} · {config.visibility==="private"?"私有":config.visibility==="public"?"公开":"内部"}</small></section>
 		</div>
 		<div className="wv-summary">
-			<div><b>{!pin.head?"未建立本地基线":pin.head===pin.remote?"两端提交相同":history?"本地独有 "+history[0]+" 次提交，远端独有 "+history[1]+" 次提交":"两端提交不同"}</b>
+			<div><b>{!pin.head?"尚无可比较的本地提交":pin.head===pin.remote?"两端提交相同":history?"本地独有 "+history[0]+" 次提交，远端独有 "+history[1]+" 次提交":"两端提交不同"}</b>
 				<small>{pin.head?"提交间 "+cross+" 个文件不同":"仅列远端目录，按需核对本地同名文件"}　·　已跟踪修改 {dirty}　·　未跟踪 {extra}</small></div>
-			<button className="outline" onClick={()=>copy(api,instruction(p))}><Copy/>复制 Agent 整合任务</button>
+			<button className="outline" onClick={()=>copy(api,instruction(p))}><Copy/>复制整合要求</button>
 		</div>
 		{number>0&&<p className="wv-hint">PR #{number}　{code(pin.before)} → {code(pin.merged)}
 			{pin.remote!==pin.merged?"　已另对照当前主线":""}　·　{files.filter(f=>f.pr).length} 个文件
@@ -134,6 +135,7 @@ function Comparison(p:Props&{tab:string,initial:string})
 				{["全部",...number?["本次合入"]:[],...pin.head?["提交间","已跟踪修改","未跟踪"]:[]].map(t=><option key={t}>{t}</option>)}</select>}
 			<input type="search" aria-label="筛选对照" placeholder={proof?"查题名或陈述":"查文件或路径"} value={query} onChange={e=>{type(e.target.value);reset()}}/>
 		</div></div>
+		{proof&&<p className="gb-info">选择命题后，核对证明、前提和复核记录。两端的陈述相同，也要检查所用原件是否仍然有效。</p>}
 		{proof&&plan.revisit?.length>0&&<details className="wv-hint"><summary>本地综述有 {plan.revisit.length} 节待核对</summary>
 			{plan.revisit.join("、")}　<button className="link" onClick={()=>api.go("survey")}>阅读综述</button></details>}
 		{!total?<div className="wv-empty">{query?"没有匹配项":proof?"当前范围内没有可列出的命题":"当前范围内没有文件差异"}</div>:
@@ -150,16 +152,18 @@ function Comparison(p:Props&{tab:string,initial:string})
 export function Workspace({api,number}:{api:Actions,number:number})
 {
 	const [config,set]=useState<Config|null>(),[info,show]=useState<Report>(),[error,warn]=useState(""),[tick,refresh]=useState(0)
-	const [scope,display]=useState<Publication>(),[tab,change]=useState(number?"研究成果":"交付范围"),[path,focus]=useState("")
+	const [overview,preview]=useState<Publication["survey"]>()
+	const [scope,display]=useState<Publication>(),[tab,change]=useState(number?"命题复用":"材料去向"),[path,focus]=useState("")
 	const changes=useMemo(()=>new Map(info?.files.map(f=>[f.path,label(f)])),[info])
 	useEffect(()=>{
 		let live=true
-		show(undefined);display(undefined);warn("")
+		set(undefined);show(undefined);display(undefined);preview(undefined);warn("");focus("")
 		async function read(){
 			try{
-				const {config:c}=await call<{config:Config|null}>(api.root,"board-status")
+				const {config:c,survey}=await call<{config:Config|null,survey:Publication["survey"]}>(api.root,"board-status",{overview:true})
 				if(!live)return
 				set(c)
+				if(!number)preview(survey)
 				if(c){
 					const d=await call<Report>(api.root,"board-versions",{config:c,number,publication:!number})
 					if(live){
@@ -168,34 +172,39 @@ export function Workspace({api,number}:{api:Actions,number:number})
 					}
 					return
 				}
-			}catch(e){if(!live)return;warn(String(e))}
+			}catch(e){if(!live)return;warn("GitHub 未能核实："+String(e))}
 			if(!number&&live){
-				change("交付范围")
+				change("材料去向")
 				const local=await call<Publication>(api.root,"publication")
 				if(live)display(local)
 			}
 		}
-		read().catch(e=>{if(live)warn(String(e))})
+		read().catch(e=>{if(live){preview(undefined);warn("本地目录读取失败："+String(e))}})
 		return ()=>{live=false}
 	},[api.root,number,tick])
 	return <div className="gb wv">
-		<div className="heading"><h1>{number?"合入成果 · #"+number:"工作区对照"}</h1>
+		<div className="heading"><h1>{number?"PR #"+number+" 合入的成果":"本地与 GitHub"}</h1>
 			<div className="gb-actions">
 				{info&&<small>只读 · {new Date(info.at*1000).toLocaleTimeString()}</small>}
 				{number>0&&<button className="link" onClick={()=>api.go("workspace")}>全部对照</button>}
-				<button className="outline" onClick={()=>api.go("board")}>{config===null?"关联 GitHub 仓库":"项目协作"}</button>
+				<button className="outline" onClick={()=>api.go("board")}>{config===null?"关联 GitHub 仓库":"议题与 PR"}</button>
 				{(info||scope||error)&&<button aria-label="重新对照" title="重新对照" onClick={()=>refresh(t=>t+1)}><RefreshCw/></button>}
 			</div></div>
-		{error&&<p className="alert">GitHub 未能核实：{error}</p>}
+		<PurposeLine api={api} here="workspace">{number?"先核对这次合入改变了哪些命题，再检查原件和前提能否沿用。":"查看哪些材料只在本机、哪些已纳入 GitHub，以及两版综述是否一致。这里只比较，不会合并。"}</PurposeLine>
+		{error&&<p className="alert">{error}</p>}
 		{(info||scope)?<>
 			<div className="gb-top pub-tabs"><div className="gb-tabs">
-				{scope&&<button aria-pressed={tab==="交付范围"} onClick={()=>change("交付范围")}>交付范围</button>}
-				{info&&["文件差异","研究成果"].map((t,i)=><button key={t} aria-pressed={tab===t} onClick={()=>{change(t);focus("")}}>{t} · {i?info.rows.length:info.files.length}</button>)}
+				{scope&&<button aria-pressed={tab==="材料去向"} onClick={()=>change("材料去向")}>材料去向</button>}
+				{info&&["文件差异","命题复用"].map((t,i)=><button key={t} aria-pressed={tab===t} onClick={()=>{change(t);focus("")}}>{t} · {i?info.rows.length:info.files.length}</button>)}
 			</div>
 			{config===null&&<small>尚未关联 GitHub，仅显示本地信息</small>}</div>
-			{tab==="交付范围"&&scope?<PublicationView api={api} scope={scope} config={config||undefined} revision={info?.pin.remote}
+			{tab==="材料去向"&&scope?<PublicationView api={api} scope={scope} config={config||undefined} revision={info?.pin.remote}
 				changes={changes} diff={p=>{focus(p);change("文件差异")}}/>:
 			info&&config&&<Comparison key={tab+path} api={api} config={config} number={number} info={info} tab={tab} initial={path}/>}
-		</>:!error&&<p className="gb-info" role="status">正在核对本地文件与 GitHub 版本…</p>}
+		</>:<>
+			{overview&&<SurveyCheck api={api} survey={overview} visit={()=>{}} pending={!!config&&!error}/>}
+			{(!error||overview)&&<p className="gb-info" role="status">{number?"正在核对 PR 前后的文件与命题…":overview?
+				config&&!error?"正在对照 "+config.repo+" 的文件与命题…":"正在区分已跟踪和只保留在本机的材料…":"正在读取本地综述与项目连接…"}</p>}
+		</>}
 	</div>
 }

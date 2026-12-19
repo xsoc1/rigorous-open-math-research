@@ -23,11 +23,24 @@ function SurveyLine({check,online,read}:{check:Check,online:boolean,read:()=>voi
 	const ok=check.state==="same"||check.state==="equivalent"
 	const text=online&&check.state==="missing"?"该分支未收录":labels[check.state]
 	return <div className="pub-line">
-		<span>{online?"GitHub 线上版":"本地 GitHub 阅读版"}</span>
+		<span>{online?"GitHub 线上版":"本地发布稿"}</span>
 		<b className={ok?"pub-ok":"pub-hold"}>{ok?<CheckCircle2/>:<CircleAlert/>}{text}</b>
 		{check.detail&&<small>{check.detail}</small>}
-		{!["missing","error"].includes(check.state)&&<button className="link" onClick={read}>{online?"查看线上版":"查看阅读版"}{online&&<ExternalLink/>}</button>}
+		{!["missing","error"].includes(check.state)&&<button className="link" onClick={read}>{online?"查看线上版":"查看发布稿"}{online&&<ExternalLink/>}</button>}
 	</div>
+}
+
+export function SurveyCheck({api,survey,visit,pending=false}:{
+	api:Actions,survey:Publication["survey"],visit:()=>void,pending?:boolean
+}){
+	return <div className="pub-survey">
+			<div className="pub-origin"><strong><BookOpen/>研究综述</strong>
+				{survey.exists?<button className="link" onClick={()=>api.go("survey")}>读本地综述</button>:<small>{survey.problem?"原文待检查":"尚无综述原文"}</small>}</div>
+			<SurveyLine check={survey.page} online={false} read={()=>api.open(edition)}/>
+			{survey.online?<SurveyLine check={survey.online} online read={visit}/>:<div className="pub-line"><span>GitHub 线上版</span><b>{pending?"正在核对…":"未核实"}</b></div>}
+			{survey.revisit.length>0&&<details><summary>原文有 {survey.revisit.length} 节待复核，暂不判定同步</summary>{survey.revisit.join("、")}</details>}
+			{survey.problem&&<p className="alert">{survey.problem}</p>}
+		</div>
 }
 
 export function PublicationView({api,scope,config,revision,changes,diff}:Props)
@@ -36,7 +49,7 @@ export function PublicationView({api,scope,config,revision,changes,diff}:Props)
 	const online=!!config&&!!revision
 	const [bucket,choose]=useState<Bucket>(online?"remote":git?"ignored":"catalog")
 	const [query,type]=useState(""),[folder,focus]=useState(""),[page,move]=useState(0),[only,changed]=useState(false)
-	const docs=useMemo(()=>new Map(api.data.files.map(f=>[f.path,f])),[api.data.files])
+	const docs=useMemo(()=>new Map((api.directory?.files||api.data.files).map(f=>[f.path,f])),[api.directory,api.data.files])
 	const overlaps=useMemo(()=>new Set(scope.overlap),[scope])
 	const matched=useMemo(()=>new Set([...flatten(scope.matched),...scope.overlap]),[scope])
 	const [rules,selectRules]=useState(false)
@@ -44,12 +57,12 @@ export function PublicationView({api,scope,config,revision,changes,diff}:Props)
 	if(online)collections.push(["remote",config.visibility==="public"?"GitHub 公开交付":config.visibility==="private"?"GitHub 私有仓库":"GitHub 内部仓库",
 		size(scope.remote),"默认分支已收录的路径。标有差异的文件，工作区内容可能与线上版不同。"])
 	if(git){
-		collections.push(["ignored",online?"仅本地保留":"本地已忽略",size(scope.ignored),"Git 忽略的未跟踪项。嵌套仓库按目录列出，不会展开其内部文件。"])
+		collections.push(["ignored",online?"仅本地保留":"本地已忽略",size(scope.ignored),"Git 忽略了这些文件，普通提交不会包含它们。嵌套仓库只列目录。"])
 		if(!online||scope.tracked.length)collections.push(["tracked",online?"仅本地跟踪":"本地已跟踪",size(scope.tracked),
-			online?"本地已跟踪，GitHub 默认分支未收录。":"Git 已跟踪的路径，尚未核实 GitHub 是否收录。"])
-		collections.push(["new","待归类",size(scope.new),"未跟踪且未忽略。先判断是否需要随成果交付，不能仅凭本机存在就决定公开。"])
+			online?"本地 Git 已跟踪这些路径，GitHub 默认分支里没有。":"Git 已跟踪的路径，尚未核实 GitHub 是否收录。"])
+		collections.push(["new","待归类",size(scope.new),"这些文件还没提交，也没设为忽略。决定哪些需要公开，哪些只留在本机。"])
 	}else collections.push(["catalog","本地目录",docs.size,"按本地材料索引列出。没有可用的 Git 分类，无法断言哪些文件仅在本机。"])
-	const current=collections.find(c=>c[0]===bucket)!
+	const current=collections.find(c=>c[0]===bucket)||collections[0]
 	const paths=useMemo(()=>{
 		if(bucket==="catalog")return [...docs.keys()]
 		const names=flatten(scope[bucket])
@@ -80,16 +93,14 @@ export function PublicationView({api,scope,config,revision,changes,diff}:Props)
 		call(api.root,"source-url",{url}).catch(e=>api.notify(String(e)))
 	}
 	const copy=(p:string)=>navigator.clipboard.writeText(p).then(()=>api.notify("已复制相对路径"),()=>api.notify("剪贴板不可用"))
+	if(!git&&!api.directory)return <section className="pub">
+		<SurveyCheck api={api} survey={survey} visit={()=>visit(edition)}/>
+		{scope.problem&&<p className="alert">{scope.problem}</p>}
+		<p role="status">{api.directoryError||"正在读取完整的本地材料目录…"}</p>
+	</section>
 	return <section className="pub">
 		<div className="pub-context">{online?<><Github/>{config.repo} <span>{config.base} · {revision.slice(0,9)}</span></>:<><FolderLock/>{api.root}</>}</div>
-		<div className="pub-survey">
-			<div className="pub-origin"><strong><BookOpen/>研究综述</strong>
-				{survey.exists?<button className="link" onClick={()=>api.go("survey")}>阅读 Desk 原文</button>:<small>{survey.problem?"原文待检查":"尚无综述原文"}</small>}</div>
-			<SurveyLine check={survey.page} online={false} read={()=>api.open(edition)}/>
-			{survey.online?<SurveyLine check={survey.online} online read={()=>visit(edition)}/>:<div className="pub-line"><span>GitHub 线上版</span><b>未核实</b></div>}
-			{survey.revisit.length>0&&<details><summary>原文有 {survey.revisit.length} 节待复核，暂不判定同步</summary>{survey.revisit.join("、")}</details>}
-			{survey.problem&&<p className="alert">{survey.problem}</p>}
-		</div>
+		<SurveyCheck api={api} survey={survey} visit={()=>visit(edition)}/>
 		<div className="pub-scopes" aria-label="材料去向">{collections.map(([k,t,n])=><button key={k} aria-pressed={k===bucket} onClick={()=>reset(k)}>
 			{t}<b>{count(n)}</b></button>)}</div>
 		{scope.problem&&<p className="alert">{scope.problem}</p>}

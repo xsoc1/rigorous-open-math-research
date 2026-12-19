@@ -39,7 +39,7 @@ export function ProgressNotes({api}:{api:Actions}){
 	const show=(ids:string[])=>ids.filter(k=>Object.hasOwn(api.data.reading,k))
 	const main=show(d.main),front=show(d.frontier)
 	const sources=Object.entries(d.sources),topics=Object.entries(d.topics)
-	if(!main.length&&!front.length&&!topics.length&&!sources.length&&!d.inbox.length&&!d.hasSurvey)return null
+	if(!main.length&&!front.length&&!topics.length&&!sources.length&&!d.hasSurvey)return null
 	return <div className="discoveries">
 		{d.hasSurvey&&<div className="inline"><button className="action" onClick={()=>api.go("survey")}><BookOpen/>阅读研究综述 <ChevronRight/></button>
 			{!!d.revisit.length&&<small>{d.revisit.length} 节待核对</small>}</div>}
@@ -54,10 +54,6 @@ export function ProgressNotes({api}:{api:Actions}){
 			<Attached api={api} ids={t.claims}/></div>)}</>}
 		{!!sources.length&&<><h3>相关研究进展</h3>{sources.map(([k,item])=><details key={k} className="paper-row">
 			<summary><small>{statuses[item.status]}</small>{item.title}</summary><Citation api={api} item={item}/></details>)}</>}
-		{!!d.inbox.length&&<details className="paper-row"><summary>待查线索 · {d.inbox.length}</summary>{d.inbox.map((s,i)=>
-			<div className="survey-reference" key={i}><strong>{s.title}</strong>
-				<div className="inline"><small>{s.date} · {s.match.join("、")}</small><Original url={s.url} api={api}/></div>
-				{s.claim&&<Claim api={api} id={s.claim}/>}</div>)}</details>}
 	</div>
 }
 
@@ -79,7 +75,7 @@ function Article({api,book,archive}:{api:Actions,book:Survey,archive:boolean}){
 	// Paint the opening first. Navigation and print may demand the entire article immediately.
 	const [complete,finish]=useState(false)
 	function jump(id:string){
-		if(!complete)flushSync(()=>finish(true))
+		if(!document.getElementById(id))flushSync(()=>finish(true))
 		document.getElementById(id)?.scrollIntoView({block:"start"})
 	}
 	useEffect(()=>{
@@ -125,7 +121,7 @@ function Article({api,book,archive}:{api:Actions,book:Survey,archive:boolean}){
 				{i?<h2>{s.title}</h2>:<h1>{s.title}</h1>}
 				{s.issues.length>0&&<div className="survey-warning">{s.issues.join(" · ")}</div>}
 				<Markdown text={s.text} path="docs/living-survey.md" open={archive?undefined:api.open} anchor={anchor}/>
-			</section>),[api,book,archive])
+			</section>),[api.root,api.data,api.open,book,archive])
 	const appendices=useMemo(()=><>
 			{symbols.length>0&&<section id="notation"><h2>附录 A　记号与约定</h2>{symbols.map(([k,v])=>
 				<div className="notation-row" key={k} id={"sym-"+k}><Markdown text={v.name}/><Markdown text={v.meaning}/></div>)}</section>}

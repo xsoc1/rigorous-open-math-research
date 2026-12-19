@@ -183,7 +183,7 @@ def problem_table(Root):
 	return list(Rows.values())
 
 
-def collect(Root, Files, Report, Warnings):
+def collect(Root, Files, Report, Warnings, Catalogue=False):
 	Rows = []
 	Mode = "legacy"
 	try:
@@ -209,9 +209,11 @@ def collect(Root, Files, Report, Warnings):
 		Rows.append(unit("交接:"+N["id"], N["topic"], N["finding"], "handoff",
 			gap=N.get("gap",""), next=N["next"], files=[artifact(P,"note",S) for P,S in Entry["files"].items()]))
 	Lookup = {R["id"]:R for R in Rows}
-	results.resolve(Root,Rows,library.checked)
+	if(not Catalogue):
+		results.resolve(Root,Rows,library.checked)
 	# Previous standalone formal entries remain on disk. Never hide a referenced prerequisite.
-	Used = {K for R in Rows for K in R["needs"]+[L["id"] for L in R["context"]]}
+	Used = {K for R in Rows for K in R["needs"]+[L["id"] for L in R.get("links",[])]}
+	Used.update(R["id"] for R in Rows if R.get("links"))
 	return Mode, [R for R in Rows if R["id"] in Used or R.get("aliasOf") not in Lookup]
 
 

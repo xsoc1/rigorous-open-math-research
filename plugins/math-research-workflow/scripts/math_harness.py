@@ -312,6 +312,7 @@ def run():
 			P.add_argument("--background", type=start_project.one_line)
 		elif(Action=="intake"):
 			P.add_argument("--feed",type=Path,help="local stories.js, digest.sqlite3 or JSON list; MathDesk defaults to its offline public archive")
+			P.add_argument("--refresh",action="store_true",help="update the bundled public archive if due; never send queries or override a local feed")
 			P.add_argument("--since",default="0001-01-01")
 			P.add_argument("--query",default="")
 			P.add_argument("--limit",type=int,default=5)
@@ -366,11 +367,17 @@ def run():
 		return export([project(P) for P in Args.project], Args.out)
 	if(Args.action=="intake"):
 		import intake, public_digest
+		Roots = [project(P) for P in Args.project]
+		Status = {}
+		if(Args.refresh and not Args.feed and not os.getenv("MATH_RESEARCH_FEED") and public_digest.BUNDLED.is_file()):
+			Info = public_digest.archive(Update=True)
+			Args.feed = public_digest.BUNDLED if Info["bundled"] else public_digest.CACHE
+			Status = dict(latest=Info["rows"][0][0],warning=Info["warning"])
 		Args.feed = Args.feed or public_digest.default_feed()
 		if(not Args.feed):
 			raise ValueError("Supply --feed or use the MathDesk public archive")
-		return result(discovery=intake.discover([project(P) for P in Args.project],Args.feed,
-			Args.since,Args.query,Args.limit,Args.save),verdict="leads_only")
+		return result(discovery=intake.discover(Roots,Args.feed,
+			Args.since,Args.query,Args.limit,Args.save),verdict="leads_only",**Status)
 	Root = project(Args.project)
 	if(Args.action == "mcp"):
 		from math_mcp import serve

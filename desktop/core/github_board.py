@@ -58,10 +58,18 @@ def rows(Config, Number=0, Limit=25):
 	if(Number):
 		ensure(type(Number)==int and Number>0,"无效的事项编号")
 		Fields += "item:issueOrPullRequest(number:"+str(Number)+"){__typename ...on Issue{"+COMMON+" "+DISCUSSION+"} ...on PullRequest{"+COMMON+" "+PR+" "+DISCUSSION+" "+EXTRA+"}}"
+	else:
+		# Fetch just the two possible first details, not 25 full conversations
+		# or another round trip for the selected item after loading the list.
+		for Alias,Key,More in (("issuePreview","issues",""),("prPreview","pullRequests",PR+" "+EXTRA)):
+			Fields += Alias+":"+Key+"(first:1,orderBy:{field:UPDATED_AT,direction:DESC}){nodes{__typename "+COMMON+" "+DISCUSSION+" "+More+"}}\n"
 	Data = verify(Config,Fields)
 	Groups = [Data["issues"],Data["pullRequests"]]
 	Items = sorted([I for G in Groups for I in G["nodes"]],key=lambda I:I["updatedAt"],reverse=True)
 	Chosen = Data.get("item")
+	if(not Number and Items):
+		Preview = Data["prPreview" if Items[0]["__typename"]=="PullRequest" else "issuePreview"]["nodes"]
+		Chosen = next((I for I in Preview if I["number"]==Items[0]["number"]),None)
 	if(Chosen):
 		Chosen["body"] = Chosen["body"][:24000]
 		for Key in ("comments","reviews"):
@@ -203,6 +211,9 @@ def dispatch(Root, Request, Cache):
 	Pathname = Home/"connection.json"
 	Config = review.parse(Pathname.read_bytes()) if Pathname.exists() else {}
 	if(Op=="status"):
+		if(Request.get("overview") is True):
+			import publication
+			return dict(config=Config or None,survey=publication.survey(Root))
 		return dict(config=Config or None,suggest=suggestion(Root),branch=branch(Root),cli=bool(gh.cli()))
 	if(Op=="inspect"):
 		return graph(repo_name(Request["repo"]),"")[0]

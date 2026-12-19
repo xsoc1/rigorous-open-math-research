@@ -18,7 +18,7 @@ SEEDS = ["README.md", "state/RESUME.md", "RESUME.md", "whiteboard.md", "problems
 
 def readable(Name):
 	# A few research archives retain a version tag after the Markdown extension.
-	Suffix = Path(Name).suffix.lower()
+	Suffix = os.path.splitext(Name)[1].lower()
 	return Suffix in TEXT or bool(re.fullmatch(r"\.md [a-z0-9_-]{1,32}", Suffix))
 
 
@@ -69,7 +69,7 @@ def category(Name):
 
 # Reading links are a bibliography, never evidence. Resolve only paths already
 # present in the reader's inventory, not paths supplied by another project.
-def reading_links(Root, Files, Rows, Warnings):
+def reading_links(Root, Files, Rows, Warnings, Partial=False):
 	if("state/materials.json" not in Files):
 		return {}
 	try:
@@ -84,6 +84,8 @@ def reading_links(Root, Files, Rows, Warnings):
 	for I,Item in enumerate(Data["items"],1):
 		try:
 			Name = reading.fields(Item,Keys)
+			if(Partial and Name not in Files):
+				continue
 			if(Name not in Files or Name in Entries or not reader_file(Name) or not Files[Name][1]):
 				raise ValueError()
 			Entries[Name] = {K:Item[K] for K in ("claims","group","title","usage")}
@@ -143,9 +145,11 @@ def skip_folder(Folder):
 	return Folder.name.casefold() in SKIP or (Folder / ".git").exists()
 
 
-def priority(Root):
+def priority(Root, Names=None):
 	Files = {}
-	for Name in dict.fromkeys([*SEEDS,*declared_paths(Root)]):
+	if(Names is None):
+		Names = [*SEEDS,*declared_paths(Root)]
+	for Name in dict.fromkeys(Names):
 		try:
 			Item = checked(Root, Name)
 			if(any(skip_folder(Root / P) for P in Item.relative_to(Root).parents if P.parts)):
@@ -204,6 +208,36 @@ def reveal(Root,Name):
 	return {}
 
 
+def changed_texts(Root, Files, Old):
+	"""Overlap cold file reads only. Keep the SQLite writer and result order serial."""
+	def load(Item):
+		Name, Stamp, Size = Item
+		try:
+			Text = read(Root,Name) if readable(Name) and Size<=8_000_000 else ""
+			return Name,Stamp,Text,None
+		except (OSError,ValueError) as Error:
+			return Name,Stamp,None,str(Error)
+	Changed = []
+	for Name,(Time,Size) in Files.items():
+		Stamp = "full:"+Time+":"+str(Size)
+		if(Old.get(Name)!=Stamp):
+			Changed.append((Name,Stamp,Size))
+	if(len(Changed)<12):
+		yield from map(load,Changed)
+		return
+	from concurrent.futures import ThreadPoolExecutor
+	from collections import deque
+	with ThreadPoolExecutor(max_workers=3) as Pool:
+		# Keep at most three document bodies waiting, even on Python before 3.14.
+		Pending = deque()
+		for Item in Changed:
+			Pending.append(Pool.submit(load,Item))
+			if(len(Pending)==3):
+				yield Pending.popleft().result()
+		while Pending:
+			yield Pending.popleft().result()
+
+
 def search(Root, Cache, Query, Offset=0, Limit=50):
 	Query = harness.require_text(Query, "关键词", 180).strip()
 	Files, Errors = inventory(Root)
@@ -215,19 +249,17 @@ def search(Root, Cache, Query, Offset=0, Limit=50):
 			Old = dict(Db.execute("SELECT path,stamp FROM materials WHERE root=?", (str(Root),)))
 			for Name in Old.keys() - Files.keys():
 				Db.execute("DELETE FROM materials WHERE root=? AND path=?", (str(Root), Name))
-			for Name,(Time,Size) in Files.items():
-				Stamp = "full:"+Time+":"+str(Size)
-				if(Old.get(Name)==Stamp):
-					continue
-				try:
-					Body = read(Root,Name) if readable(Name) and Size<=8_000_000 else ""
-				except (OSError,ValueError) as Error:
+			for Name,Stamp,Body,Error in changed_texts(Root,Files,Old):
+				if(Error is not None):
 					Errors.append(f"{Name}: {Error}")
 					Db.execute("DELETE FROM materials WHERE root=? AND path=?", (str(Root),Name))
 					continue
 				Db.execute("INSERT OR REPLACE INTO materials VALUES(?,?,?,?)", (str(Root),Name,Stamp,Body))
+			# SQLite lower() folds ASCII only. Chinese and symbolic queries can
+			# match UTF-8 literally without lowercasing the entire archive.
+			Match = "instr(lower(body),lower(?))" if re.search("[a-zA-Z]",Query) else "instr(CAST(body AS BLOB),CAST(? AS BLOB))"
 			Rows = Db.execute("""SELECT path,body FROM materials WHERE root=?
-				AND (instr(lower(path),lower(?)) OR instr(lower(body),lower(?)))
+				AND (instr(lower(path),lower(?)) OR """+Match+""")
 				ORDER BY instr(lower(path),lower(?))=0,length(path),path LIMIT ? OFFSET ?""",
 				(str(Root),Query,Query,Query,Limit+1,Offset))
 			Results = []

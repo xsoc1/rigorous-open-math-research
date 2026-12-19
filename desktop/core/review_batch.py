@@ -103,7 +103,7 @@ def coverage(Result, Paths, Revised, Decision, Issues):
 	return Code
 
 
-def project(Root, Data):
+def project(Root, Data, Targeted=False):
 	Rows = {R["id"]:R for R in Data["claims"]}
 	Files = {F["path"]:F for F in Data["files"] if not F.get("hidden") and not F.get("external") and F["size"]}
 	Batch, Implicit = scope(Root,Rows)
@@ -115,6 +115,20 @@ def project(Root, Data):
 	Items = []
 	if(not isinstance(Batch["items"],list)):
 		raise ValueError("审稿清单必须是数组")
+	if(Targeted):
+		# Recheck the precise batch inputs, including new/unregistered manuscripts.
+		Names = {I.get(K) for I in Batch["items"] for K in ("source","original","audit","paper","report")}
+		Names.update(F["path"] for R in Rows.values() for F in R["files"] if F["role"] in ("proof","review","note"))
+		Missing = [N for N in Names if isinstance(N,str) and N not in Files and library.reader_file(N)]
+		Extra = library.priority(Root,sorted(Missing))
+		Docs = [D for D in library.documents(Extra,Data["claims"]) if not D.get("hidden") and not D.get("external") and D["size"]]
+		Data["files"].extend(Docs)
+		Files.update({D["path"]:D for D in Docs})
+		if(not Implicit):
+			Stamps = {D["path"]:(D["stamp"],D["size"]) for D in Data["files"]}
+			for Name,Info in library.reading_links(Root,Stamps,Data["claims"],Data["warnings"],Partial=True).items():
+				if(Name in Files):
+					Files[Name]["related"] = Info
 	for Item in Batch["items"]:
 		K = Item["id"]
 		if(not isinstance(K,str) or not K.strip() or K in Seen):
@@ -179,8 +193,8 @@ def project(Root, Data):
 	return dict(title=Title,implicit=Implicit,items=Items)
 
 
-def read(Root, Data):
+def read(Root, Data, Targeted=False):
 	try:
-		return project(Root,Data)
+		return project(Root,Data,Targeted)
 	except (OSError,ValueError,TypeError,KeyError,AttributeError,csv.Error,RecursionError,OverflowError) as Error:
 		return dict(error="审稿清单暂不可读: "+str(Error))

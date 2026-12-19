@@ -6,6 +6,8 @@ import {heading,instructions} from "./reading"
 import {Proposition} from "./links"
 import {is_proof,source_of} from "./statement"
 import {Markdown,Modal} from "./read"
+import {FileChoice} from "./filechoice"
+import {GuideLink} from "./standards"
 
 import {Tier,AppendixButton} from "./evidence"
 import {Purpose,Relations,Review} from "./outcome"
@@ -86,7 +88,7 @@ function Progress({api,record}:{api:Actions,record?:Observation})
 {
 	const [show,setShow]=useState(false)
 	const {data}=api
-	const files=new Map(data.files.map(f=>[f.path,f.stamp]))
+	const files=new Map((show&&api.directory?api.directory.files:data.files).map(f=>[f.path,f.stamp]))
 	const current=record?.links.find(l=>l.label==="接续页")?.path
 	const resume=[current,"state/RESUME.md","RESUME.md","whiteboard.md"].find((p):p is string=>!!p&&files.has(p)&&!instructions(p))
 	return <>
@@ -210,7 +212,7 @@ function Register({api,close}:{api:Actions,close:()=>void})
 	}
 	return <Modal title="登记条目" close={close} wide>
 		<form onSubmit={e=>{e.preventDefault();save(e.currentTarget)}}>
-			<p className="muted">标题写清对象和结论，条件放入陈述。新版本请用“修订”关联旧命题。</p>
+			<p className="muted">标题写清对象和结论，条件放入陈述。新版本请用“修订”关联旧命题。　<GuideLink api={api} section="例稿" label="查看例稿"/></p>
 			<div className="inline">
 			<label>类型<select name="kind">{["result","lemma","question","method","counterexample","open"].map(k=><option value={k} key={k}>{kinds[k]}</option>)}</select></label></div>
 			<label>标题<input required name="title" placeholder="例如：相邻特征值比的下确界为 1 且不取到"/></label>
@@ -224,11 +226,12 @@ function Register({api,close}:{api:Actions,close:()=>void})
 				{options.filter(o=>!links.some(l=>l.id===o.id&&l.type===relation)).map(o=><option key={o.id} value={o.id}>{data.reading[o.id].title}</option>)}</select></label></div>
 				{links.map((l,i)=><button type="button" className="chip" key={i} onClick={()=>setLinks(links.filter(x=>x!==l))}>{context[l.type]} · {data.reading[l.id].title} ×</button>)}</>}
 			<div className="inline"><label>材料类型<select value={role} onChange={e=>setRole(e.target.value)}>{Object.entries(roles).filter(([k])=>["proof","source","note","data"].includes(k)).map(([k,v])=><option key={k} value={k}>{v}</option>)}</select></label>
-			<label className="spacer">绑定当前版本<select value="" onChange={e=>{
-				const f=data.files.find(x=>x.path===e.target.value)!
-				setFiles([...files,{path:f.path,stamp:f.stamp,role}])
-			}}><option value="" disabled>选择原件，可多次添加</option>
-				{data.files.filter(f=>!f.external&&!f.hidden&&!instructions(f.path)&&f.size>0&&f.size<=8000000&&f.path!=="state/claims.json"&&!files.some(g=>g.path===f.path&&g.role===role)).map(f=><option key={f.path}>{f.path}</option>)}</select></label></div>
+			<FileChoice api={api} label="绑定当前版本" placeholder="选择原件，可多次添加"
+				items={()=>api.directory!.files.filter(f=>!f.external&&!f.hidden&&!instructions(f.path)&&f.size>0&&f.size<=8000000&&f.path!=="state/claims.json"&&!files.some(g=>g.path===f.path&&g.role===role))}
+				choose={path=>{
+					const f=api.directory!.files.find(x=>x.path===path)!
+					setFiles([...files,{path,stamp:f.stamp,role}])
+				}}/></div>
 			{files.map((f,i)=><div key={i} className="inline"><button type="button" className="chip" key={i} onClick={()=>setFiles(files.filter(g=>g!==f))}>{roles[f.role]} · {f.path} ×</button>{f.role==="proof"&&<input aria-label="证明起点" placeholder="如 L12 或 §2" value={f.locator||""} onChange={e=>setFiles(files.map(x=>x===f?{...x,locator:e.target.value}:x))}/>}</div>)}
 			<label>未闭合的缺口（可选）<input name="gap"/></label><label>下一步（可选）<input name="next"/></label>
 			{error&&<p className="alert">{error}</p>}
@@ -292,7 +295,7 @@ export function Delivery({api}:{api:Actions})
 	}
 	const alerts=r?data.reading[r.id].alerts.filter((_,i)=>r.issues[i]!==r.id+" · "+r.gap):[]
 	return <div className="delivery">
-		<div className="heading"><h1>交付核对</h1><button className="primary" disabled={busy||!r} onClick={output}><Download/>导出研究稿</button></div>
+		<div className="heading"><h1>交付核对</h1><div className="inline"><GuideLink api={api} section="复核" label="复核标准"/><button className="primary" disabled={busy||!r} onClick={output}><Download/>导出研究稿</button></div></div>
 		<CheckQueue api={api}/>
 		{!r?<p>先选择有原文的命题，或记录一份交接。</p>:<>
 			<Statement row={r} api={api} choose/>

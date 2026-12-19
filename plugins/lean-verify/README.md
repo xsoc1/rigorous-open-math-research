@@ -46,7 +46,8 @@ read [additional coverage](skills/lean-verify/references/v2-development.md#addit
 
 1. Install the plugin from the repo marketplace: `codex plugin marketplace add
    xsoc1/rigorous-open-math-research`, then `codex plugin add lean-verify@math-research`.
-   (Alternative: install the skill directory directly via `$skill-installer`.)
+   For atomic saves and resumable jobs, install the companion workflow with
+   `codex plugin add math-research-workflow@math-research`. MathDesk includes both plugins.
 2. Invoke `$lean-verify` with a Lean project directory and the informal theorem contract.
 3. For development commands read
    [proof development](skills/lean-verify/references/v2-development.md); for
@@ -67,6 +68,6 @@ python scripts/verify_lean_project.py --project <lean-project> --build --output 
 
 ## Version
 
-- 2.5.4. See the
+- 2.5.5, paired with math-research-workflow 2.20.0. See the
   [Source38 baseline](#local-source38-integration-224) and
   [release history](skills/lean-verify/references/changelog.md).

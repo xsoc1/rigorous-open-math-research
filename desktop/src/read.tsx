@@ -1,4 +1,4 @@
-import { useEffect,useMemo,useState,ReactNode,useRef } from "react"
+import { memo,useEffect,useMemo,useState,ReactNode,useRef } from "react"
 import ReactMarkdown from "react-markdown"
 import math from "remark-math"
 import gfm from "remark-gfm"
@@ -19,8 +19,8 @@ export function Modal({children,title,close,wide=false}:{children:ReactNode,titl
 		el.showModal()
 		return ()=>el.close()
 	},[])
-	return <dialog ref={ref} className={wide?"wide":""} aria-label={title} onCancel={close}>
-		<div className="bar sticky"><h2>{title}</h2><button aria-label="关闭" onClick={close}><X/></button></div>
+	return <dialog ref={ref} className={wide?"wide":""} aria-label={title} onCancel={e=>{e.stopPropagation();close()}}>
+		<div className="bar sticky"><h2>{title}</h2><button type="button" aria-label="关闭" onClick={close}><X/></button></div>
 		{children}
 	</dialog>
 }
@@ -40,7 +40,7 @@ function relative(base:string,path:string)
 	return parts.join("/")
 }
 
-export function Markdown({text,path="",open,names,line=1,anchor}:{text:string,path?:string,open?:(p:string)=>void,names?:Reading,line?:number,anchor?:(id:string,label:ReactNode)=>ReactNode})
+export const Markdown=memo(function Markdown({text,path="",open,names,line=1,anchor}:{text:string,path?:string,open?:(p:string)=>void,names?:Reading,line?:number,anchor?:(id:string,label:ReactNode)=>ReactNode})
 {
 	return <div className="md"><ReactMarkdown remarkPlugins={[gfm,math,()=>(root:Root)=>{
 		if(path==="state/overview.md")root.children=root.children.filter(n=>n.type!=="html"||!/^<!-- focus: [\w.-]+ -->$/.test(n.value.trim()))
@@ -91,7 +91,7 @@ export function Markdown({text,path="",open,names,line=1,anchor}:{text:string,pa
 				return open&&target?<button className="link" title={target} onClick={()=>open(target)}>{children}</button>:<span>{children}</span>
 			}
 		}}>{delimiters(text)}</ReactMarkdown></div>
-}
+})
 
 const pageSize=50
 const groupOrder=["证明","文献","工具卡","复核","笔记","实验数据","项目导航","手稿","计算","附件","历史与实验","其他"]
@@ -109,9 +109,11 @@ export function Reader({api,name,start=0}:{api:Actions,name:string,start?:number
 	const [scope,setScope]=useState("全部"),[position,setPosition]=useState(0)
 	const directory=useRef<HTMLDivElement>(null)
 	const reader=useRef<HTMLDivElement>(null)
-	const materials=useMemo(()=>material_index(data.files,data.claims,data.reading),[data])
+	const catalogue=api.directory
+	const materials=useMemo(()=>material_index(catalogue?.files||[],data.claims,data.reading),[catalogue,data.claims,data.reading])
 	const selected=materials.find(f=>f.path===name)
-	const stamp=selected?.stamp,external=selected?.external
+	const ref=selected||data.files.find(f=>f.path===name)
+	const stamp=ref?.stamp,external=ref?.external
 	const matches=useMemo(()=>{
 		const key=query.trim().toLowerCase()
 		return materials.filter(f=>(scope==="全部"||Boolean(f.links.length)===(scope==="有关联"))&&f.key.includes(key))
@@ -150,6 +152,7 @@ export function Reader({api,name,start=0}:{api:Actions,name:string,start?:number
 	}
 	return <div className="reader">
 		<aside className="filelist">
+			{!catalogue?<p className="catalog-tools" role="status">{api.directoryError||"正在读取完整目录…"}</p>:<>
 			<div className="catalog-tools">
 				<label className="input"><Search/><input aria-label="查找材料" placeholder="查找题名、文件或路径" value={query}
 					onChange={e=>{setQuery(e.target.value);setPosition(0)}}/></label>
@@ -161,7 +164,7 @@ export function Reader({api,name,start=0}:{api:Actions,name:string,start?:number
 				</select>
 			</div>
 			<div ref={directory} className="file-rows">
-				{!!data.inventoryErrors?.length&&<details><summary>未能读取的路径</summary>{data.inventoryErrors.map(e=><p key={e}>{e}</p>)}</details>}
+				{!!catalogue.inventoryErrors.length&&<details><summary>未能读取的路径</summary>{catalogue.inventoryErrors.map(e=><p key={e}>{e}</p>)}</details>}
 				{list.slice(current*pageSize,(current+1)*pageSize).map(f=><button className="file" aria-pressed={f.path===name}
 					key={f.path} data-claim={f.claim} title={f.claim?undefined:f.path} onClick={()=>open(f.path)}>
 					{f.external?<Paperclip/>:<FileText/>}<span>{f.title||leaf(f.path)}
@@ -178,6 +181,7 @@ export function Reader({api,name,start=0}:{api:Actions,name:string,start?:number
 					<small>/ {pages}</small>
 					<button aria-label="下一页" disabled={current+1===pages} onClick={()=>setPosition(current+1)}><ChevronRight/></button></div>}
 			</div>
+			</>}
 		</aside>
 		<section className="paper">
 			<div className="bar tools"><code>{name||"选择材料"}</code>
@@ -199,7 +203,7 @@ export function Reader({api,name,start=0}:{api:Actions,name:string,start?:number
 				{page&&page.total>64000&&<div className="bar"><button disabled={!offset} onClick={()=>setOffset(offset-64000)}><ArrowLeft/> 上一段</button>
 					{offset+1} – {Math.min(page.total,offset+64000)} / {page.total}
 					<button disabled={offset+64000>=page.total} onClick={()=>setOffset(offset+64000)}>下一段 <ArrowRight/></button></div>}
-				{!name&&<p className="muted">此文件夹暂未发现可阅读的文本材料。</p>}
+				{!name&&catalogue&&<p className="muted">此文件夹暂未发现可阅读的文本材料。</p>}
 			</div>
 		</section>
 		{source&&<Modal title="添加独立批注" close={()=>setSource(undefined)}>

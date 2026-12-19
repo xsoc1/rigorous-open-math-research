@@ -5,6 +5,7 @@ import subprocess
 import sys
 from tempfile import TemporaryDirectory
 import unittest
+from unittest.mock import patch
 
 DESK = Path(__file__).resolve().parents[1]
 sys.path[:0] = [str(DESK/"core"),str(DESK.parent/"plugins/math-research-workflow/scripts")]
@@ -65,6 +66,23 @@ class BatchTests(unittest.TestCase):
 		self.assertEqual(Items[0]["targets"],2)
 		self.assertTrue(all(I["lean"]=="none" and not I["audited"] for I in Items))
 		self.assertEqual({P:P.stat().st_mtime_ns for P in self.Root.rglob("*")},Before)
+
+	def test_targeted_projection_matches_full_without_scanning_unrelated_folders(self):
+		self.write("notes/paper.md","proof")
+		self.write("notes/unrelated.md","other")
+		self.write("state/materials.json",dict(schema="mathdesk/materials-v1",items=[
+			dict(path=f"notes/{P}.md",group="手稿",claims=["X"],title="修订的证明",usage="核对推导") for P in ("paper","unrelated")]))
+		self.batch(dict(id="v",source="a.md",claim="X",original="source.md",paper="notes/paper.md",audit="audit.md",report="gap.md"))
+		Query = dict(root=str(self.Root),op="snapshot",reviews=True)
+		Full = desk.dispatch(Query,None)
+		with patch.object(desk.library,"inventory",side_effect=AssertionError("walk")):
+			Quick = desk.dispatch(dict(Query,summary=True),None)
+		self.assertEqual(Quick["reviews"],Full["reviews"])
+		self.assertEqual(Quick["reviews"]["items"][0]["paperTitle"],"修订的证明")
+		self.assertNotIn("notes/unrelated.md",[D["path"] for D in Quick["files"]])
+		self.assertFalse(Quick["warnings"])
+		(self.Root/"notes/.git").mkdir()
+		self.assertNotIn("paper",self.view()["items"][0]["paths"])
 
 	def test_explicit_batch_refresh_and_scope(self):
 		Item = dict(id="one",claim="X")

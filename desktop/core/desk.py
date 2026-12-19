@@ -16,13 +16,13 @@ import versions
 def research(Root, Data, Full):
 	import lean_step
 	import research_notes as notes
-	import intake
 	Rows = Data["claims"]
 	try:
 		_,Index = notes.load(Root)
 		ById = {R["id"]:R for R in Rows}
 		Info = Data["research"] = notes.outline(Root,Index,ById)
-		Info["inbox"] = intake.inbox(Root,Index)[:10]
+		# Raw discovery candidates stay with the agent. Keep the researcher's own citations.
+		Info["sources"] = {K:V for K,V in Info["sources"].items() if not (V.get("lead") and V["status"]=="lead")}
 		Info["revisit"] = []
 		if(Info["hasSurvey"] or Index.get("baseline")):
 			Book = notes.survey(Root,Index,notes.claims(Root))
@@ -114,6 +114,15 @@ def snapshot(Root, Summary=False):
 		warnings=Warnings, git=(Root / ".git").exists())
 
 
+def catalogue(Root):
+	"""Directory metadata only. The current proof and review state always come from a fresh snapshot."""
+	Files, Errors = library.inventory(Root)
+	Warnings = []
+	_, Rows = claims.collect(Root,Files,dict(entries=[]),Warnings,Catalogue=True)
+	Related = library.reading_links(Root,Files,Rows,Warnings)
+	return dict(files=list(library.documents(Files,Rows,Related)), inventoryErrors=Errors, warnings=Warnings)
+
+
 def dispatch(Request, Cache):
 	Op = Request["op"]
 	Root = Path(Request["root"])
@@ -132,13 +141,16 @@ def dispatch(Request, Cache):
 		Root = start_project.start_project(Root, start_project.opening_files(Title, Question, "zh",Background=Background))
 	if(Op in ("init","snapshot")):
 		Reviews = Request.get("reviews") is True
-		Data = snapshot(Root,Request.get("summary") is True and not Reviews)
+		Summary = Request.get("summary") is True
+		Data = snapshot(Root,Summary)
 		research(Root,Data,Request.get("survey") is True)
 		if(Reviews):
 			import review_batch
-			Data["reviews"] = review_batch.read(Root,Data)
+			Data["reviews"] = review_batch.read(Root,Data,Summary)
 		del Data["entries"]
 		return Data
+	if(Op=="catalogue"):
+		return catalogue(Root)
 	if(Op=="toolkit"):
 		Base = Path(__file__).resolve().parents[1]
 		Skills = []
@@ -148,9 +160,9 @@ def dispatch(Request, Cache):
 			File = (Plugin/"skills"/Name/"SKILL.md").resolve(strict=True)
 			Skills.append(dict(id=Name,version=Meta["version"],file=str(File)))
 		return dict(folder=str(Base/"plugins"),cli=str(Base/"mathdesk.cmd"),skills=Skills)
-	if(Op=="digest"):
-		import public_digest
-		return public_digest.archive(Request.get("update") is True,Request.get("force") is True)
+	if(Op=="standards"):
+		# One fixed, bundled text shared with the agent; never load project instructions.
+		return dict(text=(start_project.REFERENCES/"research-standards.md").read_text(encoding="utf-8"))
 	if(Op=="publication"):
 		import publication
 		return publication.inspect(Root)

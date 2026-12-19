@@ -1,6 +1,8 @@
 # 数学研究工作流 · 从问题到可核查的结果
 
-**桌面入口**. [MathDesk 单文件版](../desktop/README.md)内置四个插件与数学日报公开副本. 双击打开项目, 在“插件”复制外部助手接入说明. “数学日报”按需更新并本机检索. brief 和 intake 只读本地资料, 收录不等于采纳. 先核原文与适用条件, 再按下文登记依赖和复核依据. 研究地图用实线表示直接依赖, 虚线只作上下文导航.
+**桌面入口**. [MathDesk 单文件版](../desktop/README.md)内置四个插件. 双击打开项目, 按[研究规范](../plugins/math-research-workflow/skills/math-research-workflow/references/research-standards.md)核对命题、证明和复核附录. 研究地图的实线表示直接依赖, 虚线只作上下文导航.
+
+**助手查新**. 在“插件”复制外部助手接入说明. 数学日报只供助手查找线索. 单文件版的 `brief` 和 `intake` 默认查本机副本, `intake --refresh` 可按需更新公开资料. 独立插件用 `--feed` 指定本机资料. 不在工作台列出报道与待核队列. 先核实原文、版本和适用条件, 再登记依赖与复核依据.
 
 
 先判断用户委托了什么. 开题需要查清哪些工作已经存在; 接续要找到真正改变
@@ -76,7 +78,7 @@ flowchart TD
 4. 人可用 `board` 离线查看多个项目. 正式提交仍走下文 Lean 封装和独立复核.
 
 [研究提示](research-blind-spots.md)按疑点取用, 不是流程中的额外阶段. 新仓 `AGENTS.md`
-指向 `research_hints.md`, 旧仓可直接用 `hint survey` 或在面板打开“研究提示”.
+指向 `research_hints.md`, 旧仓可直接用 `hint survey`, 不必在读者目录中加入提示词.
 例如调研时从日报定位作者和原链, 复用时查量词是否改变, 纠错时找最先失效的依赖.
 先保存已核实的结论与缺口, 不按访问渠道数或提示覆盖率验收.
 
@@ -123,9 +125,9 @@ flowchart TD
 小规模全枚举、覆盖数和取等样例. 收到后对照公式, 用不符的样例定位遗漏的边界情形.
 不能派发时说明限制, 自行计算不等于独立核验. 只委托评估时不启动作业.
 
-[GitHub 协作版设计提案](mathdesk-collaboration.md)讨论如何用 Issue 提问、用 PR 交付并在 Desk 对照复核依据. 委托 Agent 时, 按逐项裁决和交付要求决定批准、请求修改或等待补证; 新稿只复审受影响部分. MathDesk 0.5 沿用[通用审阅接口](../plugins/math-research-workflow/skills/math-research-workflow/references/agent-review.md), 支持本地包、CLI、可选 MCP 与确认后提交 PR 审阅. 按项目启用[协作页](../desktop/README.md#github), 从 GitHub 同步活动、认领议题、用已推送分支发草稿 PR. 仅显式跟随的 PR 更新[复审队列](../plugins/math-research-workflow/skills/math-research-workflow/references/agent-review.md#work), 按证据变化选择复审项. 普通本地流程不增加远端步骤.
+**[GitHub 协作](../desktop/README.md#github).** 在 MathDesk 0.8.0 中, “本地版本”保存本机提交, “本地与 GitHub”核对差异和材料去向, “议题与 PR”用于讨论、认领和用已推送的分支发起草稿 PR. 从“委托审阅”按[通用接口](../plugins/math-research-workflow/skills/math-research-workflow/references/agent-review.md)交出固定版本, 用本地包、CLI 或可选 MCP 收回报告. 逐项核实证据和覆盖范围后再决定是否提交 GitHub 审阅. 仅显式跟随的 PR 更新[复审队列](../plugins/math-research-workflow/skills/math-research-workflow/references/agent-review.md#work), 新稿只复审受影响部分. 普通本地研究无需连接远端. [设计背景](mathdesk-collaboration.md).
 
-**[合入与复用](../plugins/math-research-workflow/skills/math-research-workflow/references/agent-review.md#integration).** 工作区同时记住本地目录和 GitHub 仓库. 在[工作区对照](../desktop/README.md#工作区对照)分开看提交差、工作区改动和合入成果. 只有外部 Agent 在获准后做 Git 整合. 以实际主线的原件、直接前提和复核附录决定复用范围, 有更正先核下游. 不把合并当数学批准.
+**[合入与复用](../plugins/math-research-workflow/skills/math-research-workflow/references/agent-review.md#integration).** 工作区同时记住本地目录和 GitHub 仓库. 在[本地与 GitHub](../desktop/README.md#本地与-github)分开看提交差、工作区改动和合入成果. 只有外部 Agent 在获准后做 Git 整合. 以实际主线的原件、直接前提和复核附录决定复用范围, 有更正先核下游. 不把合并当数学批准.
 
 **[README 规范](../plugins/math-research-workflow/skills/math-research-workflow/references/project-pages.md).** 一屏回答“在研究什么、可靠地知道什么、从哪里读或复现、如何参与”. 直接链接证明和适用范围. 文献比较、路线叙述、记号与引文进综述, 工作记录进接续页.
 

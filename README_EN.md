@@ -2,9 +2,15 @@
 
 [中文](README.md) | [Use and migration](docs/v2.0-guide.md) | [Implementation and validation](docs/v2.0-implementation-status.md)
 
-**[Download MathDesk 0.7.0 for Windows x64](https://github.com/xsoc1/rigorous-open-math-research/releases/download/mathdesk-v0.7.0/MathDesk.exe)** · For personal research and study. One executable includes all four plugins, the map, Git and the public math-frontier-digest archive. [Quick start](desktop/README.md).
+**[Download MathDesk 0.8.0 · Windows x64](https://github.com/xsoc1/rigorous-open-math-research/releases/download/mathdesk-v0.8.0/MathDesk.exe)** · [Release notes](https://github.com/xsoc1/rigorous-open-math-research/releases/tag/mathdesk-v0.8.0) · For personal research and study.
 
-Use Codex to identify the strongest known result, isolate the mathematical gap and leave reusable evidence for the next researcher.
+Use MathDesk to follow a claim to its proof, prerequisites and review evidence. Codex or another assistant can research, write and verify results in the same project.
+
+- **Read a proof.** Run `MathDesk.exe` and try the cycle graph example, or open a project folder. When upgrading, quit the previous version from the system tray first. Your workspace carries over. [Quick start (Chinese)](desktop/README.md#开始阅读)
+- **Write and collaborate.** Consult the [worked example and review appendix](plugins/math-research-workflow/skills/math-research-workflow/references/research-standards.md) under 研究规范. The overview and batch review load their sources before the full catalog. [Compare GitHub versions, propose a change or request a review](desktop/README.md#github).
+- **Use an assistant.** The executable includes all four plugins. Under 插件, copy the project instructions for an assistant with local file access. No separate skills or MCP setup required. The [public digest](https://github.com/xsoc1/math-frontier-digest) provides leads to assistants only. Readers see sources checked and recorded in the project.
+
+## Start with a question
 
 > Use $math-research-workflow to start an independent project on a uniform spectral gap for a given graph family. Survey and map the dependencies first. Stop before solving.
 
@@ -49,9 +55,9 @@ Example:
 
 > Use $manage-math-research-program to extract reusable tools from these proofs and failed approaches. Preserve their conditions and evidence pointers, and update our understanding of the problem.
 
-## Install
+## Install plugins separately in Codex
 
-This release uses workflow `2.4.0` for coordination and delivery, rigorous `2.1.1` for mathematical reasoning, manage `2.2.0` for sources and maps and Lean `2.3.0` for [claim-by-claim submission checks](plugins/lean-verify/skills/lean-verify/references/v2-submission.md). Project starts require Git with `git init --initial-branch`. The commands below install published marketplace versions, not local edits. Check the loaded path and each component's `.codex-plugin/plugin.json`.
+MathDesk already includes these plugins. For standalone Codex installs, the versions are workflow `2.20.0`, rigorous `2.1.3`, manage `2.5.0` and [lean-verify](plugins/lean-verify/skills/lean-verify/references/v2-submission.md) `2.5.5`. Upgrade workflow and lean-verify together to save proofs and resume jobs. New projects require Git with `git init --initial-branch`.
 
 ```bash
 codex plugin marketplace add xsoc1/rigorous-open-math-research
@@ -102,6 +108,7 @@ python3 -X utf8 tests/test_research_state.py
 
 | Path | Contents |
 | --- | --- |
+| [`desktop/`](desktop/README.md) | Windows app, CLI, built-in example and single-file packaging |
 | `plugins/` | Installable components, concise entries and on-demand helpers |
 | `tests/`, `scripts/` | Behavior checks, maintenance tools and experiment harnesses |
 | `docs/` | Guides, implementation evidence, research and historical designs |

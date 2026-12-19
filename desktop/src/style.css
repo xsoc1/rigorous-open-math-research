@@ -94,6 +94,9 @@ main>.alert{margin:16px 3vw 0}
 .asset div{flex:1;min-width:0}
 .asset strong{font-weight:550;font-size:14px}
 .asset small{display:block;margin-top:4px}
+.asset.hit .proposition{font-size:16px;font-weight:600;color:var(--accent)}
+.asset.hit .md{margin:6px 0 0;color:#39465f}
+.asset.hit .md .katex{font-size:1.07em}
 .bad{color:#ac5927}
 .wrap.files{height:100%;padding:0;max-width:none}
 .reader{display:grid;grid-template-columns:306px minmax(0,1fr);height:100%;min-height:550px}
@@ -195,15 +198,51 @@ details[open] summary{margin-bottom:10px;color:var(--accent)}
 	.rail button{font-size:13px}
 	.reader{grid-template-columns:236px minmax(0,1fr)}
 }
-@media(max-height:680px){
-	.rail{padding-block:14px}
-	.rail .section{padding-block:12px 7px}
-	.rail button{padding-block:9px}
-}
 
 .rail .section{display:flex;justify-content:space-between;align-items:center;padding-block:12px 6px}
 .rail .section button{width:auto;font-size:13px;gap:4px;padding:4px 5px;margin:0;color:var(--muted)}
 .rail .section button:hover{color:var(--accent)}
 .rail .section svg{width:15px;height:15px}
 .rail{scrollbar-width:thin}
-@media(max-height:900px){.shell .rail nav button{padding-block:clamp(4px,calc(4vh - 25px),10px);margin-bottom:2px}}
+.rail .personal-use{text-align:center;margin-top:5px;line-height:1.55}
+
+.rail .brand{margin-bottom:16px}
+.rail nav .section{padding:12px 13px 6px;color:var(--muted);font-size:13px}
+.rail nav button{margin-bottom:1px;padding-block:9px}
+@media(max-height:856px){
+	.shell .rail{padding-block:12px}
+	.shell .rail .brand{margin-bottom:12px}
+	.shell .rail nav .section{padding-block:9px 4px}
+	.shell .rail nav button{padding-block:6px;margin-bottom:1px}
+	.shell .rail>.section{padding-block:7px 4px}
+	.shell .rail>button:not(.project){padding-block:7px}
+}
+@media(max-height:746px){
+	.shell .rail{padding-block:9px}
+	.shell .rail .brand{margin-bottom:8px}
+	.shell .rail nav .section{padding-block:6px 3px}
+	.shell .rail nav button{padding-block:4px;margin-bottom:0}
+	.shell .rail>button{padding-block:5px}
+	.shell .rail>.section{padding-block:2px}
+}
+
+@media(max-height:680px){
+	.shell .rail{padding-block:6px}
+	.shell .rail .brand{margin-bottom:5px;font-size:20px}
+	.rail .brand svg{height:29px;width:29px}
+	.shell .rail nav .section{padding-block:4px 2px}
+	.shell .rail>button{margin-bottom:1px}
+	.shell .rail nav button{padding-block:3px}
+	.rail .personal-use{margin-top:0}
+}
+
+.file-choice{flex:1;min-width:0;font-size:14px;color:#49526b;margin-bottom:18px}
+.file-choice>.input{margin-top:6px;text-align:left;overflow-wrap:anywhere;min-height:41px}
+.file-choice>.input span{white-space:nowrap;text-overflow:ellipsis;overflow:hidden}
+.file-choice .bar small{white-space:nowrap}
+.file-choice .file-options{max-height:53vh;overflow:auto;margin-top:14px;overflow-wrap:anywhere}
+.inline>.file-choice{margin-bottom:18px}
+dialog.wide:has(>.standards){width:min(1020px,93vw)}
+
+.changes button span{overflow-wrap:anywhere}
+.changes button small{display:block;font-size:13px;color:var(--accent)}

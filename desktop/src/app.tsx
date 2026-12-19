@@ -1,5 +1,5 @@
 import {createRoot} from "react-dom/client"
-import {useState,useRef,useEffect} from "react"
+import {useState,useRef,useEffect,useCallback} from "react"
 import {invoke} from "@tauri-apps/api/core"
 import {listen} from "@tauri-apps/api/event"
 import {ChevronDown,ChevronRight,ClipboardList,Files,FolderOpen,GitBranch,LayoutDashboard,Library,Network,PackageCheck,Plus,Power,RefreshCw,Search,X,Check} from "lucide-react"
@@ -9,9 +9,10 @@ import {Delivery,Home,MapView} from "./research"
 import {Handoff,Library as Assets,Versions} from "./work"
 import {ReadingLayer} from "./peek"
 import {ReviewBatch} from "./reviews"
-import {Digest} from "./digest"
+import {Standards} from "./standards"
+import {use_directory} from "./directory"
 import {Workspace} from "./workspace"
-import {Copy,Blocks,Newspaper,ArrowLeftRight} from "lucide-react"
+import {Copy,Blocks,BookOpenCheck,ArrowLeftRight} from "lucide-react"
 import {Board} from "./board"
 import {Collab,ReviewSeed} from "./collab"
 import {GitPullRequest,BookOpen,UsersRound} from "lucide-react"
@@ -21,10 +22,13 @@ import "./style.css"
 import "./notebook.css"
 
 const pages=[
-	{id:"home",label:"研究总览",icon:LayoutDashboard},{id:"survey",label:"研究综述",icon:BookOpen},{id:"map",label:"研究地图",icon:Network},
-	{id:"files",label:"项目材料",icon:Files},{id:"reviews",label:"批量审稿",icon:ClipboardList},
-	{id:"library",label:"资产检索",icon:Library},{id:"digest",label:"数学日报",icon:Newspaper},
-	{id:"delivery",label:"交付核对",icon:PackageCheck},{id:"workspace",label:"工作区对照",icon:ArrowLeftRight},{id:"board",label:"项目协作",icon:UsersRound},{id:"collab",label:"协作审阅",icon:GitPullRequest},{id:"git",label:"版本记录",icon:GitBranch}
+	{id:"home",label:"研究总览",icon:LayoutDashboard},{id:"survey",label:"研究综述",icon:BookOpen},
+	{id:"map",label:"研究地图",icon:Network},{id:"files",label:"项目材料",icon:Files},{id:"library",label:"资产检索",icon:Library},
+	{id:"standards",label:"研究规范",icon:BookOpenCheck,section:"写作与复核"},
+	{id:"reviews",label:"批量审稿",icon:ClipboardList},{id:"delivery",label:"交付核对",icon:PackageCheck},
+	{id:"git",label:"本地版本",icon:GitBranch,section:"协作与版本"},
+	{id:"workspace",label:"本地与 GitHub",icon:ArrowLeftRight},{id:"board",label:"议题与 PR",icon:UsersRound},
+	{id:"collab",label:"委托审阅",icon:GitPullRequest}
 ]
 function Brand()
 {
@@ -48,9 +52,9 @@ function Toolkit({api,close}:{api:Actions,close:()=>void})
 			{kit.skills.map(s=><button key={s.id} className="asset" title={"复制路径："+s.file} onClick={()=>copy(s.file)}>
 				<div><strong>{{"math-research-workflow":"数学研究工作流","manage-math-research-program":"项目与资产管理","lean-verify":"Lean 复核","rigorous-open-math-research":"开放问题研究"}[s.id]||s.id} · {s.version}</strong>
 				<small>{s.id}</small></div><Copy/></button>)}
-			<p className="muted">命题和日报在本机匹配。实际编译需要项目指定的 Lean 工具链。仅将项目路径交给有权读取它的助手。</p>
+			<p className="muted">实际编译需要项目指定的 Lean 工具链。仅将项目路径交给有权读取它的助手。</p>
 			<div className="inline actions"><button className="primary" onClick={()=>copy(
-				"读取 "+kit.skills.find(s=>s.id==="math-research-workflow")?.file+" 和项目根目录的 AGENTS.md。先执行以下 PowerShell 命令了解现状，再按我的要求工作。\n& '"+kit.cli.replaceAll("'","''")+"' brief --project '"+api.root.replaceAll("'","''")+"'"
+				"读取 "+kit.skills.find(s=>s.id==="math-research-workflow")?.file+" 和项目根目录的 AGENTS.md。研究稿按工作流中的 references/research-standards.md 撰写与复核。先执行以下 PowerShell 命令了解现状，再按我的要求工作。\n& '"+kit.cli.replaceAll("'","''")+"' brief --project '"+api.root.replaceAll("'","''")+"'"
 			)}><Copy/>复制项目接入说明</button><button className="outline" onClick={()=>copy(kit.folder)}>复制插件目录</button></div>
 		</>}
 		<small role="status">{status}</small>
@@ -80,14 +84,17 @@ function App()
 	const exampleRef=useRef(""),seq=useRef(0),scroll=useRef<HTMLElement>(null)
 	const [tick,setTick]=useState(false)
 	const project=project_name(catalog,root)
-	function go(p:string)
+	const {directory,problem,scan}=use_directory(root,page==="files",loading||!!modal)
+	const warnings=[...new Set([...(data?.warnings||[]),...(directory?.warnings||[])])]
+	if(directory?.inventoryErrors.length)warnings.push("有 "+directory.inventoryErrors.length+" 处路径无法读取："+directory.inventoryErrors[0])
+	const go=useCallback((p:string)=>
 	{
 		setMerged(0);setSeed(undefined);setPage(p);scroll.current?.scrollTo(0,0)
-	}
-	function open(path:string,offset=0)
+	},[])
+	const open=useCallback((path:string,offset=0)=>
 	{
 		if(!instructions(path)){setFile(path);setStart(offset);go("files")}
-	}
+	},[go])
 	function close(){setModal("");setPending("")}
 	async function get_catalog()
 	{
@@ -101,7 +108,7 @@ function App()
 		const token=++seq.current
 		setLoading(true);fail("")
 		try{
-			const result=await call<Data>(r,init?"init":"snapshot",init?{title,question:q,background,survey:true}:{survey:true})
+			const result=await call<Data>(r,init?"init":"snapshot",init?{title,question:q,background,survey:true,summary:true}:{survey:true,summary:true})
 			if(seq.current!==token)return
 			setRoot(r);setData(result);close()
 			const target=path.startsWith("@")?result.claims.find(c=>c.id===path.slice(1)):undefined
@@ -121,21 +128,15 @@ function App()
 		if(manual)setTick(true)
 		try{
 			if(manual)await get_catalog()
-			// The backend already prepares the book to assess drift. Keep it across tabs.
-			const reviews=page==="reviews",survey=true
-			const summary=background&&!reviews&&page!=="files"&&page!=="git"&&!data?.inventoryErrors?.length
-			let snap=await call<Data>(root,"snapshot",{summary,reviews,survey})
+			const snap=await call<Data>(root,"snapshot",{summary:true,reviews:page==="reviews",survey:true})
 			if(token!==seq.current)return
-			if(summary&&data){
-				// Keep passive overview refresh cheap. Only a changed reading packet
-				// needs a new full catalogue; opening Materials also rescans the disk.
-				if(JSON.stringify(data.claims)!==JSON.stringify(snap.claims)
-					||snap.files.some((f,i)=>data.files[i]?.path!==f.path||data.files[i]?.stamp!==f.stamp))
-					snap=await call<Data>(root,"snapshot",{survey})
-				else snap={...snap,files:data.files,inventoryErrors:data.inventoryErrors}
-			}
-			if(token!==seq.current)return
+			// Keep the verified reading packet separate. Late directory scans cannot replace it.
 			setData(old=>JSON.stringify(old)===JSON.stringify(snap)?old:snap)
+			if(manual){
+				if(!await scan(true))return
+			}else if(!background||data?.revision!==snap.revision||snap.files.length!==data?.files.length||snap.files.some((f,i)=>
+				data?.files[i]?.path!==f.path||data.files[i]?.stamp!==f.stamp))void scan(!background)
+			if(token!==seq.current)return
 			fail("")
 			if(manual)setNotice("已从本地文件刷新")
 		}catch(e){if(token===seq.current)fail(String(e))}
@@ -187,8 +188,8 @@ function App()
 		return ()=>{clearInterval(timer);document.removeEventListener("visibilitychange",visible)}
 	},[root,loading,modal,page,data])
 	useEffect(()=>{
-		if((page==="files"||page==="reviews")&&root&&!loading)refresh()
-	},[page])
+		if(page==="reviews"&&root&&!loading)refresh(false,true)
+	},[root,page,loading])
 	useEffect(()=>{
 		if(!notice)return
 		const timer=setTimeout(()=>setNotice(""),5000)
@@ -196,7 +197,7 @@ function App()
 	},[notice])
 	useEffect(()=>{
 		const search=(e:KeyboardEvent)=>{
-			if(!modal&&e.ctrlKey&&e.key.toLowerCase()==="k"){e.preventDefault();go("library");setTimeout(()=>document.querySelector<HTMLInputElement>("main form input")?.focus(),50)}
+			if(!modal&&!document.querySelector("dialog[open]")&&e.ctrlKey&&e.key.toLowerCase()==="k"){e.preventDefault();go("library");setTimeout(()=>document.querySelector<HTMLInputElement>("main form input")?.focus(),50)}
 		}
 		window.addEventListener("keydown",search)
 		return ()=>window.removeEventListener("keydown",search)
@@ -206,17 +207,19 @@ function App()
 		go(p)
 		if(p==="home")requestAnimationFrame(()=>scroll.current?.querySelector(".notebook .statement")?.scrollIntoView({block:"start"}))
 	}
-	const api:Actions={preview,data:data!,claim:data?.claims.find(c=>c.id===key)||data?.claims[0],pick,root,open,go:navigate,refresh:()=>refresh(),note:()=>setModal("note"),notify:setNotice}
+	const api:Actions={preview,directory,directoryError:problem,data:data!,claim:data?.claims.find(c=>c.id===key)||data?.claims[0],pick,root,open,go:navigate,refresh:()=>refresh(),note:()=>setModal("note"),notify:setNotice}
 	return <div className="shell">
 		<aside className="rail">
 			<Brand/>
 			<button className="project" title={root} onClick={()=>setModal("projects")}><FolderOpen/><span>{project||"选择项目"}</span><ChevronDown/></button>
 			<div className="section">项目目录<button title="内置研究插件" disabled={!data} onClick={()=>setModal("kit")}><Blocks/>插件</button></div>
-			<nav>{pages.map(({id,label,icon:Icon})=><button key={id} aria-current={page===id?"page":undefined} onClick={()=>go(id)}><Icon/>{label}</button>)}</nav>
+			<nav aria-label="项目目录">{pages.map(({id,label,icon:Icon,section})=><div key={id}>
+				{section&&<div className="section">{section}</div>}
+				<button aria-current={page===id?"page":undefined} onClick={()=>go(id)}><Icon/>{label}</button></div>)}</nav>
 			<div className="spacer"/>
 			<button onClick={()=>choose(false)}><FolderOpen/>打开文件夹</button>
 			<button className="new" onClick={()=>choose(true)}><Plus/>新建项目</button>
-			<small className="purpose">仅供个人研究学习使用</small>
+			<small className="personal-use">仅供个人研究学习使用</small>
 		</aside>
 		<div className="content">
 		<header><button title={root} onClick={()=>setModal("projects")}>{project}</button><ChevronRight/>{pages.find(p=>p.id===page)?.label}
@@ -224,15 +227,15 @@ function App()
 				title="悬停或键盘聚焦时预览完整陈述"><i/>命题预览</button><button className="search" onClick={()=>go("library")}><Search/>搜索材料或正文…<kbd>Ctrl K</kbd></button>
 			<button aria-label="刷新" title="从本地文件刷新" disabled={tick||!root||loading} onClick={()=>refresh(true)}><RefreshCw className={tick?"spin":""}/></button></header>
 		<main ref={scroll}>
-		{(error||catalog.warning||data?.warnings.length)&&!modal?<div className="alert">{[error,catalog.warning,...(data?.warnings||[])].filter(Boolean).join(" · ")}</div>:null}
+		{(error||catalog.warning||problem||warnings.length)&&!modal?<div className="alert">{[error,catalog.warning,problem,...warnings].filter(Boolean).join(" · ")}</div>:null}
 		{data?<div className={page==="files"?"wrap files":"wrap"} key={root}><ReadingLayer api={api}>
 			{page==="home"&&<Home key={root} api={api} record={observation(catalog,root)}/>}
 			{page==="survey"&&<SurveyView api={api}/>}
 			{page==="map"&&<MapView api={api}/>}
-			{page==="files"&&<Reader name={file} api={api} start={start}/>}
+			{page==="files"&&<Reader name={file||directory?.files.find(f=>!f.hidden&&!f.external&&!instructions(f.path))?.path||""} api={api} start={start}/>}
 			{page==="reviews"&&<ReviewBatch api={api}/>}
 			{page==="delivery"&&<Delivery api={api}/>}
-			{page==="digest"&&<Digest api={api}/>}
+			{page==="standards"&&<Standards api={api}/>}
 			{page==="workspace"&&<Workspace key={merged} api={api} number={merged}/>}
 			{page==="board"&&<Board api={api} compareMerged={n=>{go("workspace");setMerged(n)}} handoff={task=>{go("collab");setSeed(task)}}/>}
 			{page==="collab"&&<Collab key={root} api={api} seed={seed}/>}

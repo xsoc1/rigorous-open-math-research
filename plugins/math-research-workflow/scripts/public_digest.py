@@ -1,5 +1,6 @@
 """Public math-frontier-digest data. Never evaluate the downloaded JavaScript."""
 from datetime import date
+from http.client import HTTPException
 from pathlib import Path
 import json
 import os
@@ -97,7 +98,7 @@ def archive(Update=False, Force=False):
 				finally:
 					File.unlink(missing_ok=True)
 			Best = CACHE,Rows
-	except (OSError,ValueError,RecursionError) as Exc:
+	except (OSError,ValueError,HTTPException,RecursionError) as Exc:
 		Error = "更新失败，保留本地资料。"+str(Exc)[:140]
 	if(not Best):
 		raise ValueError(Error or "没有本地日报，请更新资料库。")

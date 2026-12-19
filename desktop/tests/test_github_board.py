@@ -44,6 +44,35 @@ class BoardTests(unittest.TestCase):
 		with patch.object(queue,"blobs",side_effect=self.get),patch.object(queue,"current",return_value=queue.pull(self.Config,self.Item)):
 			return queue.refresh(self.Store,self.Config,dict(items=[self.Item]))["jobs"][4]
 
+	def test_one_read_selects_the_newest_item_and_preserves_explicit_detail(self):
+		Issue = {"__typename":"Issue","number":2,"updatedAt":"2026-12-18T11:00:00Z"}
+		Pr = dict(self.Item,updatedAt="2026-12-18T15:00:00Z")
+		A,B = dict(Issue,body="question"),dict(Pr,body="proof")
+		def page(Row):
+			return dict(pageInfo=dict(hasNextPage=False),nodes=[Row])
+		Data = dict(issues=page(Issue),pullRequests=page(Pr),issuePreview=page(A),prPreview=page(B))
+		with patch.object(board,"verify",return_value=Data) as Api:
+			self.assertEqual(board.rows(self.Config)["detail"]["body"],"proof")
+			self.assertEqual(Api.call_count,1)
+			self.assertIn("prPreview:",Api.call_args.args[1])
+			Issue["updatedAt"] = "2026-12-19T00:00:00Z"
+			self.assertEqual(board.rows(self.Config)["detail"]["body"],"question")
+			Data["issuePreview"] = page(dict(A,number=18))
+			self.assertIsNone(board.rows(self.Config)["detail"])
+			Data["item"] = B
+			self.assertEqual(board.rows(self.Config,4)["detail"]["number"],4)
+			self.assertNotIn("prPreview:",Api.call_args.args[1])
+			Data["issues"]["nodes"] = Data["pullRequests"]["nodes"] = []
+			del Data["item"]
+			self.assertIsNone(board.rows(self.Config)["detail"])
+
+	def test_workspace_overview_reads_local_survey_without_github(self):
+		with patch.object(board,"graph",side_effect=AssertionError("remote during local comparison")):
+			Info = board.dispatch(self.Root,dict(op="board-status",overview=True),self.Store)
+		self.assertIsNone(Info["config"])
+		self.assertEqual(Info["survey"]["page"]["state"],"missing")
+		self.assertNotIn("online",Info["survey"])
+
 	def test_version_delta_and_cancellation(self):
 		File = self.Store/"queue/4"
 		First = self.run_watch(File)

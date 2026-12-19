@@ -12,12 +12,18 @@ GROUPS = {"文献","工具卡","复核","计算","实验数据","笔记","手稿
 SKIP = {"node_modules", "venv", "build", "target", "dist", "__pycache__", "_xsoc1_work"}
 # The file catalogue describes research material, not the machine's evidence
 # store. A report directory can contain papers as well as compiler receipts.
-MACHINE = re.compile(r"(?i)(?:\.(?:lean|olean|jsonl?|log|toml|lock|stdout|stderr|sha256|fls|fdb_latexmk|aux|xdv|toc|err|out)$|"
-	r"(?:^|/)(?:lean|lean-proof|state/history|prompts?|subagents|agent-prompts?|\.codex)/|"
-	r"(?:^|/)(?:lean-toolchain|[^/]*(?:stdout|stderr|expected-type)\.txt|agents_session_log\.md|"
+# Test expensive filename rules once on the final component, not once at
+# every slash in long archive paths. Directory exclusions still apply in full.
+MACHINE_PATH = re.compile(r"(?i)(?:^|/)(?:(?:lean|lean-proof|state/history|prompts?|subagents|agent-prompts?|\.codex)/|"
+	r"research/artifacts/(?:.*/)?report\.md$)")
+MACHINE_NAME = re.compile(r"(?i)(?:[^/]*\.(?:lean|olean|jsonl?|log|toml|lock|stdout|stderr|sha256|fls|fdb_latexmk|aux|xdv|toc|err|out)|"
+	r"lean-toolchain|[^/]*(?:stdout|stderr|expected-type)\.txt|agents_session_log\.md|"
 	r"(?:[^/]*[-_])?agents(?:_session_log|_history)?(?:[.][^/]*)?[.](?:md|txt|before|snapshot|bak|pre)|(?:frozen_)?task\.md|handoff\.md|(?:.*[-_])?agents|"
-	r"[^/]*(?:\bprompt|[_-]prompt|[-_]packet|_instructions)[^/]*\.(?:md|txt|py))$|"
-	r"(?:^|/)research/artifacts/(?:.*/)?report\.md$)")
+	r"[^/]*(?:\bprompt|[_-]prompt|[-_]packet|_instructions)[^/]*\.(?:md|txt|py))$")
+
+
+def machine_file(Name):
+	return MACHINE_NAME.match(Name.rpartition("/")[2]) or MACHINE_PATH.search(Name)
 
 
 def local(Root, Name):
@@ -47,13 +53,13 @@ def require_text(Value, Key, Size=2000):
 
 def instruction_file(Name):
 	return re.fullmatch(r"(?:agents(?:\.override)?|claude|gemini|skill|research[-_]hints(?:\.[\w-]+)?)\.md",
-		Path(Name).name, re.I) is not None
+		Name.replace("\\","/").rpartition("/")[2], re.I) is not None
 
 
 def reader_file(Name):
 	if(Name.lower().endswith((".tex",".texpart",".bib",".typ",".pdf"))):
 		return True
-	return not MACHINE.search(Name) and not instruction_file(Name)
+	return not machine_file(Name) and not instruction_file(Name)
 
 
 def manifest(Items):
@@ -137,7 +143,7 @@ def unlinked(Root, Names):
 
 def check_file(Root, Name):
 	Pathname = local(Root,Name)
-	if(MACHINE.search(Name) or instruction_file(Name) or any(P.startswith(".") for P in Name.split("/"))
+	if(machine_file(Name) or instruction_file(Name) or any(P.startswith(".") for P in Name.split("/"))
 		or any(P.name.casefold() in SKIP or (Root/P/".git").exists()
 			for P in Path(Name).parents if P.parts)
 		or not Pathname.is_file() or not Pathname.stat().st_size

@@ -26,6 +26,37 @@ class DeskTests(unittest.TestCase):
 	def run_op(self, Op, **Args):
 		return desk.dispatch(dict(root=str(self.Root),op=Op,**Args),self.Base)
 
+	def test_directory_is_complete_but_not_a_source_of_verdicts(self):
+		shutil.copytree(DESK/"example",self.Root,dirs_exist_ok=True)
+		(self.Root/"独立稿.md").write_text("稿件", encoding="utf8")
+		with patch.object(desk.library,"inventory",side_effect=AssertionError("full walk on startup")):
+			Quick = self.run_op("snapshot",summary=True,survey=True)
+		Full = self.run_op("snapshot",survey=True)
+		self.assertEqual(Quick["claims"],Full["claims"])
+		self.assertEqual(Quick["survey"],Full["survey"])
+		with patch.object(desk.claims.results,"resolve",side_effect=AssertionError("recomputed proofs")):
+			Catalogue = self.run_op("catalogue")
+		self.assertEqual(Catalogue["files"],Full["files"])
+		self.assertIn("独立稿.md",[F["path"] for F in Catalogue["files"]])
+		self.assertNotIn("claims",Catalogue)
+		(self.Root/"独立稿.md").unlink()
+		self.assertNotIn("独立稿.md",[F["path"] for F in self.run_op("catalogue")["files"]])
+
+	def test_indexing_changed_files_matches_literal_chinese_and_ascii(self):
+		for I in range(16):
+			(self.Root/f"稿{I}.md").write_text("Fourier 谱隙",encoding="utf8")
+		(self.Root/"bad.txt").write_bytes(b"\x80")
+		P = self.run_op("search",query="谱隙")
+		self.assertEqual(len(P["results"]),16)
+		self.assertTrue(P["partial"])
+		(self.Root/"bad.txt").write_text("other",encoding="utf8")
+		(self.Root/"稿1.md").write_text("changed",encoding="utf8")
+		(self.Root/"稿2.md").unlink()
+		P = self.run_op("search",query="FOURIER")
+		self.assertFalse(P["partial"])
+		self.assertEqual(len(P["results"]),14)
+		self.assertFalse(self.run_op("search",query="%' OR 1=1 --")["results"])
+
 	def test_survey_updates_without_writing_or_promoting(self):
 		import research_notes
 		shutil.copytree(DESK/"example",self.Root,dirs_exist_ok=True)

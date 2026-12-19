@@ -1,5 +1,9 @@
 # Release history
 
+## 2.20.0 (2026-12-19)
+
+Share research writing standards and a worked example with math-writing and MathDesk. Match public leads only on the agent side. Keep brief and intake offline by default; use intake --refresh for the public archive during an authorized literature check. Pair with lean-verify 2.5.5 for versioned Codex installs.
+
 ## 2.19.0 (2026-12-19)
 
 MathDesk bundles all four plugins. Its intake and brief use the local public math-frontier-digest archive by default. Explicit feeds take precedence; network refresh belongs to the reader only.

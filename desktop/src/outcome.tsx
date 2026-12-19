@@ -29,7 +29,7 @@ export function Review({row,api}:{row:Claim,api:Actions})
 function FurtherReading({api,id,open}:{api:Actions,id:string,open:(path:string)=>void})
 {
 	const groups=new Map<string,Document[]>()
-	for(const item of api.data.files){
+	for(const item of api.directory?.files||api.data.files){
 		if(!item.related?.claims.includes(id))continue
 		const label=item.related.group
 		if(!groups.has(label))groups.set(label,[])

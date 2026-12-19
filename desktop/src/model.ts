@@ -16,8 +16,7 @@ export type Source = {title:string,claims:string[],status:string,impact:string,u
 export type Survey = {sections:{title:string,text:string,issues:string[]}[],symbols:Record<string,{name:string,meaning:string}>,
 	sources:Record<string,Source>,updated:string,synced?:string,history:{key:string,date:string}[]}
 export type Research = {main:string[],frontier:string[],affected:string[],revisit:string[],hasSurvey:boolean,
-	sources:Record<string,Source>,topics:Record<string,{title:string,path:string,claims:string[],obstacle?:string,revisit?:string}>,
-	inbox:{title:string,url:string,claim:string,date:string,match:string[]}[]}
+	sources:Record<string,Source>,topics:Record<string,{title:string,path:string,claims:string[],obstacle?:string,revisit?:string}>}
 export type Data = {title:string, mode:string, git:boolean, files:Document[], claims:Claim[], reading:Reading, warnings:string[], inventoryErrors?:string[], revision:number,
 	reviews?:Batch|{error:string},
 	survey?:Survey,research?:Research,lean?:{current?:{claim:string,status:string},suspended?:{claim:string,reason:string,kind:string,until:string}[],debt:{id:string,uses:number}[]},
@@ -36,7 +35,9 @@ export function project_name(catalog:Catalog,root:string)
 	if(root===catalog.example&&root)return "内置示例"
 	return observation(catalog,root)?.alias||leaf(root)
 }
+export type Directory = {files:Document[], inventoryErrors:string[], warnings:string[]}
 export type Actions = {
+	directory?:Directory, directoryError?:string,
 	preview:boolean, data:Data, root:string, claim:Claim|undefined, pick:(id:string)=>void, go:(p:string)=>void,
 	open:(path:string)=>void, note:()=>void, refresh:()=>Promise<void>, notify:(s:string)=>void
 }

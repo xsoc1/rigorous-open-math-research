@@ -4,13 +4,13 @@
 
 2026-12-17. 先补有价值的旧成果, 优先后续依赖的前提. 保留成果时按原陈述实际跑 Lean, 检查类型和公理. 受阻用 lean --suspend 保存目标、原因和恢复条件, 不作已证前提. 可继续独立或明确条件性的探索. 调研和试算不要求形式化.
 
-自由选路. 首次调研后建立 docs/living-survey.md. 有实质变化才更新前沿、完整专题证明与综述相关节, 附记号和实际引文. 接续时留意外部进展, 先核原文再吸纳. mathdesk.cmd research 按章节同步, intake 可查本机日报. 见随包 references/living-research.md.
+自由选路. 首次调研后建立 docs/living-survey.md. 有实质变化才更新前沿、完整专题证明与综述相关节, 附记号和实际引文. 接续时留意外部进展, 先核原文再吸纳. mathdesk.cmd research 按章节同步, intake 可查本机日报, 获准联网调研时加 --refresh 更新公开副本. 见随包 references/living-research.md.
 
 本机材料放 research/work/local/, 其他私有文件用 research --local-only 逐项忽略. Git 仓只写一份综述, 同步后检查 research.github, README 链到 docs/survey-github.md. 获准发布才按路径选稿并核对公开原件.
 
 2026-12-17. 总览只介绍问题及其主要困难, 进展另记在接续页. 计算或证书用 purpose 说明其用途、输入、判定规则和未覆盖的推理. 暂无 Lean 或只完成局部代码时按研究稿处理, 整项交付须按原陈述核验与独审.
 
-2026-12-17. 按 math-writing 的数学写作规范, 在 state/overview.md 先用“## 研究目标”写出对象、量词与要证明的结论, 再用“## 数学背景”说明已知结果及缺口. 定义先于使用, 推导写明关键依据, 引用注明适用条件与原文位置. 不把日志和工作要求写进数学正文.
+2026-12-17. 按 math-writing 与工作流共用的研究规范 (references/research-standards.md), 在 state/overview.md 先用“## 研究目标”写出对象、量词与要证明的结论, 再用“## 数学背景”说明已知结果及缺口. 定义先于使用, 推导写明关键依据, 引用注明适用条件与原文位置. 不把日志和工作要求写进数学正文.
 
 保存有用材料时按具体问题或命题关联, 不等到归档. state/materials.json 格式为 {"schema":"mathdesk/materials-v1","items":[]}. 每项写项目相对路径 path、命题编号数组 claims、题名 title、用途与限制 usage, group 选文献、工具卡、复核、计算、实验数据、笔记、手稿或历史与实验. 同路径合并编号. 失效路线只供溯源. 证明、直接前提与复核证据另记. 2026-12-17: 模板增加随研究保存延伸阅读的约定.
 

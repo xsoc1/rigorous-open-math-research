@@ -103,15 +103,17 @@ python scripts/math_harness.py intake --project P --project Q --feed stories.js 
 python scripts/math_harness.py intake --project P --feed digest.sqlite3 --query "spectral gap" --save
 ```
 
-MathDesk 单文件版内置公开 math-frontier-digest. 在“数学日报”检索原文线索并更新本机副本.
-其 CLI 的 intake 可省去 --feed, brief 自动匹配近三日. 显式 --feed 优先于 MATH_RESEARCH_FEED,
-再用内置或更新后的公开副本. 命令行不联网更新, 独立插件没有副本时仍需指定来源.
+MathDesk 单文件版内置公开 math-frontier-digest, 仅供 Agent 本机匹配. brief 自动匹配近三日,
+intake 默认查本机全库. 显式 --feed 优先于 MATH_RESEARCH_FEED, 再用内置或更新后的公开副本.
+获准联网调研时用 intake --project P --refresh, 必要时更新一次固定公开地址的副本 (缓存一天).
+查询和项目不出机. 更新失败看 warning, 仍可查已有副本. 有显式来源或环境覆盖时不请求网络.
+独立插件没有副本时仍用 --feed. 候选不进入读者页面, 核实后再登记正式引用.
 
 只传获准互查的项目. 支持数学日报公开 stories.js (按 JSON 读, 不运行)、可信本机日报
 digest.sqlite3 (报道、候选及资料池) 或 JSON 数组, 每项有 date、title、url, 可附 text、version.
 从目标、主线、未解步骤、方法和旧障碍提取中英文词组, 按词组重合找候选. 相似不保证相关.
 来源日期只是收录线索. 可在宿主**进程**设置 `MATH_RESEARCH_FEED`, 使 CLI brief 只读匹配近三日,
-不由项目指定外部路径. 跨越较长停顿用 --since 覆盖缺失日期. 没有定时器或网络请求.
+不由项目指定外部路径. 跨越较长停顿用 --since 覆盖缺失日期. 没有定时器, 不加 --refresh 时不联网.
 
 默认只读. --save 把新线索放在各自的 .research-state/intake.json, 不写入引文及证明;
 按地址和版本或档期键去重. 复查后向 sources 写入该项 `lead` (取候选 key) 和判断:

@@ -1,5 +1,6 @@
 """Read-only delivery scope. Lists paths, never opens ignored files or writes a survey."""
 from collections import defaultdict
+from concurrent.futures import ThreadPoolExecutor
 import posixpath
 import re
 from urllib.parse import unquote, urlsplit
@@ -20,16 +21,28 @@ def folders(Paths):
 	return list(Group.items())
 
 
-def inventory(Root, Snapshot=None):
+def paths(Root, *Args):
+	return set(versions.git(Root,"ls-files","-z",*Args).split("\0"))-{""}
+
+
+def checks(Root, Pool):
+	# Independent, read-only Git listings. Tracked paths can still match later ignore rules.
+	return tuple(Pool.submit(paths,Root,Group,"--ignored","--exclude-standard") for Group in ("--others","--cached"))
+
+
+def inventory(Root, Snapshot=None, Checks=None):
 	HasGit = (Root/".git").exists()
 	Remote = set(Snapshot.remote) if Snapshot else set()
 	Ignored, New, Tracked, Matched = set(),set(),set(),set()
 	if(HasGit):
-		def paths(*Args):
-			return set(versions.git(Root,"ls-files","-z",*Args).split("\0"))-{""}
-		Ignored = paths("--others","--ignored","--exclude-standard")
-		# Existing tracked files still ship even when a later ignore rule matches.
-		Matched = paths("--cached","--ignored","--exclude-standard")
+		if(Checks is None):
+			with ThreadPoolExecutor(max_workers=2) as Pool:
+				Checks = checks(Root,Pool)
+				if(not Snapshot):
+					Pending = Pool.submit(paths,Root,"--others","--exclude-standard")
+					Tracked = paths(Root,"--cached")
+					New = Pending.result()
+		Ignored,Matched = (F.result() for F in Checks)
 		if(Snapshot):
 			Tracked = set(Snapshot.local)
 			for Name,Status in Snapshot.work.items():
@@ -39,9 +52,6 @@ def inventory(Root, Snapshot=None):
 					Tracked.discard(Name)
 				else:
 					Tracked.add(Name)
-		else:
-			New = paths("--others","--exclude-standard")
-			Tracked = paths("--cached")
 	return dict(git=HasGit,ignored=folders(Ignored-Remote),remote=folders(Remote),
 		tracked=folders(Tracked-Remote-Ignored-New),new=folders(New-Remote),
 		overlap=sorted(Ignored&Remote),matched=folders(Matched))
@@ -116,9 +126,9 @@ def survey(Root, Snapshot=None):
 	return Report
 
 
-def inspect(Root, Snapshot=None):
+def inspect(Root, Snapshot=None, Checks=None):
 	try:
-		Out = inventory(Root,Snapshot)
+		Out = inventory(Root,Snapshot,Checks)
 	except ERRORS as Error:
 		Out = dict(problem=str(Error)[:240],git=False,remote=folders(Snapshot.remote if Snapshot else []),
 			ignored=[],new=[],tracked=[],overlap=[],matched=[])
