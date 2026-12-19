@@ -2,7 +2,7 @@
 
 ## 2.24.1 (2026-12-20)
 
-When a Lean review separates the requested fix from the problem description, the handoff leads with the location and fix. Bundled with MathDesk 0.8.5.
+When a Lean review separates the requested fix from the problem description, the handoff leads with the location and fix. Pair with lean-verify 2.6.3. Bundled with MathDesk 0.8.5.
 
 ## 2.24.0 (2026-12-19)
 

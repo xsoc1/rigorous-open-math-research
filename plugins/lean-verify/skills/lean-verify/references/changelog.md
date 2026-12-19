@@ -1,5 +1,9 @@
 # Release history
 
+## 2.6.3 (2026-12-20)
+
+Use workflow 2.24.1 in a versioned Codex installation. The handoff can show the exact file, location and requested change from a Lean review.
+
 ## 2.6.2 (2026-12-19)
 
 Use workflow 2.23.0 from the versioned cache. Pending inputs belong in theorem hypotheses. The delivery check reads existing independent evidence; it does not award verification. After both reviews, seal can create missing parent directories for a new export.

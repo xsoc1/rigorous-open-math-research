@@ -1,6 +1,6 @@
 {
   "name": "lean-verify",
-  "version": "2.6.2",
+  "version": "2.6.3",
   "description": "Develop Lean proofs, verify exact declarations and prepare reviewed submissions with explicit external premises and full claim coverage.",
   "author": {
     "name": "xsoc1"

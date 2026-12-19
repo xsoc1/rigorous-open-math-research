@@ -42,7 +42,7 @@
 
 Git 项目保存研究索引时自动维护本机忽略规则和 [GitHub 版综述](skills/math-research-workflow/references/living-research.md#github). 只改一份正文, 不自动上传.
 
-需要协作时, 从[实际合入版本](skills/math-research-workflow/references/agent-review.md#integration)核对整合和复用范围. README 只作[仓库入口](skills/math-research-workflow/references/project-pages.md). 调研、试算和普通手记不加手续. CLI 配套 lean-verify 2.6.2, 无需 MCP 或后台服务.
+需要协作时, 从[实际合入版本](skills/math-research-workflow/references/agent-review.md#integration)核对整合和复用范围. README 只作[仓库入口](skills/math-research-workflow/references/project-pages.md). 调研、试算和普通手记不加手续. CLI 配套 lean-verify 2.6.3, 无需 MCP 或后台服务.
 
 命题绑定时自动显示[复核分级与附录](skills/math-research-workflow/references/result-record.md#review-appendix).
 用 `python scripts/result_record.py PROJECT --evidence ID` 查看外引原文、核验范围和公理, 不重新启动 Lean.
@@ -74,7 +74,7 @@ codex plugin marketplace add xsoc1/rigorous-open-math-research
 codex plugin add math-research-workflow@math-research
 ```
 
-以上安装市场已发布版本. 在 Codex 中使用 Lean 保存和续接时, 同时安装 `lean-verify@math-research` 2.6.2. 本地开发版以加载路径和版本为准.
+以上安装市场已发布版本. 在 Codex 中使用 Lean 保存和续接时, 同时安装 `lean-verify@math-research` 2.6.3. 本地开发版以加载路径和版本为准.
 建仓工具需要 Python 3.10+ 和支持 `git init --initial-branch` 的 Git.
 `validate_pipeline.py --project <目录>` 检查当前续接数据, 不证明数学正确性.
 `doctor.py` 可诊断安装与组件来源, 不作为日常研究的强制前置.
