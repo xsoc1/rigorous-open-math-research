@@ -210,6 +210,9 @@ def change(Root, Config, Form):
 
 
 def perform(Plan):
+	if(Plan["action"] in ("merge","updateBranch")):
+		import pr_actions
+		return pr_actions.perform(Plan)
 	Config = Plan["config"]
 	Repo = Config["repo"]
 	Action = Plan["action"]
@@ -311,8 +314,18 @@ def dispatch(Root, Request, Cache):
 		review_queue.refresh(Store,Config,Data)
 		Data["activity"] = activity(Data)
 		return Data
+	if(Op in ("upstream","fast-forward")):
+		import upstream
+		if(Op=="upstream"):
+			return upstream.inspect(Root,Config)
+		return upstream.apply(Root,Config,Request["confirmed"],Store)
 	if(Op in ("plan","send")):
-		Plan = change(Root,Config,Request["form"])
+		Form = Request["form"]
+		if(Form["action"] in ("merge","updateBranch")):
+			import pr_actions
+			Plan = pr_actions.inspect(Config,Form["number"],Form,Store)
+		else:
+			Plan = change(Root,Config,Form)
 		if(Op=="plan"):
 			return Plan
 		ensure(Plan==Request["confirmed"],"目标、版本或正文已变，请重新预览")

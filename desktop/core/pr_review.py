@@ -38,6 +38,8 @@ def github(Args, Body=None):
 			raise ValueError("GitHub 限流，已暂停自动刷新，请稍后重试")
 		if(any(S in Error for S in (b"timeout",b"dial tcp",b"connectex",b"network",b"eof",b"tls handshake"))):
 			raise ValueError("GitHub 暂时离线，保留上次同步结果")
+		if(b"409" in Error or b"405" in Error):
+			raise ValueError("分支已变化、存在冲突或仓库规则不允许，请刷新 PR")
 		if(b"422" in Error):
 			raise ValueError("GitHub 拒绝了请求，请核对分支、已有 PR 和操作权限")
 		raise ValueError("GitHub 请求未成功，请检查登录、仓库和权限")

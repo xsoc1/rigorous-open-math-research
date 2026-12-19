@@ -13,6 +13,7 @@ import {use_directory} from "./directory"
 import {Workspace} from "./workspace"
 import {Copy,Blocks,ArrowLeftRight} from "lucide-react"
 import {Board} from "./board"
+import {AppUpdate,BuildLabel} from "./updates"
 import {Collab,ReviewSeed} from "./collab"
 import {GitPullRequest,BookOpen,UsersRound,CircleDot,Activity,MessageSquare} from "lucide-react"
 import {SurveyView} from "./survey"
@@ -28,11 +29,11 @@ const pages=[
 	{id:"delivery",label:"交付核对",icon:PackageCheck,section:"复核"},{id:"reviews",label:"批量审稿",icon:ClipboardList},
 	{id:"workspace",label:"本地与 GitHub",icon:ArrowLeftRight,section:"版本"},{id:"git",label:"版本历史",icon:GitBranch}
 ]
-function Brand()
+function Brand({open}:{open:()=>void})
 {
 	return <div className="brand"><svg viewBox="-24 -24 48 48" aria-hidden="true">
 		{[0,60,120].map(a=><ellipse key={a} rx="19" ry="8" fill="none" stroke="currentColor" strokeWidth="1.65" transform={"rotate("+a+")"}/>)}
-		<circle r="3" fill="#f2c26e"/></svg>MathDesk</div>
+		<circle r="3" fill="#f2c26e"/></svg><span>MathDesk<BuildLabel open={open}/></span></div>
 }
 
 function Toolkit({api,close}:{api:Actions,close:()=>void})
@@ -209,7 +210,7 @@ function App()
 	const api:Actions={preview,directory,directoryError:problem,data:data!,claim:data?.claims.find(c=>c.id===key)||data?.claims[0],pick,root,open,go:navigate,refresh:()=>refresh(),note:()=>setModal("note"),notify:setNotice}
 	return <div className="shell">
 		<aside className="rail">
-			<Brand/>
+			<Brand open={()=>setModal("update")}/>
 			<button className="project" title={root} onClick={()=>setModal("projects")}><FolderOpen/><span>{project||"选择项目"}</span><ChevronDown/></button>
 			<div className="section">项目目录<button title="内置研究插件" disabled={!data} onClick={()=>setModal("kit")}><Blocks/>插件</button></div>
 			<nav aria-label="项目目录">{pages.map(({id,label,icon:Icon,section})=><div key={id}>
@@ -254,6 +255,7 @@ function App()
 				{error&&<p className="alert">{error}</p>}
 				<button className="primary" disabled={loading}>建立项目</button>
 			</form></Modal>}
+		{modal==="update"&&<AppUpdate root={catalog.example||root} close={close}/>}
 		{modal==="projects"&&<Modal title="切换研究项目" close={close}>
 			{error&&<p className="alert">{error}</p>}
 			{[...new Set([...catalog.roots,catalog.example])].filter(Boolean).map(r=><button key={r} className="asset" disabled={loading} onClick={()=>load(r)}>

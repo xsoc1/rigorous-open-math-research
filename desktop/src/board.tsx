@@ -1,5 +1,5 @@
 import {useEffect,useRef,useState} from "react"
-import {BookOpen,Check,CircleDot,Copy,GitPullRequest,Github,MessageSquare,Plus,RefreshCw,Send,Unplug} from "lucide-react"
+import {BookOpen,Check,CircleDot,Copy,GitMerge,GitPullRequest,Github,MessageSquare,Plus,RefreshCw,Send,Unplug} from "lucide-react"
 import {Actions,call} from "./model"
 import {Markdown,Modal} from "./read"
 import type {ReviewSeed} from "./collab"
@@ -22,11 +22,11 @@ type Job=Partial<ReviewSeed>&{auto?:boolean,paused?:boolean,unchanged?:boolean,q
 	targets?:Record<string,{title:string,proof?:{path:string,locator:string}}>,
 	report?:{verdict:string,claim_results:{id:string,reason:string,verdict:string}[],findings:string[],limitations:string[]}}
 export type Feed={activity?:Record<string,{number:number,reason:string,tab:string}[]>,detail?:Item,items:Item[],at:number,more:boolean,jobs:Record<number,Job>}
-type Form={proposal?:boolean,action:string,number:number,title:string,body:string,ref:string}
-type Plan=Form&{config:Config,target?:Item,head?:string,base?:string}
+type Form={method?:string,head?:string,base?:string,proposal?:boolean,action:string,number:number,title:string,body:string,ref:string}
+type Plan=Form&{config:Config,target?:Item,source?:string,files?:number,decision?:string,review?:string,check?:string,methods?:string[],behind?:number}
 const pages:Record<string,string>={activity:"协作动态",issues:"研究问题",board:"研究贡献"}
 const states:Record<string,string>={SUCCESS:"通过",PENDING:"进行中",EXPECTED:"等待运行",ERROR:"运行错误",FAILURE:"未通过"}
-const verbs:Record<string,string>={issue:"新建议题",draft:"发起草稿 PR",comment:"发表评论",claim:"认领议题",close:"关闭议题",reopen:"重开议题",ready:"标记为可审阅"}
+const verbs:Record<string,string>={issue:"新建议题",draft:"发起草稿 PR",comment:"发表评论",claim:"认领议题",close:"关闭议题",reopen:"重开议题",ready:"标记为可审阅",merge:"合并 PR",updateBranch:"更新 PR 分支"}
 const verdicts:Record<string,string>={APPROVED:"建议通过",INCOMPLETE:"待补证",CHANGES_REQUIRED:"需修改",COMMENTED:"评论",DISMISSED:"已撤销",CHANGES_REQUESTED:"请求修改"}
 const when=(date:string)=>new Date(date).toLocaleString("zh-CN",{month:"numeric",day:"numeric",hour:"2-digit",minute:"2-digit"})
 const pull=(i:Item)=>i.__typename==="PullRequest"
@@ -40,6 +40,23 @@ function state(i:Item)
 function Who({c}:{c:Config})
 {
 	return <span className="gb-who">{c.account} · {c.visibility==="private"?"私有":c.visibility==="public"?"公开":"内部"} · {c.repo}</span>
+}
+
+function MergeSummary({plan,select}:{plan:Plan,select:(method:string)=>void})
+{
+	const merge=plan.action==="merge"
+	return <>
+		<dl className="revision-pair">
+			<dt>候选</dt><dd>{plan.source!==plan.config.repo?plan.source+":":""}{plan.ref}　<code>{plan.head?.slice(0,10)}</code></dd>
+			<dt>{merge?"目标":"引入"}</dt><dd>{plan.config.base}　<code>{plan.base?.slice(0,10)}</code></dd>
+			{merge?<><dt>交付检查</dt><dd>{plan.check==="success"?"两端版本匹配，检查通过":"仓库未启用 MathDesk 检查"}</dd>
+				<dt>审阅</dt><dd>{plan.decision==="APPROVED"?"GitHub 审阅已批准":plan.review==="APPROVED"?"委托报告建议通过":"请自行核对审阅记录"}</dd>
+				<dt>合并方式</dt><dd><select aria-label="合并方式" value={plan.method} onChange={e=>select(e.target.value)}>
+					{plan.methods?.map(m=><option key={m} value={m}>{m==="merge"?"保留原提交":"压缩为一个提交"}</option>)}
+				</select></dd></>:<><dt>主线新增</dt><dd>{plan.behind} 次提交</dd></>}
+		</dl>
+		<p className="merge-scope">{merge?"将 "+plan.files+" 个文件的改动合入 "+plan.config.base+"。本地文件夹需单独更新。":"将最新主线合入这个 PR 的候选分支。主线不变，更新后需重新检查与审阅。"}</p>
+	</>
 }
 
 export function Board({api,handoff,compareMerged,page}:{api:Actions,page:string,compareMerged:(n:number)=>void,handoff:(s:ReviewSeed)=>void})
@@ -62,6 +79,14 @@ export function Board({api,handoff,compareMerged,page}:{api:Actions,page:string,
 	const names=(keys:string[])=>keys.map(k=>variants?.find(v=>v.id===k)?.title||api.data.reading[k]?.title||k).join("、")
 	const pinned=d?{config,number:d.number,head:d.headRefOid,base:d.baseRefOid}:{}
 	const account=config?.account
+	const writable=["ADMIN","MAINTAIN","WRITE"].includes(config?.permission||"")
+	const branchAction=form?.action==="merge"||form?.action==="updateBranch"
+	function prepare(action:string){
+		if(!d||!config)return
+		const f={action,number:d.number,head:d.headRefOid,base:d.baseRefOid,body:"",title:"",ref:d.headRefName}
+		preview(undefined);edit(f)
+		void run(async()=>preview(await req<Plan>("plan",{config,form:f})))
+	}
 	const matches=(i:Item,f:string)=>f==="全部"||f==="议题"&&!pull(i)||f==="PR"&&pull(i)
 		||f==="与我有关"&&(i.author?.login===account||i.assignees.nodes.some(a=>a.login===account)||i.reviewRequests?.nodes.some(r=>r.requestedReviewer?.login===account))
 	const items=feed?.items.filter(i=>matches(i,filter))||[]
@@ -223,6 +248,10 @@ export function Board({api,handoff,compareMerged,page}:{api:Actions,page:string,
 						{!pull(d)&&d.state==="OPEN"&&!d.assignees.nodes.some(a=>a.login===account)&&reply("claim")}
 						{!pull(d)&&reply(d.state==="OPEN"?"close":"reopen")}
 						{pull(d)&&d.isDraft&&d.state==="OPEN"&&reply("ready")}
+						{pull(d)&&d.state==="OPEN"&&writable&&<>
+							{!d.isDraft&&<button className="primary" disabled={busy||!!problem} onClick={()=>prepare("merge")}><GitMerge/>合并 PR</button>}
+							<button className="link" disabled={busy||!!problem} onClick={()=>prepare("updateBranch")}>更新 PR 分支</button>
+						</>}
 						{d.state==="MERGED"&&<button className="primary" onClick={()=>compareMerged(d.number)}><BookOpen/>查看合入的结果</button>}
 						{reply("comment")}
 						{pull(d)&&d.state==="OPEN"&&<>
@@ -294,16 +323,24 @@ export function Board({api,handoff,compareMerged,page}:{api:Actions,page:string,
 			{form&&<Modal wide={!form.number} title={form.proposal?"研究提案":verbs[form.action]} close={close}>
 				<div className={"gb-form"+(form.proposal?" gb-proposal":"")}><Who c={config}/>
 					{form.number>0&&<b>#{form.number} · {d?.title}</b>}
-					{plan?<>{plan.head&&<p>{plan.ref} @ {plan.head.slice(0,10)} → {config.base} @ {plan.base?.slice(0,10)}</p>}
+					{plan?<>{branchAction?<MergeSummary plan={plan} select={method=>{
+						if(!busy){edit({...form,method});preview({...plan,method})}
+					}}/>:plan.head&&<p>{plan.ref} @ {plan.head.slice(0,10)} → {config.base} @ {plan.base?.slice(0,10)}</p>}
 						{plan.target?.headRefOid&&<p>候选 {plan.target.headRefOid.slice(0,10)} → {plan.target.baseRefName} @ {plan.target.baseRefOid.slice(0,10)}</p>}
 						{form.title&&<h3>{form.title}</h3>}{form.body&&<Markdown text={form.body}/>}
-						<div className="bar"><button disabled={busy} onClick={()=>preview(undefined)}>返回修改</button>
+						<div className="bar"><button disabled={busy} onClick={branchAction?close:()=>preview(undefined)}>{branchAction?"取消":"返回修改"}</button>
 						<button className="primary" disabled={busy} onClick={()=>run(async()=>{
-							const done=await req<{number:number}>("send",{config,form,confirmed:plan})
+							const done=await req<{number:number,merged?:string,baseChanged?:boolean,requested?:boolean}>("send",{config,form,confirmed:plan})
 							edit(undefined);preview(undefined)
 							if(!form.number){api.go(form.action==="draft"?"board":"issues");choose(form.action==="draft"?"PR":"议题")}
-							pick(done.number);reload();notify("GitHub 已回读 #"+done.number)
-						})}><Check/>确认{verbs[form.action]}</button></div></>:<>
+							pick(done.number);reload()
+							if(done.baseChanged)fail("已合并，但合入时目标发生变化。请立即核对合入的结果。")
+							else if(done.merged)notify("已合并 #"+done.number+" · "+done.merged.slice(0,9))
+							else if(done.requested)notify("GitHub 已接受更新请求，请等待新提交与检查结果")
+							else notify("GitHub 已回读 #"+done.number)
+						})}>{busy?<><RefreshCw className="spin"/>正在提交…</>:<><Check/>确认{verbs[form.action]}</>}</button></div></>:branchAction?
+						(busy?<p role="status"><RefreshCw className="spin"/> 正在核对提交与权限…</p>:
+						<button className="outline" onClick={()=>{close();reload()}}>返回并刷新 PR</button>):<>
 						{form.proposal&&<small>保留“研究提案：”前缀，写下要决定的数学问题。没有内容的段落可删。</small>}
 						{form.action==="draft"&&<label>已推送的候选分支 → {config.base}<input placeholder="branch 或 owner:branch" value={form.ref} onChange={e=>edit({...form,ref:e.target.value})}/></label>}
 						{!form.number&&<input aria-label="标题" placeholder={form.action==="draft"?"标题：这次改动解决了什么？":"议题标题"} value={form.title} onChange={e=>edit({...form,title:e.target.value})}/>}

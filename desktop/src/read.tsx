@@ -19,7 +19,7 @@ export function Modal({children,title,close,wide=false}:{children:ReactNode,titl
 		el.showModal()
 		return ()=>el.close()
 	},[])
-	return <dialog ref={ref} className={wide?"wide":""} aria-label={title} onCancel={e=>{e.stopPropagation();close()}}>
+	return <dialog ref={ref} className={wide?"wide":""} aria-label={title} onCancel={e=>{e.preventDefault();e.stopPropagation();close()}} aria-modal="true">
 		<div className="bar sticky"><h2>{title}</h2><button type="button" aria-label="关闭" onClick={close}><X/></button></div>
 		{children}
 	</dialog>

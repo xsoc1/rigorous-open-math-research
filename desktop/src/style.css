@@ -209,7 +209,7 @@ details[open] summary{margin-bottom:10px;color:var(--accent)}
 .rail .brand{margin-bottom:16px}
 .rail nav .section{padding:12px 13px 6px;color:var(--muted);font-size:13px}
 .rail nav button{margin-bottom:1px;padding-block:9px}
-@media(max-height:856px){
+@media(max-height:956px){
 	.shell .rail{padding-block:12px}
 	.shell .rail .brand{margin-bottom:12px}
 	.shell .rail nav .section{padding-block:9px 4px}
@@ -217,7 +217,7 @@ details[open] summary{margin-bottom:10px;color:var(--accent)}
 	.shell .rail>.section{padding-block:7px 4px}
 	.shell .rail>button:not(.project){padding-block:7px}
 }
-@media(max-height:746px){
+@media(max-height:813px){
 	.shell .rail{padding-block:9px}
 	.shell .rail .brand{margin-bottom:8px}
 	.shell .rail nav .section{padding-block:6px 3px}
@@ -226,7 +226,7 @@ details[open] summary{margin-bottom:10px;color:var(--accent)}
 	.shell .rail>.section{padding-block:2px}
 }
 
-@media(max-height:680px){
+@media(max-height:715px){
 	.shell .rail{padding-block:6px}
 	.shell .rail .brand{margin-bottom:5px;font-size:20px}
 	.rail .brand svg{height:29px;width:29px}

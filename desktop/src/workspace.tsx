@@ -7,6 +7,7 @@ import {Proposition} from "./links"
 import {Publication,PublicationView,SurveyCheck} from "./publication"
 import {MathChange,type Variant} from "./impact"
 import {PurposeLine} from "./standards"
+import {Upstream} from "./updates"
 import "./workspace.css"
 
 type Pin={head:string,branch:string,remote:string,merged:string,before:string,number:number}
@@ -200,13 +201,14 @@ export function Workspace({api,number}:{api:Actions,number:number})
 	return <div className="gb wv">
 		<div className="heading"><h1>{number?"PR #"+number+" 合入的成果":"本地与 GitHub"}</h1>
 			<div className="gb-actions">
-				{info&&<small>只读 · {new Date(info.at*1000).toLocaleTimeString()}</small>}
+				{info&&<small>对照于 {new Date(info.at*1000).toLocaleTimeString()}</small>}
+				{config&&<Upstream api={api} config={config} refresh={()=>refresh(t=>t+1)}/>}
 				{number>0&&<button className="link" onClick={()=>api.go("workspace")}>全部对照</button>}
 				{!number&&info?.pin.head&&config&&<button className="outline" title="复制仓库、版本与交付要求，交给外部助手；不推送" onClick={()=>copy(api,contribution({api,info,config,number}))}><Copy/>复制 PR 交接</button>}
 				<button className="outline" onClick={()=>api.go("board")}>{config===null?"关联 GitHub 仓库":"研究贡献"}</button>
 				{(info||scope||error)&&<button aria-label="重新对照" title="重新对照" onClick={()=>refresh(t=>t+1)}><RefreshCw/></button>}
 			</div></div>
-		<PurposeLine api={api} here="workspace">{number?"先核对这次合入改变了哪些命题，再检查原件和前提能否沿用。":"查看哪些材料只在本机、哪些已纳入 GitHub，以及两版综述是否一致。这里只比较，不会合并。"}</PurposeLine>
+		<PurposeLine api={api} here="workspace">{number?"先核对这次合入改变了哪些命题，再检查原件和前提能否沿用。":"对照本机材料和 GitHub，查看两版综述是否一致。用「检查上游」核对并更新本地主线。"}</PurposeLine>
 		{error&&<p className="alert">{error}</p>}
 		{(info||scope)?<>
 			<div className="gb-top pub-tabs"><div className="gb-tabs">
