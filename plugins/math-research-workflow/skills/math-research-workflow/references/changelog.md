@@ -1,5 +1,11 @@
 # Release history
 
+## 2.20.1 (2026-12-19)
+
+Pair with lean-verify 2.5.6 for the MathDesk 0.8.0 release and versioned
+Codex installs. The single-file runtime now resolves the verification,
+asset and Blueprint helpers without relying on system Python.
+
 ## 2.20.0 (2026-12-19)
 
 Share research writing standards and a worked example with math-writing and MathDesk. Match public leads only on the agent side. Keep brief and intake offline by default; use intake --refresh for the public archive during an authorized literature check. Pair with lean-verify 2.5.5 for versioned Codex installs.

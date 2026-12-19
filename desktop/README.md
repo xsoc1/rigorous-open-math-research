@@ -84,7 +84,7 @@
 
 “研究地图”在有标记时显示主线、前沿和全部. “交付核对”按直接引用次数列出待整项核验的结果,
 区分受阻分支、受争议引文影响的结果与独立验收. 研究中可用 lean --suspend / --resume
-保留原目标, 实际编译使用配套插件. intake 从指定本地资料中找线索, 不常驻抓取.
+保留原目标, 单文件版可从 `MathDesk.exe --cli lean --help` 查看核验参数, 实际编译使用项目的 Lean/Lake 工具链. intake 从指定本地资料中找线索, 不常驻抓取.
 
 ## 工作区与恢复
 
@@ -132,7 +132,7 @@
 .\build.ps1 -Work F:\tools\desk-build -Out F:\tools\desk-portable
 ```
 
-单独测试: 从仓库根执行 `py -3 -B -X utf8 -m unittest discover -s desktop/tests`, 图谱、阅读和审稿逻辑用 Node 22.6+ 执行 `node --experimental-strip-types --test desktop/tests/atlas.test.mjs desktop/tests/reading.test.mjs desktop/tests/review.test.mjs`. 工作区迁移与恢复在完成前端构建后用 `cargo test --locked --release --manifest-path src-tauri/Cargo.toml` 在构建目录测试. 仅分发输出目录旁的 .exe. 请在 Git 检出中构建; 打包只选 Git 索引内的插件和示例. 单文件发行前, 将环境变量 MATHDESK_TEST_PACKAGE 设为 --plugin-root 的输出目录, 运行 `cargo test --locked --release --manifest-path src-tauri/Cargo.toml bundled_reader -- --ignored` 验证四项插件入口、研究规范与桌面消息接口. 数学日报用上述助手命令行单独检查. 单独打包时用 `package.ps1` 指定 release 目录和全新的输出路径. 首次打包需要取得 Python 3.14.9 embeddable x64, 也可传 `-PythonZip` 指向已取得的官方包.
+单独测试: 从仓库根执行 `py -3 -B -X utf8 -m unittest discover -s desktop/tests`, 图谱、阅读和审稿逻辑用 Node 22.6+ 执行 `node --experimental-strip-types --test desktop/tests/atlas.test.mjs desktop/tests/reading.test.mjs desktop/tests/review.test.mjs`. 工作区迁移与恢复在完成前端构建后用 `cargo test --locked --release --manifest-path src-tauri/Cargo.toml` 在构建目录测试. 仅分发输出目录旁的 .exe. 请在 Git 检出中构建; 打包只选 Git 索引内的插件和示例. 单文件发行前, 将环境变量 MATHDESK_TEST_PACKAGE 设为 --plugin-root 的输出目录, 运行 `cargo test --locked --release --manifest-path src-tauri/Cargo.toml bundled_reader -- --ignored` 验证四项插件入口、研究规范与桌面消息接口. 打包脚本还会用随包 Python 检查 Lean 与工作流的配对、资产库与 Blueprint 等模块能否加载. 数学日报用上述助手命令行单独检查. 单独打包时用 `package.ps1` 指定 release 目录和全新的输出路径. 首次打包需要取得 Python 3.14.9 embeddable x64, 也可传 `-PythonZip` 指向已取得的官方包.
 
 ## 总览先读研究问题
 

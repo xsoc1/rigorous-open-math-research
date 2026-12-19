@@ -440,6 +440,19 @@ class DevelopControls(unittest.TestCase):
 		self.assertFalse(Result["exact_root_passed"], Result)
 		self.assertFalse(Result["verification"]["batch_current"])
 
+	def test_code_identity_preserves_folded_slice_bounds(self):
+		from lean_runtime import python_code_identity
+		# Simulate a folded constant even on older Python CI hosts.
+		Code = compile("x = None", "<slice>", "exec")
+		def identity(Value):
+			return python_code_identity(Code.replace(co_consts=(Value,)))
+		Expected = identity(slice(None, 3, 1))
+		self.assertEqual(Expected, identity(slice(None, 3, 1)))
+		for Other in (slice(0, 3, 1), slice(None, 4, 1), slice(None, 3, None), (None, 3, 1)):
+			self.assertNotEqual(Expected, identity(Other))
+		with self.assertRaisesRegex(ValueError, "unsupported Python code constant"):
+			identity(slice(None, object(), None))
+
 	def test_versioned_cache_uses_paired_workflow_not_a_stale_copy(self):
 		from lean_runtime import workflow_scripts
 		# Derive both install locations from the release manifests, not from

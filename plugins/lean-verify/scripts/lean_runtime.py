@@ -138,6 +138,9 @@ def python_code_identity(Value):
 			"names": list(Value.co_names), "variables": list(Value.co_varnames),
 			"free_variables": list(Value.co_freevars), "cell_variables": list(Value.co_cellvars),
 			"constants": [python_code_identity(Item) for Item in Value.co_consts]}
+	if(type(Value) is slice):
+		# CPython can fold a literal subscript into one co_consts entry.
+		return {"slice": [python_code_identity(Item) for Item in (Value.start, Value.stop, Value.step)]}
 	if(isinstance(Value, tuple)):
 		return {"tuple": [python_code_identity(Item) for Item in Value]}
 	if(isinstance(Value, frozenset)):
@@ -187,7 +190,7 @@ def workflow_scripts(Scripts):
 	"""Resolve the matching companion, never the newest arbitrary cache entry."""
 	Root = Scripts.parents[1]
 	if(Root.name == "lean-verify" and (Scripts.parent / ".codex-plugin/plugin.json").is_file()):
-		return Root.parent / "math-research-workflow" / "2.20.0" / "scripts"
+		return Root.parent / "math-research-workflow" / "2.20.1" / "scripts"
 	return Root / "math-research-workflow" / "scripts"
 
 

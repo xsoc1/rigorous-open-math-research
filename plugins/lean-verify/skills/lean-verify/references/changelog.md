@@ -1,5 +1,11 @@
 # Release history
 
+## 2.5.6 (2026-12-19)
+
+Handle literal slices embedded as Python code constants, preserving start,
+stop and step separately when checking loaded code. Pair with workflow
+2.20.1. Exact goals, axiom checks and review requirements are unchanged.
+
 ## 2.5.5 (2026-12-19)
 
 Resolve workflow 2.20.0 for atomic saves and durable jobs in a versioned

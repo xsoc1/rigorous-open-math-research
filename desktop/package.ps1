@@ -61,7 +61,20 @@ Copy-Item -LiteralPath "$Parent/LICENSE","$PSScriptRoot/mathdesk.cmd" -Destinati
 if(Test-Path "$PSScriptRoot/README.md"){
 	[IO.File]::WriteAllText("$Out/README.md",[IO.File]::ReadAllText("$PSScriptRoot/README.md").Replace("](../plugins/","](plugins/"))
 }
-@("python314.zip",".","..\core","..\plugins\math-research-workflow\scripts") | Set-Content "$Out/runtime/python314._pth" -Encoding ascii
+# Embedded Python ignores the working directory and PYTHONPATH. Only add
+# the bundled peer modules used by plugin scripts and their subprocesses.
+@(
+	"python314.zip"
+	"."
+	"..\core"
+	"..\plugins\math-research-workflow\scripts"
+	"..\plugins\lean-verify\scripts"
+	"..\plugins\manage-math-research-program\skills\manage-math-research-program\scripts"
+	"..\plugins\manage-math-research-program\skills\manage-math-research-program\assets\blueprint-accepted-knowledge\tools"
+	"..\plugins\math-research-workflow\skills\math-research-workflow\scripts"
+) | Set-Content "$Out/runtime/python314._pth" -Encoding ascii
+& "$Out/runtime/python.exe" -I -B -X utf8 -c "import lean_develop, research_assets, blueprint_query, performance_alert; lean_develop.workflow_module()"
+if($LASTEXITCODE){throw "Bundled plugin imports or Lean workflow pairing failed"}
 & "$Out/runtime/python.exe" -I -B -X utf8 -c "from pathlib import Path; import sys,research_notes,public_digest,yaml; public_digest.read(public_digest.BUNDLED); research_notes.apply(Path(sys.argv[1]).resolve(),{'sync':'*'})" "$Out/example"
 if($LASTEXITCODE){throw "Cannot prepare the built-in reader example"}
 & "$Out/runtime/python.exe" -I -B -X utf8 "$PSScriptRoot/notices.py" "$Out/third-party.txt" $Modules
@@ -75,6 +88,7 @@ $Target=[IO.Path]::GetFullPath($Target)
 $Payload=[IO.Path]::GetFullPath($Payload)
 $Icon=Join-Path $PSScriptRoot 'src-tauri/icons/icon.ico'
 $Source=Join-Path $PSScriptRoot 'Launcher.cs'
-& $Compiler /nologo /target:winexe /platform:x64 /optimize+ /codepage:65001 "/win32icon:$Icon" "/out:$Target" "/resource:$Payload,desk.zip" /r:System.IO.Compression.dll /r:System.IO.Compression.FileSystem.dll /r:System.Windows.Forms.dll $Source
+$Manifest=Join-Path $PSScriptRoot 'Launcher.manifest'
+& $Compiler /nologo /target:winexe /platform:x64 /optimize+ /codepage:65001 "/win32icon:$Icon" "/win32manifest:$Manifest" "/out:$Target" "/resource:$Payload,desk.zip" /r:System.IO.Compression.dll /r:System.IO.Compression.FileSystem.dll /r:System.Windows.Forms.dll $Source
 if($LASTEXITCODE){throw "Failed to build the single file launcher"}
 Get-Item -LiteralPath $Target | Select-Object FullName,Length
