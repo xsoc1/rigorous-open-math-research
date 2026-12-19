@@ -4,24 +4,28 @@ import {Actions,call} from "./model"
 import {Markdown,Modal} from "./read"
 import type {ReviewSeed} from "./collab"
 import "./board.css"
+import {MathChange,type Variant} from "./impact"
+import {Activity,CheckResults,type Checks} from "./activity"
 import {PurposeLine} from "./standards"
 
 export type Config={repo:string,account:string,visibility:string,base:string,permission:string,repository:number}
-type Status={config:Config|null,suggest:string,branch:{name:string,head:string},cli:boolean}
+type Status={template?:string,proposal?:{title:string,body:string},config:Config|null,suggest:string,branch:{name:string,head:string},cli:boolean}
 type Person={login:string}
 type Message={body:string,author:Person|null,createdAt?:string,submittedAt?:string,state?:string,commit?:{oid:string},url:string}
-type Item={__typename:string,number:number,title:string,body:string,url:string,state:string,updatedAt:string,author:Person|null,
+export type Item={__typename:string,mergedAt?:string,number:number,title:string,body:string,url:string,state:string,updatedAt:string,author:Person|null,
 	assignees:{nodes:Person[]},comments:{nodes:Message[],totalCount:number},reviews?:{nodes:Message[],totalCount:number},
 	latestReviews?:{nodes:Message[]},reviewRequests?:{nodes:{requestedReviewer:Person|null}[]},isDraft:boolean,reviewDecision:string,
-	headRefName:string,baseRefName:string,headRefOid:string,baseRefOid:string,changedFiles:number,
+	headRefName:string,baseRefName:string,headRefOid:string,baseRefOid:string,reportedBase?:string,changedFiles:number,
 	files?:{nodes:{path:string,additions:number,deletions:number,changeType:string}[]},
 	commits?:{totalCount:number,nodes:{commit:{messageHeadline:string,statusCheckRollup?:{state:string}}}[]}}
 type Job=Partial<ReviewSeed>&{auto?:boolean,paused?:boolean,unchanged?:boolean,queue?:string,path?:string,problem?:string,
-	report?:{verdict:string,claim_results:{id:string,reason:string}[]}}
-type Feed={detail?:Item,items:Item[],at:number,more:boolean,jobs:Record<number,Job>}
-type Form={action:string,number:number,title:string,body:string,ref:string}
+	targets?:Record<string,{title:string,proof?:{path:string,locator:string}}>,
+	report?:{verdict:string,claim_results:{id:string,reason:string,verdict:string}[],findings:string[],limitations:string[]}}
+export type Feed={activity?:Record<string,{number:number,reason:string,tab:string}[]>,detail?:Item,items:Item[],at:number,more:boolean,jobs:Record<number,Job>}
+type Form={proposal?:boolean,action:string,number:number,title:string,body:string,ref:string}
 type Plan=Form&{config:Config,target?:Item,head?:string,base?:string}
-type Variant={id:string,title:string,text:string,needs:string[],before:string,changed:boolean,added:boolean}
+const pages:Record<string,string>={activity:"协作动态",issues:"研究问题",board:"研究贡献"}
+const states:Record<string,string>={SUCCESS:"通过",PENDING:"进行中",EXPECTED:"等待运行",ERROR:"运行错误",FAILURE:"未通过"}
 const verbs:Record<string,string>={issue:"新建议题",draft:"发起草稿 PR",comment:"发表评论",claim:"认领议题",close:"关闭议题",reopen:"重开议题",ready:"标记为可审阅"}
 const verdicts:Record<string,string>={APPROVED:"建议通过",INCOMPLETE:"待补证",CHANGES_REQUIRED:"需修改",COMMENTED:"评论",DISMISSED:"已撤销",CHANGES_REQUESTED:"请求修改"}
 const when=(date:string)=>new Date(date).toLocaleString("zh-CN",{month:"numeric",day:"numeric",hour:"2-digit",minute:"2-digit"})
@@ -30,6 +34,7 @@ function state(i:Item)
 {
 	if(i.state!=="OPEN")return i.state==="MERGED"?"已合并":"已关闭"
 	if(!pull(i))return i.assignees.nodes.length?"已认领":"待认领"
+	if(i.reportedBase&&!i.isDraft&&i.reviewDecision!=="CHANGES_REQUESTED")return "待核对新基线"
 	return i.isDraft?"草稿":verdicts[i.reviewDecision]||"待审阅"
 }
 function Who({c}:{c:Config})
@@ -37,20 +42,24 @@ function Who({c}:{c:Config})
 	return <span className="gb-who">{c.account} · {c.visibility==="private"?"私有":c.visibility==="public"?"公开":"内部"} · {c.repo}</span>
 }
 
-export function Board({api,handoff,compareMerged}:{api:Actions,compareMerged:(n:number)=>void,handoff:(s:ReviewSeed)=>void})
+export function Board({api,handoff,compareMerged,page}:{api:Actions,page:string,compareMerged:(n:number)=>void,handoff:(s:ReviewSeed)=>void})
 {
 	const {root,notify}=api
 	const req=<T,>(op:string,args:object={})=>call<T>(root,"board-"+op,args)
 	const [status,load]=useState<Status>(),[config,connect]=useState<Config|null>(null),[repo,type]=useState(""),[found,inspect]=useState<Config>()
-	const [feed,display]=useState<Feed>(),[cursor,pick]=useState(0),[filter,choose]=useState("全部"),[limit,extend]=useState(25)
+	const activity=page==="activity", defaultFilter=page==="issues"?"议题":page==="board"?"PR":"全部"
+	const [feed,display]=useState<Feed>(),[cursor,pick]=useState(0),[filter,choose]=useState(defaultFilter),[limit,extend]=useState(25)
 	const [problem,warn]=useState(""),[error,fail]=useState(""),[busy,block]=useState(false),[syncing,spin]=useState(false)
 	const [form,edit]=useState<Form>(),[plan,preview]=useState<Plan>(),[tick,refresh]=useState(0),[unbind,confirm]=useState(false)
 	const [tab,view]=useState("overview"),[variants,compare]=useState<Variant[]>(),[keys,check]=useState<string[]>([])
-	const [goal,standard]=useState("research"),[auto,repeat]=useState(false),[diff,showFile]=useState<{name:string,head:string,base:string}>()
+	const [goal,standard]=useState("research"),[auto,repeat]=useState(false),[diff,showFile]=useState<{name:string,head:string,base:string,loc?:string}>()
+	const [checks,setChecks]=useState<Checks>(), [expanded,expand]=useState(false)
+	const focus=useRef<{number:number,tab:string}|null>(null)
 	const sequence=useRef(0),initial=useRef(0)
 	const selected=cursor||feed?.detail?.number||0
 	const d=feed?.detail?.number===selected?feed.detail:undefined
 	const job=feed?.jobs[selected]
+	const names=(keys:string[])=>keys.map(k=>variants?.find(v=>v.id===k)?.title||api.data.reading[k]?.title||k).join("、")
 	const pinned=d?{config,number:d.number,head:d.headRefOid,base:d.baseRefOid}:{}
 	const account=config?.account
 	const matches=(i:Item,f:string)=>f==="全部"||f==="议题"&&!pull(i)||f==="PR"&&pull(i)
@@ -68,7 +77,7 @@ export function Board({api,handoff,compareMerged}:{api:Actions,compareMerged:(n:
 		return ()=>{live=false}
 	},[root])
 	useEffect(()=>{
-		if(!config||busy||form||unbind)return
+		if(!config||busy||form||unbind||diff)return
 		const token=++sequence.current
 		let live=true,running=false,retries=0,paused=false
 		let timer:ReturnType<typeof setTimeout>
@@ -98,17 +107,59 @@ export function Board({api,handoff,compareMerged}:{api:Actions,compareMerged:(n:
 		sync()
 		document.addEventListener("visibilitychange",sync)
 		return ()=>{live=false;clearTimeout(timer);document.removeEventListener("visibilitychange",sync)}
-	},[config,cursor,limit,tick,busy,!!form,unbind])
-	useEffect(()=>{view("overview");compare(undefined);showFile(undefined);check([]);repeat(false);standard("research")},[selected,d?.headRefOid,d?.baseRefOid,d?.state])
+	},[config,cursor,limit,tick,busy,!!form,unbind,!!diff])
+	useEffect(()=>{choose(defaultFilter)},[defaultFilter])
+	useEffect(()=>{
+		if(!feed||activity||busy||form||items.length===0||items.some(i=>i.number===selected)||cursor&&!d||d&&matches(d,filter))return
+		pick(items[0].number)
+	},[feed,filter,page,cursor,busy,!!form])
+	useEffect(()=>{
+		const target=focus.current
+		const next=target?.number===selected?target.tab:"overview"
+		view(next);compare(undefined);showFile(undefined);check([]);repeat(false);standard("research");setChecks(undefined);expand(false)
+		if(d&&target?.number===selected&&!activity){
+			focus.current=null
+			if(next==="checks")void loadChecks()
+		}
+	},[selected,d?.number,d?.headRefOid,d?.baseRefOid,d?.state,activity])
+	function jump(item:Item,tab:string)
+	{
+		focus.current={number:item.number,tab}
+		fail("");pick(item.number);api.go(pull(item)?"board":"issues")
+	}
+	async function loadChecks(){
+		view("checks")
+		await run(async()=>setChecks(await req<Checks>("checks",pinned)))
+	}
+	async function openFile(name:string,loc?:string){
+		await run(async()=>{
+			const r=await req<{head:string,base:string}>("diff",{...pinned,path:name})
+			showFile({name,...r,loc})
+		})
+	}
+	async function changes(){
+		view("review")
+		if(variants)return
+		await run(async()=>{
+			const v=await req<Variant[]>("compare",pinned)
+			compare(v);check(v.filter(t=>t.changed&&t.eligible).map(t=>t.id))
+		})
+	}
+	useEffect(()=>{
+		if(!diff?.loc)return
+		const token=requestAnimationFrame(()=>document.querySelector("dialog[open] .gb-diff [data-proof-start]")?.scrollIntoView({block:"center"}))
+		return ()=>cancelAnimationFrame(token)
+	},[diff])
 	function compose(action:string)
 	{
-		const draft=action==="draft"
+		const draft=action==="draft",proposal=action==="proposal"
 		preview(undefined);fail("")
-		edit({action,number:draft||action==="issue"?0:selected,title:draft&&d&&!pull(d)?d.title:"",
-			body:draft?(d&&!pull(d)?"关联 #"+d.number+"\n\n":"")+"**改变的结论**\n\n**证明与复核范围**\n\n**请核对的地方**\n":"",ref:status?.branch.name||""})
+		const branch=status?.branch.name
+		edit({action:proposal?"issue":action,proposal,number:draft||proposal||action==="issue"?0:selected,title:proposal?status?.proposal?.title||"研究提案：":"",
+			body:draft?status?.template||"":proposal?status?.proposal?.body||"":"",ref:branch&&branch!==config?.base?branch:""})
 	}
 	function close(){if(!busy){edit(undefined);preview(undefined);fail("");confirm(false)}}
-	function reset(){initial.current=0;display(undefined);warn("");pick(0);choose("全部");extend(25)}
+	function reset(){initial.current=0;display(undefined);warn("");pick(0);choose(defaultFilter);extend(25)}
 	async function copy(text:string){
 		try{await navigator.clipboard.writeText(text);notify("已复制")}catch{fail("无法写入剪贴板："+text)}
 	}
@@ -117,14 +168,16 @@ export function Board({api,handoff,compareMerged}:{api:Actions,compareMerged:(n:
 	const last=d?.commits?.nodes.at(-1)?.commit
 	const jobTitle=job?.problem?"需核对":job?.paused?"已暂停":job?.unchanged?"原件未变，未重复送审":job?.report?verdicts[job.report.verdict]:"待外部审阅"
 	return <div className="gb">
-		<div className="heading"><div><h1>议题与 PR</h1>{config&&<Who c={config}/>}</div>
+		<div className="heading"><div><h1>{pages[page]}</h1>{config&&<Who c={config}/>}</div>
 			{config&&<div className="gb-actions">
-				<button className="outline" disabled={busy||!!problem} onClick={()=>compose("issue")}><Plus/>新建议题</button>
-				<button className="primary" disabled={busy||!!problem} onClick={()=>compose("draft")}><GitPullRequest/>发起草稿 PR</button>
+				{page!=="board"&&<button className="outline" disabled={busy||!!problem} onClick={()=>compose("issue")}><Plus/>新建议题</button>}
+				{page!=="board"&&<button className={page==="issues"?"primary":"outline"} disabled={busy||!!problem} onClick={()=>compose("proposal")}><MessageSquare/>研究提案</button>}
+				{(page!=="issues"||d&&!pull(d))&&<button className={page==="issues"?"outline":"primary"} disabled={busy||!!problem} onClick={()=>compose("draft")}><GitPullRequest/>发起草稿 PR</button>}
 			</div>}
 		</div>
-		<PurposeLine api={api} here="board">在议题里讨论问题。要把一份修改合入主线，先推送分支，再发起拉取请求（PR）。</PurposeLine>
+		<PurposeLine api={api} here={page}>{activity?"从提案、贡献和审阅记录中查看进度。选择一项，回到原讨论或证明。":page==="issues"?"用议题提出缺口或认领问题。需要共同选择路线时，再发研究提案。":"对照陈述、证明和前提的变化。修改原分支即可更新同一份 PR。"}</PurposeLine>
 		{error&&!form&&!unbind&&<p className="alert" role="alert">{error}</p>}
+		{activity&&!config&&status&&<Activity api={api} jump={jump} more={()=>{}} limit={limit} busy={busy}/>}
 		{!status&&!error?<p role="status">正在读取项目连接…</p>:!config?<section className="panel gb-connect">
 			<h2><Github/>连接 GitHub 仓库</h2>
 			<p>选择与这个文件夹对应的仓库。确认后，可查看讨论、认领问题和跟进合入进度。</p>
@@ -135,18 +188,20 @@ export function Board({api,handoff,compareMerged}:{api:Actions,compareMerged:(n:
 				<small>{status&&!status.cli?"请先安装 GitHub CLI 并使用 gh auth login 登录。":"仅本项目启用。不会上传本地文件，也不会切换分支。"}</small>}
 		</section>:<>
 			<div className="gb-top">
-				<div className="gb-tabs">{["全部","与我有关","PR","议题"].map(f=><button key={f} aria-pressed={filter===f} onClick={()=>{
+				{activity?<div className="gb-actions"><button className="link" onClick={()=>api.go("issues")}>全部问题</button>
+					<button className="link" onClick={()=>api.go("board")}>全部贡献</button></div>:
+				<div className="gb-tabs">{[defaultFilter,"与我有关","全部"].map(f=><button key={f} aria-pressed={filter===f} onClick={()=>{
 					choose(f)
 					const next=feed?.items.find(i=>matches(i,f))
 					if(next&&next.number!==selected&&(!d||!matches(d,f)))pick(next.number)
-				}}>{f}</button>)}</div>
+				}}>{f==="PR"?"拉取请求":f==="议题"?"议题与提案":f}</button>)}</div>}
 				<div className="gb-actions"><button className="link" onClick={()=>api.go("workspace")}>对照本地与 GitHub</button><small>{feed?"上次同步 "+new Date(feed.at*1000).toLocaleTimeString():"同步中"} · {problem?"需重试":"每 30 秒更新"}</small>
 					<button title="刷新 GitHub" aria-label="刷新 GitHub" onClick={reload} disabled={busy||syncing}><RefreshCw className={syncing?"spin":""}/></button>
 					<button aria-label="断开连接" title="断开连接" disabled={busy} onClick={()=>confirm(true)}><Unplug/></button></div>
 			</div>
 			{problem&&<p className="alert">{problem} <button onClick={()=>{initial.current=0;pick(0);reload()}}>重新读取</button></p>}
 			{busy&&!form&&<div role="status" className="gb-info">正在核对远端资料…</div>}
-			<div className="gb-grid">
+			{activity?<>{!feed&&!problem&&<p role="status">正在同步提案和贡献…</p>}<Activity api={api} feed={feed} jump={jump} more={()=>extend(limit+25)} limit={limit} busy={busy}/></>:<div className="gb-grid">
 				<aside className="gb-list">
 					{items.map(i=><button key={i.number} aria-pressed={i.number===selected} disabled={busy} onClick={()=>{fail("");pick(i.number)}}>
 						{pull(i)?<GitPullRequest/>:<CircleDot/>}<span><b>{i.title}</b>
@@ -160,8 +215,9 @@ export function Board({api,handoff,compareMerged}:{api:Actions,compareMerged:(n:
 						<button className="link" onClick={()=>copy(d.url)}><Copy/>复制链接</button></div>
 					<h2>{d.title}</h2>
 					<small>{d.author?.login||"原作者"} · 最后更新 {when(d.updatedAt)}{d.assignees.nodes.length>0?" · 负责人 "+d.assignees.nodes.map(a=>a.login).join("、"):""}</small>
-					{pull(d)&&<div className="gb-progress"><span>{d.headRefName} → {d.baseRefName}</span>
-						<small>{d.headRefOid.slice(0,9)} · {d.commits?.totalCount} 次提交 · {d.changedFiles} 个文件 · CI {last?.statusCheckRollup?.state||"无记录"}</small>
+					{pull(d)&&<div className="gb-progress"><span>{d.headRefName} → {d.baseRefName} · {d.baseRefOid.slice(0,9)}</span>
+						<small>{d.headRefOid.slice(0,9)} · {d.commits?.totalCount} 次提交 · {d.changedFiles} 个文件
+							{d.reportedBase?" · 目标分支已更新，请按新基线核对交付。":" · CI "+(states[last?.statusCheckRollup?.state||""]||"无记录")}</small>
 						{last?.messageHeadline}<br/>{job&&<button className="link" onClick={()=>view("review")}>独立审阅 · {jobTitle}</button>}</div>}
 					<div className="gb-actions gb-toolbar">
 						{!pull(d)&&d.state==="OPEN"&&!d.assignees.nodes.some(a=>a.login===account)&&reply("claim")}
@@ -169,47 +225,53 @@ export function Board({api,handoff,compareMerged}:{api:Actions,compareMerged:(n:
 						{pull(d)&&d.isDraft&&d.state==="OPEN"&&reply("ready")}
 						{d.state==="MERGED"&&<button className="primary" onClick={()=>compareMerged(d.number)}><BookOpen/>查看合入的结果</button>}
 						{reply("comment")}
-						{pull(d)&&d.state==="OPEN"&&<button className="link" onClick={()=>view("review")}><Send/>委托审阅</button>}
+						{pull(d)&&d.state==="OPEN"&&<>
+							<button className="link" disabled={busy||!!problem} onClick={changes}><BookOpen/>数学差异</button>
+							<button className="link" onClick={()=>view("review")}><Send/>委托审阅</button>
+						</>}
 					</div>
-					<div className="gb-sections">{[["overview","正文"],["chat","讨论 · "+((d.comments?.totalCount||0)+(d.reviews?.totalCount||0))],...(pull(d)?[...(d.state==="OPEN"?[["changes","文件改动"]]:[]),["review","审阅任务"]]:[])].map(([k,t])=>
-						<button key={k} aria-pressed={tab===k} onClick={()=>view(k)}>{t}</button>)}</div>
+					<div className="gb-sections">{[["overview","正文"],["chat","讨论 · "+((d.comments?.totalCount||0)+(d.reviews?.totalCount||0))],...(pull(d)?[...(d.state==="OPEN"?[["changes","文件改动"],["checks","交付检查"]]:[]),["review","审阅任务"]]:[])].map(([k,t])=>
+						<button key={k} aria-pressed={tab===k} disabled={busy} onClick={()=>k==="checks"?loadChecks():view(k)}>{t}</button>)}</div>
 					{tab==="overview"&&<Markdown text={d.body||"尚未填写正文。"} />}
 					{tab==="chat"&&<>{chat.length===0&&<p>暂无讨论。</p>}{chat.map(c=><article key={c.url}><b>{c.author?.login}　{c.state&&verdicts[c.state]}</b>
 						<small>{when(c.createdAt||c.submittedAt||"")} {c.commit&&" · "+c.commit.oid.slice(0,9)}</small>
 						<Markdown text={c.body||"无附言"}/></article>)}
 						{(d.comments.totalCount>25||(d.reviews?.totalCount||0)>15)&&<small>仅显示最近 25 条评论和 15 次审阅。</small>}</>}
+					{tab==="checks"&&checks&&<CheckResults result={checks} api={api} open={openFile}/>}
 					{tab==="changes"&&<>
-						{d.files?.nodes.map(f=><button key={f.path} className="gb-file" disabled={busy||!!problem} onClick={()=>run(async()=>{
-							const r=await req<{head:string,base:string}>("diff",{...pinned,path:f.path})
-							showFile({name:f.path,...r})
-						})}><span>{f.path}</span><small>+{f.additions}　−{f.deletions}</small></button>)}
+						{d.files?.nodes.map(f=><button key={f.path} className="gb-file" disabled={busy||!!problem} onClick={()=>openFile(f.path)}><span>{f.path}</span><small>+{f.additions}　−{f.deletions}</small></button>)}
 						{d.changedFiles>60&&<small>只列出前 60 个文件。</small>}
-						{diff&&<div className="gb-diff"><b>{diff.name}</b><small>各预览前 6 万字符 · 不执行远端代码</small>
-							{(["head","base"] as const).map(k=><details key={k} open={k==="head"}><summary>{k==="head"?"候选稿":"基线"}</summary>
-								{diff.name.endsWith(".md")?<Markdown text={diff[k]||"该版本无此原件"}/>:<pre>{diff[k]||"该版本无此原件"}</pre>}</details>)}</div>}
+
 					</>}
 					{tab==="review"&&<>
 						{job&&<div className="gb-progress"><b>{jobTitle} · {job.auto?"跟随新稿":"单次"}</b>
 							{job.problem&&<p>{job.problem}</p>}
 							{job.path&&<small>只读委托 · 未经独立身份核对的报告仅作建议</small>}
-							{job.report?.claim_results.map(v=><p key={v.id}>{v.reason}</p>)}
+							{job.report?.claim_results.map(v=>{
+								const target=job.targets?.[v.id], file=target?.proof||variants?.find(i=>i.id===v.id)?.proof
+								return <div key={v.id}><b>{target?.title||names([v.id])} · {verdicts[v.verdict]}</b>
+									<p>{v.reason}</p>{file&&<button className="link" disabled={busy||!!problem}
+										onClick={()=>openFile(file.path,file.locator)}>查阅对应证明</button>}</div>
+							})}
+							{job.report&&[...new Set([...job.report.findings,...job.report.limitations])].map(s=><p key={s} className="alert">{s}</p>)}
 							{job.path&&<div className="gb-actions"><button onClick={()=>copy(job.path!)}>复制审阅包路径</button>
 								<button onClick={()=>copy(job.queue!)}>复制队列路径</button>
 								<button className="link" disabled={busy||!!problem} onClick={()=>run(async()=>handoff(await req<ReviewSeed>("handoff",{...pinned,packet:job.packet})))}>在本地核对报告</button></div>}
 							<button disabled={busy} onClick={()=>run(async()=>{await req("cancel",pinned);reload()})}>停止委托</button></div>}
 						{d.state==="OPEN"&&<>
-							<p>按本次提交读取远端命题和前提。只为外部审阅人准备材料，不运行模型或自动发帖。</p>
-							{!variants?<button className="outline" disabled={busy||!!problem} onClick={()=>run(async()=>{
-								const v=await req<Variant[]>("compare",{...pinned,paths:d.files?.nodes.map(f=>f.path)||[]})
-								compare(v);check(v.filter(t=>t.changed).map(t=>t.id))
-							})}><BookOpen/>读取命题与变动</button>:<>
-								{!variants.length&&<p>未找到有证明的命题。</p>}
-								{variants.map(v=><div key={v.id} className="gb-claim">
-									<label className="inline"><input type="checkbox" checked={keys.includes(v.id)} onChange={()=>check(keys.includes(v.id)?keys.filter(k=>k!==v.id):[...keys,v.id])}/><b>{v.title}</b>
-										<small>{v.added?"新增":v.changed?"有变更":"前版本已有"}</small></label>
-									<Markdown text={v.text}/>{v.before&&<details><summary>基线陈述</summary><Markdown text={v.before}/></details>}</div>)}
+							{!variants?<button className="outline" disabled={busy||!!problem} onClick={changes}><BookOpen/>读取命题与变动</button>:<>
+								<div className="gb-delta-head">
+									<b>数学差异</b><small>涉及 {variants.filter(v=>v.changed).length} 项 · 已选 {keys.length} 项送审</small>
+								</div>
+								{!variants.some(v=>v.changed)&&<p>本次没有发现命题或证明依据的变化。</p>}
+								{variants.filter(v=>v.changed||expanded).map(v=><div key={v.id} className="gb-claim">
+									<label className="inline">{v.eligible&&<input type="checkbox" aria-label={"送审："+v.title} checked={keys.includes(v.id)}
+										onChange={()=>check(keys.includes(v.id)?keys.filter(k=>k!==v.id):[...keys,v.id])}/>}<b>{v.title}</b></label>
+									<MathChange change={v} names={names} openProof={openFile}/>
+								</div>)}
+								{variants.some(v=>!v.changed)&&<button className="link" onClick={()=>expand(!expanded)}>{expanded?"收起未变命题":"另选未变命题 · "+variants.filter(v=>!v.changed).length}</button>}
 								<select aria-label="送审要求" value={goal} onChange={e=>standard(e.target.value)}><option value="research">研究稿</option><option value="formal">正式成果</option><option value="strict">严格核验</option></select>
-								{!d.isDraft&&<label className="inline"><input type="checkbox" checked={auto} onChange={e=>repeat(e.target.checked)}/>本页同步时，新提交或基线变动自动重新送审</label>}
+								{!d.isDraft&&<label className="inline"><input type="checkbox" checked={auto} onChange={e=>repeat(e.target.checked)}/>跟随此 PR：只重新送审所选项中依据变动的命题。目标分支变化时重新核对全部所选项。</label>}
 								<button className="primary" disabled={busy||!keys.length||!!problem} onClick={()=>run(async()=>{
 									const j=await req<Job>("watch",{...pinned,selected:keys,goal,auto})
 									display(v=>v&&({...v,jobs:{...v.jobs,[selected]:j}}));compare(undefined);notify("已备好审阅包")
@@ -218,27 +280,38 @@ export function Board({api,handoff,compareMerged}:{api:Actions,compareMerged:(n:
 						</>}
 					</>}
 				</section>:<section className="gb-empty">{problem?"请重新读取 GitHub":syncing?"正在读取讨论与提交…":!feed?.items.length?"还没有协作记录。可以先建一条议题，写下需要核对的命题。":!items.length?"没有符合筛选条件的事项。":"从左侧选择议题或 PR"}</section>}
-			</div>
+			</div>}
 			{unbind&&<Modal title="断开项目连接" close={close}>
 				<p>停止同步和后续复审。已保存的本地历史和 GitHub 内容不变。</p>
 				{error&&<p className="alert">{error}</p>}
 				<button className="primary" disabled={busy} onClick={()=>run(async()=>{await req("disconnect",{config});reset();connect(null);confirm(false);inspect(undefined)})}>确认断开</button>
 			</Modal>}
-			{form&&<Modal title={verbs[form.action]} close={close}>
-				<div className="gb-form"><Who c={config}/>
+			{diff&&<Modal title="原件对照" wide close={()=>showFile(undefined)}>
+				<div className="gb-diff"><b>{diff.name} {diff.loc}</b><small>　各显示前 6 万字符</small>
+					{(["head","base"] as const).map(k=><details key={k} open={k==="head"||!diff.head}><summary>{k==="head"?"候选稿":"目标分支"}</summary>
+						{diff.name.endsWith(".md")?<Markdown text={diff[k]||"该版本无此原件"} line={k==="head"?Number(diff.loc?.match(/^L(\d+)/)?.[1])||undefined:undefined}/>:<pre>{diff[k]||"该版本无此原件"}</pre>}</details>)}</div>
+			</Modal>}
+			{form&&<Modal wide={!form.number} title={form.proposal?"研究提案":verbs[form.action]} close={close}>
+				<div className={"gb-form"+(form.proposal?" gb-proposal":"")}><Who c={config}/>
 					{form.number>0&&<b>#{form.number} · {d?.title}</b>}
 					{plan?<>{plan.head&&<p>{plan.ref} @ {plan.head.slice(0,10)} → {config.base} @ {plan.base?.slice(0,10)}</p>}
-						{form.title&&<h3>{form.title}</h3>}{form.body&&<pre>{form.body}</pre>}
+						{plan.target?.headRefOid&&<p>候选 {plan.target.headRefOid.slice(0,10)} → {plan.target.baseRefName} @ {plan.target.baseRefOid.slice(0,10)}</p>}
+						{form.title&&<h3>{form.title}</h3>}{form.body&&<Markdown text={form.body}/>}
 						<div className="bar"><button disabled={busy} onClick={()=>preview(undefined)}>返回修改</button>
 						<button className="primary" disabled={busy} onClick={()=>run(async()=>{
 							const done=await req<{number:number}>("send",{config,form,confirmed:plan})
-							edit(undefined);preview(undefined);choose("全部");pick(done.number);reload();notify("GitHub 已回读 #"+done.number)
+							edit(undefined);preview(undefined)
+							if(!form.number){api.go(form.action==="draft"?"board":"issues");choose(form.action==="draft"?"PR":"议题")}
+							pick(done.number);reload();notify("GitHub 已回读 #"+done.number)
 						})}><Check/>确认{verbs[form.action]}</button></div></>:<>
+						{form.proposal&&<small>保留“研究提案：”前缀，写下要决定的数学问题。没有内容的段落可删。</small>}
 						{form.action==="draft"&&<label>已推送的候选分支 → {config.base}<input placeholder="branch 或 owner:branch" value={form.ref} onChange={e=>edit({...form,ref:e.target.value})}/></label>}
-						{!form.number&&<input placeholder="标题" value={form.title} onChange={e=>edit({...form,title:e.target.value})}/>}
+						{!form.number&&<input aria-label="标题" placeholder={form.action==="draft"?"标题：这次改动解决了什么？":"议题标题"} value={form.title} onChange={e=>edit({...form,title:e.target.value})}/>}
 						{(!form.number||form.action==="comment")&&<textarea placeholder="正文，支持 Markdown 与数学公式" value={form.body} onChange={e=>edit({...form,body:e.target.value})}/>}
+						{form.action==="draft"&&d&&!pull(d)&&d.state==="OPEN"&&!form.body.includes("关联 #"+d.number)&&
+							<button className="link" onClick={()=>edit({...form,body:"关联 #"+d.number+"\n\n"+form.body})}>关联议题 #{d.number}</button>}
 						{form.action==="issue"&&api.claim&&<button className="link" onClick={()=>edit({...form,title:form.title||api.claim!.title,body:(form.body+"\n\n"+api.claim!.text).trim()})}>插入当前命题</button>}
-						<button className="primary" disabled={busy} onClick={()=>run(async()=>preview(await req<Plan>("plan",{config,form})))}>
+						<button className="primary" disabled={busy||!!form.proposal&&(!form.title.startsWith("研究提案：")||!form.title.slice(5).trim()||!form.body.trim()||form.body.trim()===status?.proposal?.body.trim())} onClick={()=>run(async()=>preview(await req<Plan>("plan",{config,form})))}>
 							{busy?"核对中…":"预览 GitHub 操作"}</button>
 					</>}
 					{error&&<p className="alert" role="alert">{error}</p>}

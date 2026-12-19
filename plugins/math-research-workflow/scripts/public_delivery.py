@@ -12,7 +12,8 @@ PAGE = "docs/survey-github.md"
 PREVIEW = ".research-state/survey-github.md"
 MARK = "<!-- math-research:survey-v1 -->"
 PRIVATE = (".research-state/", ".lean-verify/", ".lake/", "research/work/local/")
-DEFAULTS = "".join("/"+P+"\n" for P in PRIVATE[:-1]) + "/research/work/\n__pycache__/\n"
+LOCAL_PROGRESS = "state/lean-progress.json"
+DEFAULTS = "".join("/"+P+"\n" for P in PRIVATE[:-1]) + "/research/work/\n/notes/annotations/\n/"+LOCAL_PROGRESS+"\n__pycache__/\n"
 
 
 def git_paths(Root, *Args, Input=None):
@@ -30,6 +31,55 @@ def git_paths(Root, *Args, Input=None):
 
 def ignored(Root, Paths):
 	return git_paths(Root,"check-ignore","-z","--stdin",Input=b"".join(P.encode()+b"\0" for P in sorted(Paths)))
+
+
+def private_path(Name):
+	P = Name.casefold()
+	Leaf = P.split("/")[-1]
+	return (P.startswith(PRIVATE+("notes/annotations/","research/work/")) or P==LOCAL_PROGRESS
+		or Leaf in {".env",".netrc",".npmrc","id_rsa","id_ed25519","credentials.json"}
+		or Leaf.startswith(".env.") and Leaf not in {".env.example",".env.sample",".env.template"}
+		or Leaf.endswith((".pem",".key",".pfx",".p12")))
+
+
+def pr_preview(Root, Remote, Base):
+	"""Inspect a local candidate against a *previously fetched* target. Never publish."""
+	if(not (Root/".git").exists() or not re.fullmatch(r"[a-zA-Z0-9_][a-zA-Z0-9_.-]*",Remote)):
+		raise ValueError("use a Git worktree root and a target remote name")
+	Ref = "refs/remotes/"+Remote+"/"+Base
+	if(Base=="HEAD" or Base.startswith("-")):
+		raise ValueError("specify the actual default branch, not HEAD")
+	git_paths(Root,"check-ref-format",Ref)
+	def tip(Name):
+		return next(iter(git_paths(Root,"rev-parse","--verify","--end-of-options",Name+"^{commit}"))).strip()
+	Branch = next(iter(git_paths(Root,"branch","--show-current")),"").strip()
+	if(not Branch or Branch==Base):
+		raise ValueError("use a named topic branch, not detached HEAD or the default branch")
+	Target,Head = tip(Ref),tip("HEAD")
+	Common = next(iter(git_paths(Root,"merge-base",Target,Head))).strip()
+	Options = ("--no-ext-diff","--no-textconv","--no-renames","--name-only","-z")
+	Files = git_paths(Root,"diff",*Options,Common,Head,"--")
+	# A final diff misses private files added and then deleted. Look at the
+	# outgoing commits, including merge resolutions, without reading file bodies.
+	History = git_paths(Root,"log","--no-show-signature","--format=","-m","--diff-filter=AMT",
+		*Options,Target+".."+Head,"--")
+	Hidden = {P for P in History if private_path(P)}
+	if(History):
+		Hidden.update(git_paths(Root,"check-ignore","--no-index","-z","--stdin",
+			Input=b"".join(P.encode()+b"\0" for P in sorted(History))))
+	Pending = git_paths(Root,"status","--porcelain=v1","-z","--no-renames","--untracked-files=normal","--ignore-submodules=all")
+	if(tip("HEAD")!=Head or tip(Ref)!=Target or git_paths(Root,"branch","--show-current")!={Branch+"\n"}):
+		raise ValueError("branch or revision changed during preview; check again")
+	def sample(Paths):
+		return dict(total=len(Paths),paths=sorted(Paths)[:30])
+	Hold = []
+	if(not Files):
+		Hold.append("no_changes")
+	if(Hidden):
+		Hold.append("check_private_history")
+	return dict(branch=Branch,head=Head,tracking_ref=Ref,base=Target,merge_base=Common,
+		base_advanced=Common!=Target,uncommitted=len(Pending),changes=sample(Files),
+		private_history=sample(Hidden),hold=Hold)
 
 
 def protect(Root, Extra=()):

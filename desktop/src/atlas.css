@@ -77,5 +77,5 @@ main>.wrap:has(.atlas){display:flex;margin:0;padding:0;max-width:none;flex:1;min
 }
 
 
-.atlas-key .context-toggle{font-size:13px;color:var(--accent);border-right:1px solid var(--rule);padding:0 10px 0 0;white-space:nowrap}
+.atlas-key .context-toggle{pointer-events:auto;font-size:13px;color:var(--accent);border-right:1px solid var(--rule);padding:0 10px 0 0;white-space:nowrap}
 .atlas-key .context-toggle[aria-pressed=true]{font-weight:650}

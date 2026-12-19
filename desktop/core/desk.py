@@ -7,6 +7,7 @@ import sys
 import uuid
 
 import claims
+import project_modules as modules
 import library
 import math_harness as harness
 import start_project
@@ -37,7 +38,7 @@ def research(Root, Data, Full):
 		Data.pop("research",None)
 		Data["warnings"].append("研究综述或索引无法读取: "+str(Error))
 	try:
-		Lean = lean_step.brief(Root)
+		Lean = lean_step.brief(Root,Main=Data.get("research",{}).get("main",[]),Checked=Rows)
 		Debt = []
 		from collections import Counter
 		Uses = Counter(K for R in Rows for K in R.get("needs",[]))
@@ -108,7 +109,7 @@ def snapshot(Root, Summary=False):
 		Warnings.append("交接记录不完整, 请复查 state/handoffs: "+str(Error))
 	Mode, Rows = claims.collect(Root, Files, Report, Warnings)
 	Related = {} if Summary else library.reading_links(Root, Files, Rows, Warnings)
-	return dict(title=Title, intro=introduction(Root,Files,Rows,Warnings), mode=Mode, claims=Rows,
+	return dict(title=Title, intro=introduction(Root,Files,Rows,Warnings), mode=Mode, modules=modules.enabled(Root), claims=Rows,
 		reading=claims.reading_index(Rows), entries=Report["entries"], revision=Report["revision"],
 		files=list(library.documents(Files,Rows,Related)), inventoryErrors=Errors,
 		warnings=Warnings, git=(Root / ".git").exists())
@@ -124,6 +125,13 @@ def catalogue(Root):
 
 
 def dispatch(Request, Cache):
+	if(Request["op"] in ("snapshot","catalogue","search","board-versions","board-reuse")):
+		with modules.snapshot():
+			return handle(Request,Cache)
+	return handle(Request,Cache)
+
+
+def handle(Request, Cache):
 	Op = Request["op"]
 	Root = Path(Request["root"])
 	if(not Root.is_absolute() or not Root.is_dir()):
@@ -144,6 +152,15 @@ def dispatch(Request, Cache):
 		Summary = Request.get("summary") is True
 		Data = snapshot(Root,Summary)
 		research(Root,Data,Request.get("survey") is True)
+		Lean = Data.get("lean",{})
+		if(Lean.get("desk_now") and not Lean.get("review_return")):
+			try:
+				import agent_review
+				Note = agent_review.current_return(Root,Lean["desk_now"]["focus"],Cache)
+				if(Note):
+					Lean["review_return"] = Note
+			except (OSError,ValueError,KeyError,TypeError,AttributeError) as Error:
+				Data["warnings"].append("无法读取本机退回意见: "+str(Error))
 		if(Reviews):
 			import review_batch
 			Data["reviews"] = review_batch.read(Root,Data,Summary)
@@ -194,7 +211,7 @@ def dispatch(Request, Cache):
 		Offset = max(0,int(Request.get("offset",0)))
 		Hits = []
 		Query = harness.require_text(Request["query"],"关键词",180).strip().casefold()
-		if((Root/"state/claims.json").is_file()):
+		if((Root/"state/claims.json").is_file() or modules.enabled(Root)):
 			Project = snapshot(Root,Summary=True)
 			Hits = [dict(path="@"+R["id"],title=Project["reading"][R["id"]]["title"],
 				snippet=R["text"][:128],line=0) for R in Project["claims"]

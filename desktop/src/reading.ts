@@ -7,7 +7,7 @@ export function instructions(path:string)
 	if(/(?:\.(?:lean|olean|jsonl?|log|toml|lock|stdout|stderr|sha256|fls|fdb_latexmk|aux|xdv|toc|err|out)$|(?:^|\/)(?:lean|lean-proof|state\/history|prompts?|subagents|agent-prompts?)\/|(?:^|\/)research\/artifacts\/(?:.*\/)?report\.md$)/i.test(path.replaceAll("\\","/")))return true
 	const file=path.split(/[\\/]/).at(-1)||""
 	if(/^(?:lean-toolchain|.*(?:stdout|stderr|expected-type)\.txt|(?:.*[-_])?agents(?:_session_log|_history)?(?:[.][^\/]*)?[.](?:md|txt|before|snapshot|bak|pre)|(?:frozen_)?task\.md|handoff\.md|(?:.*[-_])?agents|.*(?:\bprompt|[_-]prompt|[-_]packet|_instructions).*\.(?:md|txt|py))$/i.test(file))return true
-	return /^(?:agents(?:\.override)?|claude|gemini|skill|research[-_]hints(?:\.[\w-]+)?)\.md$/i.test(file)
+	return /^(?:agents(?:\.override)?|claude|gemini|skill|contributing|research[-_]standards|research[-_]hints(?:\.[\w-]+)?)\.md$/i.test(file)
 }
 
 const sections=new Map([

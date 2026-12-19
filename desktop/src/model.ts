@@ -4,7 +4,8 @@ export type Material = {path:string, role:string, state:string, locator:string}
 export type Citation = {title:string,locator:string,path:string,source:string,url:string,detail:string}
 export type Appendix = {reviews:Citation[],limits:string[],reports:Citation[],sources:Citation[],runs:Citation[],
 	standard:Record<string,string>,axioms:Record<string,Citation>,missing:string[],local:boolean}
-export type Claim = {id:string, title:string,text:string,purpose?:string,kind:string,gap:string,next:string,needs:string[],closure:string[],issues:string[],files:Material[],origin?:string,check?:{label:string,code:string,analysis:string,tier?:string,tierLabel?:string,natural?:boolean,appendix?:Appendix,scope?:string,assumptions?:string[]},context?:{id:string,label:string}[]}
+export type StatementParts={inputs:string[],output:string}
+export type Claim = {interface?:StatementParts,id:string, title:string,text:string,purpose?:string,kind:string,gap:string,next:string,needs:string[],closure:string[],issues:string[],files:Material[],origin?:string,check?:{label:string,code:string,analysis:string,tier?:string,tierLabel?:string,natural?:boolean,appendix?:Appendix,scope?:string,assumptions?:string[]},context?:{id:string,label:string}[]}
 export type Document = {path:string, related?:{claims:string[],title:string,usage:string,group:string}, group:string, groups?:string[], external?:boolean, hidden?:boolean, stamp:string, size:number}
 export type Reading = Record<string,{title:string,alerts:string[]}>
 export type ReviewPath = "source"|"original"|"audit"|"paper"|"report"
@@ -17,9 +18,11 @@ export type Survey = {sections:{title:string,text:string,issues:string[]}[],symb
 	sources:Record<string,Source>,updated:string,synced?:string,history:{key:string,date:string}[]}
 export type Research = {main:string[],frontier:string[],affected:string[],revisit:string[],hasSurvey:boolean,
 	sources:Record<string,Source>,topics:Record<string,{title:string,path:string,claims:string[],obstacle?:string,revisit?:string}>}
-export type Data = {title:string, mode:string, git:boolean, files:Document[], claims:Claim[], reading:Reading, warnings:string[], inventoryErrors?:string[], revision:number,
+type CurrentEvidence={focus:string,inspect?:string,omitted?:number,chain?:{total:number,strict:number,external:number,needs_check:number},closure:Record<string,{
+	code:string,same?:number,files?:number,unbound?:number,issue?:string,other?:{role:string,state:string,path:string}[]}>}
+export type Data = {title:string, mode:string, modules?:boolean, git:boolean, files:Document[], claims:Claim[], reading:Reading, warnings:string[], inventoryErrors?:string[], revision:number,
 	reviews?:Batch|{error:string},
-	survey?:Survey,research?:Research,lean?:{current?:{claim:string,status:string},suspended?:{claim:string,reason:string,kind:string,until:string}[],debt:{id:string,uses:number}[]},
+	survey?:Survey,research?:Research,lean?:{desk_now?:CurrentEvidence,review_return?:{claim:string,verdict:string,reason:string},current?:{claim:string,status:string},suspended?:{claim:string,reason:string,kind:string,until:string}[],debt:{id:string,uses:number}[]},
 	intro?:{goal:string,background?:string,path?:string,focus?:string}|null}
 export type Observation = {alias:string, at:string, status:string, summary:string, links:{label:string,path:string,stamp:string}[]}
 export type Catalog = {roots:string[], example:string, workspace?:string, launch?:string|null, lastProject?:string|null, preview?:boolean|null, warning?:string, observations?:Record<string,Observation>}

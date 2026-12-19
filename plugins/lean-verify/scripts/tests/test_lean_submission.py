@@ -142,6 +142,39 @@ class SubmissionTests(unittest.TestCase):
 			self.assertIn("propext",Page)
 			self.assertNotIn("Classical.choice",Page)
 
+	def test_premise_requires_body_use_and_exact_compiled_source(self):
+		Pathname = str(self.Root/"lib/Old.olean")
+		F = dict(declaration="Old.bound",file="Old.lean",source_sha256="p",run_id="before")
+		T = dict(bodies={"new":["wrapper"],"wrapper":["Old.bound"]},modules={"Old":Pathname},
+			artifacts={"Old":dict(path=Pathname,sha256="object")},compiled={Pathname:"object"},inputs={"Old.lean":"p"})
+		def link():
+			return gate.import_link(self.Root,"new",{"new":T},F)
+		self.assertEqual(link()["use"],"via-proof")
+		for Change in [dict(bodies={"new":[]}),dict(inputs={"Old.lean":"wrong"}),dict(artifacts={}),
+			dict(modules={"Old":"other.olean"}),dict(compiled={Pathname:"wrong"})]:
+			with patch.dict(T,Change),self.assertRaises(ValueError):
+				link()
+
+	def test_prebuilt_requires_original_sealed_output_not_similar_source(self):
+		Lib = self.Root/"lean-verification-runs/before/lib"
+		Lib.mkdir(parents=True)
+		Pathname = str(Lib/"Old.olean")
+		T = dict(bodies={"new":["bound"]},modules={"Old":Pathname},artifacts={"Old":dict(
+			path=Pathname,sha256="object")},compiled={},inputs={})
+		Manifest = self.Root/"run-manifest.json"
+		Manifest.write_text(json.dumps(dict(run_id="before",target=dict(module="Old",declaration="bound",
+			file="Old.lean"),input_hashes={"Old.lean":"p"},evidence=dict(compiled_artifacts={Pathname:"object"}))))
+		F = dict(declaration="bound",file="Old.lean",source_sha256="p",run_id="before",
+			manifest_sha256=gate.hash_bytes(Manifest.read_bytes()))
+		def link():
+			return gate.import_link(self.Root,"new",{"new":T},F)
+		self.assertEqual(link()["origin"],"sealed-build")
+		with patch.dict(F,source_sha256="wrong"),self.assertRaises(ValueError):
+			link()
+		Manifest.write_text("{}")
+		with self.assertRaises(ValueError):
+			link()
+
 	def test_unsigned_approval_file_does_not_count(self):
 		(self.Root / "stage/report.json").write_text('{"verdict":"APPROVED"}')
 		with self.assertRaises((OSError, ValueError)):

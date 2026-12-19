@@ -89,6 +89,31 @@ explicitly. The seal copies only staged files plus the index and receipt;
 retain the full runs and bundles for rechecking. Every staged file goes
 to the comparison reviewer, including prose and maps.
 
+### Reusing registered results
+
+For a registered goal add `"catalog":"project"` to the plan, the research
+folder relative to P (`"."` for P itself). Use the claim ID for the brief goal.
+Register the proof, exact statement, authors and direct `needs` first; keep the
+Lean sources and verification output under P but outside the stage. Do not
+add prior results to the new inventory unless submitting them again.
+
+The comparison includes each reused direct premise's bound proof, Lean source,
+machine receipt and cited originals, with proof-term use and the imported
+module linked to its build. Prior opinions and author intent stay out of
+blind readback. Keep a prebuilt module in its sealed run directory under P,
+or compile the registered sources together with the consumer. If a module,
+proof, receipt or assumption differs, resolve that difference before dispatch.
+An import alone or a handwritten summary does not prove use. Other projects
+can continue using a standalone plan.
+
+For a new checkout, do not copy an old .olean into a new run or widen the
+evidence root. Take the exact registered sources for the dependency closure
+and the consumer into an ignored local Lean source tree, preserving module
+names. Compile that tree as the consumer's project without an old LEAN_PATH.
+Keep the original proof locator, expected type and only direct needs. A
+passing type check with an unrelated prebuilt import can still fail the
+submission check. Keep that failure and use the new build manifest.
+
 ## 3. Dispatch two fresh reviewers, then seal
 
 Let `M` be the trusted manage skill's scripts directory containing
@@ -98,7 +123,8 @@ Let `M` be the trusted manage skill's scripts directory containing
 python scripts/lean_submission.py --project P --plan plan.json --review-tools M readback
 # Dispatch and receive the blind reader as below. Save bundle B1.
 python scripts/lean_submission.py --project P --plan plan.json --review-tools M review --readback B1
-# Dispatch and receive a different comparison reviewer. Save bundle B2.
+# Dispatch a different comparison reviewer. For a catalog use this receiver instead of M's:
+python scripts/lean_submission.py --project P --plan plan.json --review-tools M receive --bundle B2 --completion-transcript DONE2.json
 python scripts/lean_submission.py --project P --plan plan.json --review-tools M seal --readback B1 --review B2 --out NEW
 ```
 
@@ -111,6 +137,12 @@ object, then the unedited native completion result. Use distinct files:
 python M/research_review.py --project P dispatch --packet PACKET --spawn-transcript SPAWN.json
 python M/research_review.py --project P receive --bundle BUNDLE --completion-transcript DONE.json
 ```
+
+The catalog receiver uses the same verified completion and writes a short,
+local-only return note for the matching text and proof in `.research-state/`.
+A later approval retires the note, not the original report. Neither an intake
+nor a note confers a grade. After a return, fix the specific gap and submit
+a fresh version. No extra review step is required.
 
 The first reviewer translates actual declarations without author intent.
 The second checks that reading against the original claims, reviews each

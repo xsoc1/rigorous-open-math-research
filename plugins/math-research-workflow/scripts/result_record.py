@@ -5,6 +5,7 @@ from pathlib import Path
 import re
 
 import research_state as state
+import project_modules as modules
 
 LINKS = {"question":("所属问题","相关工作"),"related":("相关结果","相关结果"),
 	"generalizes":("推广自","推广到"),"corrects":("修订","后续修订"),
@@ -21,8 +22,9 @@ def signature(Row):
 	Payload["needs"] = Row.get("needs",[])
 	if(isinstance(Row.get("binding"),dict) and Row["binding"].get("version")==2):
 		Payload["binding_version"] = 2
-	if("author_ids" in Row):
-		Payload["author_ids"] = Row["author_ids"]
+	for Field in ("author_ids","interface"):
+		if(Field in Row):
+			Payload[Field] = Row[Field]
 	Payload["files"] = [[F.get(K,"") for K in ("path","role","locator","sha256")] for F in Row.get("files",[])]
 	return state.digest(json.dumps(Payload,sort_keys=True,ensure_ascii=False,separators=(",",":")).encode())
 
@@ -32,6 +34,9 @@ def bind(Row, Index):
 		raise ValueError("已有版本, 请追加新条目并用 corrects 指向原条目")
 	if(not Row.get("text","").strip() or not Row.get("title","").strip()):
 		raise ValueError("缺标题或陈述")
+	if("interface" in Row):
+		from claim_changes import interface
+		interface(Row)
 	Parents = Row.get("needs",[])
 	if(any(P not in Index or P==Row["id"] for P in Parents)):
 		raise ValueError("无效的直接前提")
@@ -76,6 +81,14 @@ def receipt(Row, Read):
 	Key, Name = Spec["root"], Spec["declaration"]
 	Root = Packet["roots"][Key]
 	External = Root["external_axioms"]
+	if("premises" in Root):
+		# Bind the versions reviewed with this proof, not whichever parents are present at registration.
+		Expected = {K:V for K,V in Row["binding"]["parents"].items() if K not in Packet["roots"]}
+		check({K:V["version"] for K,V in Root["premises"].items()}==Expected)
+		for Item in Root["premises"].values():
+			for Field in ("source_sha256","receipt_sha256","olean_sha256"):
+				state.require_hash(Item[Field])
+			check(Item["origin"] in ("same-build","sealed-build") and Item["declaration"].strip())
 	Current = Row["binding"]["version"]==2
 	if(Current and Spec["coverage"]=="full"):
 		Proofs = Root["proof_files"]
@@ -110,7 +123,10 @@ def receipt(Row, Read):
 			and all(R["verdict"]=="APPROVED" for R in Report["claim_results"]))
 		Reviewers.add(Path(Evidence["path"]).parent.name[65:])
 		if(Role=="review"):
-			check({"fact:"+Key,"coverage",*("citation:"+A for A in External)}<={R["id"] for R in Report["claim_results"]})
+			ExpectedIds = {"fact:"+Key,"coverage",*("citation:"+A for A in External)}
+			if(Root.get("premises")):
+				ExpectedIds.add("premises:"+Key)
+			check(ExpectedIds<={R["id"] for R in Report["claim_results"]})
 		else:
 			check(Report["readback"].strip())
 	Expected = {("ext-"+state.digest(A.casefold().encode("utf8")) if A.startswith("external:") else
@@ -219,6 +235,9 @@ def records(Data, CheckPath=None):
 		if("author_ids" in Record):
 			check(isinstance(Record["author_ids"],list) and all(isinstance(V,str) and V.strip() for V in Record["author_ids"]))
 		Row.update({K:Record[K] for K in ("formal","binding","links","aliasOf","author_ids") if K in Record})
+		if("interface" in Record):
+			from claim_changes import interface
+			Row["interface"] = interface(Record)
 		Out.append(Row)
 	for Row in Out:
 		links(Row.get("links",[]),Keys,Row["id"])
@@ -286,17 +305,17 @@ def resolve(Root, Rows, Checked):
 	review_evidence.annotate(Root,Rows,checked_bytes)
 
 
-def evidence(Root, Data, Key):
+def checked_rows(Root, Data, Key):
 	"""Only check originals in the selected dependency cone. No saved badges."""
 	from reading_materials import local
-	from review_evidence import DELIVERABLE
 	Rows = records(Data)
 	Index = {R["id"]:R for R in Rows}
 	if(Key!="*"):
-		if(Key not in Index):
-			raise ValueError("unknown claim: "+Key)
+		Queue = Key[:] if isinstance(Key,list) else [Key]
+		for K in Queue:
+			if(K not in Index):
+				raise ValueError("unknown claim: "+K)
 		Chosen = set()
-		Queue = [Key]
 		while(Queue):
 			K = Queue.pop()
 			if(K in Index and K not in Chosen):
@@ -306,6 +325,12 @@ def evidence(Root, Data, Key):
 		for R in Rows:
 			R.pop("links",None)  # Reading links are not proof dependencies.
 	resolve(Root,Rows,local)
+	return Rows
+
+
+def evidence(Root, Data, Key):
+	from review_evidence import DELIVERABLE
+	Rows = checked_rows(Root,Data,Key)
 	return {R["id"]:dict(R["check"],issues=R["issues"]) for R in Rows
 		if (Key==R["id"] or (Key=="*" and R["kind"] in DELIVERABLE and not R.get("aliasOf")))}
 
@@ -332,6 +357,22 @@ def review_input(Root, Row):
 		proofs=Proofs,inputs=Inputs,references=cited_sources(research_notes.load(Root)[1]["sources"],Row["id"]))
 
 
+def catalog(Root, Legacy=None, Files=None):
+	"""Join in memory; callers writing a row must keep its original owner."""
+	from reading_materials import local
+	if(Legacy is None):
+		P = local(Root,"state/claims.json")
+		if(P.is_file()):
+			check(P.stat().st_size<=1_000_000)
+			Legacy = json.loads(P.read_bytes(),object_pairs_hook=modules.unique)
+		else:
+			Legacy = dict(schema="mathdesk/claims-v1",claims=[])
+	if(not isinstance(Legacy,dict) or Legacy.get("schema")!="mathdesk/claims-v1" or not isinstance(Legacy.get("claims"),list)):
+		raise ValueError("invalid state/claims.json")
+	Parts = modules.unpack(modules.files(Root) if Files is None else Files)
+	return dict(Legacy,claims=modules.claims(Legacy["claims"],Parts))
+
+
 def main():
 	from reading_materials import local
 	Parser = argparse.ArgumentParser(description=__doc__)
@@ -344,8 +385,7 @@ def main():
 	Root = Args.project.resolve(strict=True)
 	Target = local(Root,"state/claims.json")
 	if(Args.bind is None):
-		check(Target.stat().st_size<=1_000_000)
-		Data = json.loads(Target.read_bytes())
+		Data = catalog(Root)
 		if(Args.review_input is not None):
 			Row = {R["id"]:R for R in records(Data)}[Args.review_input]
 			Result = review_input(Root,Row)
@@ -354,13 +394,28 @@ def main():
 		print(json.dumps(Result,ensure_ascii=False,indent=2))
 		return
 	with state.writer_lock(local(Root,".research-state/claims.lock")):
-		Old = Target.read_bytes()
-		Data = json.loads(Old)
+		Files = modules.files(Root)
+		Name = modules.RESULTS+Args.bind+"/claim.json"
+		Modular = Name in Files and bool(modules.CLAIM.fullmatch(Name))
+		Old = state.read_optional(Target)
+		Legacy = json.loads(Old,object_pairs_hook=modules.unique) if Old else dict(schema="mathdesk/claims-v1",claims=[])
+		Data = catalog(Root,Legacy,Files)
+		if(Modular):
+			Target,Old = local(Root,Name),Files[Name]
+		elif(not any(R["id"]==Args.bind for R in Legacy["claims"])):
+			raise ValueError("no editable claim: "+Args.bind)
 		Index = {R["id"]:R for R in Data["claims"]}
 		check(Data["schema"]=="mathdesk/claims-v1" and len(Index)==len(Data["claims"]))
 		Row = Index[Args.bind]
 		# A draft may carry the reading list once. Never sign it or export it.
-		Materials = Row.pop("materials",[])
+		Materials = [] if Modular else Row.pop("materials",[])
+		if(Modular):
+			import reading_materials
+			Draft = json.loads(Old)
+			Row["files"] = Draft["files"]
+			reading_materials.manifest_rows(Root,"state/materials.json",8_000_000,reading_materials.SCHEMA,"items")
+			for Item in Draft.get("materials",[]):
+				reading_materials.check_file(Root,Item["path"])
 		check(Row["files"] and all(L["type"] in LINKS and L["id"] in Index and L["id"]!=Args.bind for L in Row.get("links",[])))
 		for F in Row["files"]:
 			Item = local(Root,F["path"])
@@ -368,7 +423,7 @@ def main():
 			Value = state.file_hash(Item)
 			check(F.setdefault("sha256",Value)==Value)
 		bind(Row,Index)
-		Body = state.json_bytes(Data)
+		Body = state.json_bytes(dict(Draft,**Row) if Modular else Legacy)
 		check(len(Body)<=1_000_000)
 		if(Materials!=[]):
 			records(Data)
@@ -379,7 +434,7 @@ def main():
 	print("Bound draft: "+Args.bind)
 	if("tier" in Info):
 		A = Info["appendix"]
-		print(Info["tierLabel"]+" · Lean: "+Info["label"]+" · 复核意见 "+str(len(A["reviews"]))+
+		print(Info["tierLabel"]+" · Lean: "+Info["label"]+" · 独立核验报告 "+str(len(A["reports"]))+" · 文字复核 "+str(len(A["reviews"]))+
 			" · 引文 "+str(len(A["sources"]))+" · 额外公理 "+(str(len(A["axioms"])) if A["runs"] else "未取得清单"))
 		for Item in A["missing"]+Info["issues"]:
 			print("需核对: "+Item)

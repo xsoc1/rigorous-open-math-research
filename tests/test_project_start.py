@@ -54,7 +54,7 @@ class ProjectTests(unittest.TestCase):
 		self.assertEqual(research_state.progress_path(self.Project), Page)
 		self.assertEqual(research_state.inspect_project(self.Project)["jobs"], [])
 		Pages = {"README.md", "research_map.md", "state/RESUME.md", "AGENTS.md", "literature/survey.md"}
-		Pages.add("research_hints.md")
+		Pages.update(("research_hints.md","CONTRIBUTING.md",".github/pull_request_template.md"))
 		Reached = set()
 		for Name in Pages:
 			File = self.Project / Name
@@ -77,6 +77,65 @@ class ProjectTests(unittest.TestCase):
 			"--title","Gap","--question","Is $c>0$ uniform?","--background","Positivity is pointwise.")
 		self.assertEqual((self.Project/"state/overview.md").read_text(encoding="utf-8"),
 			"## Research goal\n\nIs $c>0$ uniform?\n\n## Background\n\nPositivity is pointwise.\n")
+
+	def test_offline_pr_templates_for_new_and_existing_repositories(self):
+		for Lang in ("en","zh"):
+			self.Project = self.Space / Lang
+			self.start(Lang)
+			Templates = json.loads(run_tool(WORKFLOW/"math_harness.py","pr","--lang",Lang).stdout)["templates"]
+			self.assertEqual(set(Templates),{"CONTRIBUTING.md",".github/pull_request_template.md"})
+			for Name,Body in Templates.items():
+				self.assertEqual((self.Project/Name).read_text(encoding="utf8"),Body)
+			self.assertIn("](CONTRIBUTING.md)",(self.Project/"AGENTS.md").read_text(encoding="utf8"))
+			self.assertTrue((self.Project/".github/ISSUE_TEMPLATE/research-proposal.md").is_file())
+			self.assertFalse((self.Project/".github/workflows/mathdesk.yml").exists())
+			self.assertFalse((self.Project/".github/mathdesk").exists())
+			self.assertEqual(self.git("check-ignore","notes/annotations/mine.md"),"notes/annotations/mine.md")
+			self.assertEqual(self.git("check-ignore","state/lean-progress.json"),"state/lean-progress.json")
+			(self.Project/"CONTRIBUTING.md").write_text("existing")
+			self.start(Lang,Pass=False)
+			self.assertEqual((self.Project/"CONTRIBUTING.md").read_text(),"existing")
+
+	def test_pr_preview_reads_history_not_just_the_diff(self):
+		self.start()
+		self.git("config","user.name","Project fixture")
+		self.git("config","user.email","test@example.invalid")
+		self.git("add","--","README.md",".gitignore","CONTRIBUTING.md",".github/pull_request_template.md")
+		self.git("commit","-qm","baseline")
+		self.git("branch","-m","trunk")
+		self.git("update-ref","refs/remotes/public/trunk","HEAD")
+		def preview(Pass=True):
+			Data = run_tool(WORKFLOW/"math_harness.py","pr","--project",self.Project,
+				"--base","trunk","--remote","public",Pass=Pass)
+			return json.loads(Data.stdout)
+		self.assertIn("topic branch",preview(False)["error"])
+		self.git("switch","-qc","codex/estimate")
+		self.assertEqual(preview(False)["pr"]["hold"],["no_changes"])
+		self.git("add","--","state/overview.md")
+		self.git("commit","-qm","question")
+		self.git("add","--","research_map.md")
+		Before = self.git("status","--porcelain")
+		Report = preview()
+		self.assertTrue(Report["local_only"])
+		self.assertEqual(Report["pr"]["changes"]["paths"],["state/overview.md"])
+		self.assertEqual(Report["pr"]["head"],self.git("rev-parse","HEAD"))
+		self.assertEqual(Report["pr"]["hold"],[])
+		self.assertGreater(Report["pr"]["uncommitted"],0)
+		self.assertEqual(self.git("status","--porcelain"),Before)
+		self.assertEqual(self.git("remote"),"")
+		Private = "research/work/local/原稿.txt"
+		(self.Project/Private).parent.mkdir(parents=True)
+		(self.Project/Private).write_text("fixture")
+		self.git("add","-f","--",Private)
+		self.git("commit","-qm","intermediate")
+		self.git("rm","-q","--",Private)
+		self.git("commit","-qm","removed before review")
+		Check = preview(False)["pr"]
+		self.assertNotIn(Private,Check["changes"]["paths"])
+		self.assertEqual(Check["private_history"]["paths"],[Private])
+		self.assertEqual(Check["hold"],["check_private_history"])
+		self.git("switch","--detach","-q")
+		self.assertIn("topic branch",preview(False)["error"])
 
 	def test_empty_directory_reentry_and_nested_guard(self):
 		self.Project.mkdir()

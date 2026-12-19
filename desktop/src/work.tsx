@@ -49,8 +49,8 @@ export function Versions({api}:{api:Actions})
 		}catch(e){api.notify(String(e))}
 		finally{setBusy(false)}
 	}
-	return <><div className="heading"><h1>本地版本</h1>{info&&<button className="outline" disabled={busy} onClick={load}>重新读取 Git</button>}</div>
-	<PurposeLine api={api} here="git">把选中的改动保存为本地提交，或对照旧稿。要看线上版本，请到“本地与 GitHub”。</PurposeLine>
+	return <><div className="heading"><h1>版本历史</h1>{info&&<button className="outline" disabled={busy} onClick={load}>重新读取 Git</button>}</div>
+	<PurposeLine api={api} here="git">提交只保存在本机。准备协作时，到“本地与 GitHub”核对差异并交接 PR。</PurposeLine>
 	{!info?<div className="panel"><h2>{api.data.git?"查看这台电脑上的改动":"此文件夹没有本地 Git 仓库"}</h2>
 	<p>先读取未提交的文件和最近 25 次提交。只在你信任的项目中使用 Git。</p>
 	{api.data.git&&<button className="primary" disabled={busy} onClick={load}><GitBranch/>{busy?"正在读取…":"读取改动与历史"}</button>}</div>:

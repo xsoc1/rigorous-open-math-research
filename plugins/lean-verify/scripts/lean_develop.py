@@ -768,6 +768,14 @@ def batch_evidence_snapshot(Rows, ExtraPaths=()):
 	return {str(PathValue): sha256_file(PathValue) if PathValue.is_file() else None for PathValue in sorted(Paths)}
 
 
+def checked_summary(Id, Contract, Argv):
+	# Keep the expression graph out of the batch frame, including saved f_locals on Python 3.10.
+	Manifest, File = verify_project(verifier_parser().parse_args(Argv))
+	return dict(id=Id,declaration=Contract["declaration"],manifest=str(File),manifest_sha256=sha256_file(File),
+		exact_root_passed=False,machine=Manifest["machine"],root_closure=Manifest["root_closure"],
+		axioms=(Manifest.get("target") or {}).get("axioms"),semantic=Manifest["semantic"])
+
+
 def verify_targets(Arguments):
 	Root, Output = development_layout(Arguments.project, Arguments.output)
 	Targets, ListHash = load_targets(Root, Arguments.targets, Arguments.target_id)
@@ -788,9 +796,7 @@ def verify_targets(Arguments):
 		Audit = Item.get("semantic_audit")
 		if(Audit):
 			Argv += ["--semantic-audit", str((Root / Audit).resolve())]
-		Manifest, ManifestPath = verify_project(verifier_parser().parse_args(Argv))
-		Results.append({"id": Id, "declaration": Contract["declaration"], "manifest": str(ManifestPath), "manifest_sha256": sha256_file(ManifestPath), "exact_root_passed": False, "machine": Manifest["machine"], "root_closure": Manifest["root_closure"], "axioms": (Manifest.get("target") or {}).get("axioms"), "semantic": Manifest["semantic"]})
-		del Manifest  # Release the full expression graph before terminal evidence reads.
+		Results.append(checked_summary(Id,Contract,Argv))
 	# Earlier root checks cannot authorize the later combined result. Observe a
 	# common input/version epoch on both sides of one terminal pass over all roots.
 	Before = batch_input_snapshot(Runtime, ListPath, Targets)

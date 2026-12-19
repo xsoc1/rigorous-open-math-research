@@ -1,0 +1,42 @@
+name: MathDesk
+on:
+  pull_request:
+    types: [opened, synchronize, reopened, ready_for_review]
+
+permissions:
+  contents: read
+
+concurrency:
+  group: mathdesk-${{ github.event.pull_request.number }}
+  cancel-in-progress: true
+
+jobs:
+  evidence:
+    name: Research evidence
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - name: Read the validator from the target branch
+        uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
+        with:
+          ref: ${{ github.event.pull_request.base.sha }}
+          path: trusted
+          sparse-checkout: .github/mathdesk
+          persist-credentials: false
+      - name: Read the simulated merge as data
+        uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
+        with:
+          path: candidate
+          fetch-depth: 2
+          persist-credentials: false
+      - name: Check changed results and dependents
+        env:
+          PR_BASE: ${{ github.event.pull_request.base.sha }}
+          PR_HEAD: ${{ github.event.pull_request.head.sha }}
+        run: |
+          if [[ ! -f trusted/.github/mathdesk/research_check.py ]]; then
+            echo 'No checker on the base branch. Review the initial installation locally. No mathematical result checked.' >> "$GITHUB_STEP_SUMMARY"
+            echo '::warning::No trusted checker for this installation PR.'
+            exit 1
+          fi
+          python3 -I -B -X utf8 trusted/.github/mathdesk/research_check.py

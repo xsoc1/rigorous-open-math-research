@@ -7,6 +7,7 @@ from agent_review import ensure, parse, read, safe_name
 import reading_materials as materials
 import research_notes as notes
 import result_record as results
+import project_modules as modules
 from review_evidence import DELIVERABLE, appendix
 
 CLAIMS = "state/claims.json"
@@ -21,7 +22,14 @@ def path(Name):
 
 def document(Root, Name):
 	P = materials.local(Root,path(Name))
-	return parse(read(P)) if P.exists() else None
+	Data = parse(read(P)) if P.exists() else None
+	if(Name==CLAIMS and modules.enabled(Root)):
+		return results.catalog(Root,Data)
+	if(Name==READING and modules.enabled(Root)):
+		if(Data is not None):
+			ensure(Data.get("schema")==materials.SCHEMA,"材料清单格式有误")
+		return materials.manifest(modules.extend(Root,Name,Data["items"] if Data else []))
+	return Data
 
 
 def index(Data):
@@ -45,6 +53,7 @@ def reading(Data, Keys):
 def combine(Base, Left, Right):
 	"""Only add complete records. No last-writer-wins, rebinding or rewriting existing nodes."""
 	Roots = (Base,Left,Right)
+	ensure(not any(modules.names(R) for R in Roots),"独立成果目录由 Git 合并，不要回写汇总清单")
 	Docs = [document(R,CLAIMS) for R in Roots]
 	Indexes = [index(D) for D in Docs]
 	ensure(Docs[1] and Docs[2],"两边都需要命题清单")

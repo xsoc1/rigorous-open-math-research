@@ -1,0 +1,311 @@
+"""Read-only research checks. Read the PR as data, never run its code or a theorem prover."""
+import json
+import os
+from pathlib import Path
+import re
+import subprocess
+import sys
+from urllib.parse import quote
+
+if __name__=="__main__":
+	# In Actions this directory comes from the pinned base, never the candidate.
+	sys.path.insert(0,str(Path(__file__).resolve().parent))
+import claim_changes as delta
+import project_modules as modules
+import public_delivery as delivery
+import reading_materials as reading
+import research_notes as notes
+import research_state as state
+import result_record as results
+import review_evidence as evidence
+
+CLAIMS = "state/claims.json"
+MATERIALS = "state/materials.json"
+CHECKS = {"files":"交付材料","links":"前提与引文","lean":"Lean 版本与覆盖","review":"独立复核依据",
+	"impact":"下游兼容性","survey":"综述与链接","public":"公开范围"}
+ERRORS = (OSError,ValueError,KeyError,IndexError,TypeError,AttributeError,RecursionError)
+
+
+def git(Root, *Args, Input=None):
+	Env = {K:V for K,V in os.environ.items() if not K.upper().startswith("GIT_")}
+	Env.update(GIT_OPTIONAL_LOCKS="0",GIT_TERMINAL_PROMPT="0",GIT_NO_LAZY_FETCH="1")
+	Run = subprocess.run(["git","--no-replace-objects","-c","core.fsmonitor=false","-c","core.longpaths=true",*Args],
+		cwd=Root,env=Env,capture_output=True,input=Input,timeout=30,**state.hidden_child_options())
+	if(Run.returncode):
+		raise ValueError("无法读取本地 Git 版本，请核对基线和检出深度: "+Run.stderr.decode("utf8","replace")[:160])
+	return Run.stdout
+
+
+def original(Root, Rev):
+	"""Only the previous index is needed, not an old checkout or its proof tree."""
+	Raw = git(Root,"ls-tree","-rz",Rev,"--",CLAIMS,notes.INDEX,modules.MARKER,modules.RESULTS)
+	Tree = {}
+	for Entry in filter(None,Raw.split(b"\0")):
+		Meta,Name = Entry.split(b"\t",1)
+		Tree[Name.decode()] = Meta.decode().split()
+	Names = [K for K in (CLAIMS,notes.INDEX) if K in Tree]+modules.tracked(Tree)
+	if(not Names):
+		return {},{G:{} for G in modules.GROUPS}
+	if(any(Tree[N][0] not in ("100644","100755") for N in Names)):
+		raise ValueError("基线索引不是普通文件")
+	Objects = b"".join(Tree[K][2].encode()+b"\n" for K in Names)
+	Meta = git(Root,"cat-file","--batch-check",Input=Objects).splitlines()
+	if(sum(int(Line.split()[2]) for Line in Meta)>32_000_000):
+		raise ValueError("基线索引过大，请分批检查")
+	from io import BytesIO
+	Stream = BytesIO(git(Root,"cat-file","--batch",Input=Objects))
+	Blobs = {}
+	for K in Names:
+		Oid,Kind,Size = Stream.readline().decode().split()
+		if(Kind!="blob" or Oid!=Tree[K][2]):
+			raise ValueError("基线索引已变")
+		Blobs[K] = Stream.read(int(Size))
+		Stream.read(1)
+	Old = json.loads(Blobs.pop(CLAIMS),object_pairs_hook=modules.unique) if CLAIMS in Blobs else dict(schema="mathdesk/claims-v1",claims=[])
+	Data = json.loads(Blobs.pop(notes.INDEX),object_pairs_hook=modules.unique) if notes.INDEX in Blobs else {G:{} for G in modules.GROUPS}
+	modules.registry(Data,modules.unpack(Blobs))
+	return {R["id"]:R for R in results.records(results.catalog(None,Old,Blobs))},Data
+
+
+def location(Row):
+	F = next((F for F in Row["files"] if F["role"]=="proof"),{})
+	return F.get("path",""),F.get("locator","")
+
+
+def local_links(Root, Names, Identifiers):
+	"""Only navigate explicit relative Markdown links in the changed reader files."""
+	from posixpath import normpath, dirname, join
+	from urllib.parse import unquote, urlsplit
+	for Name in sorted(Names):
+		if(not Name.endswith(".md") or Name.startswith((".github/","research/work/"))):
+			continue
+		P = reading.local(Root,Name)
+		if(not P.is_file() or P.stat().st_size>2_000_000):
+			continue
+		Fence = ""
+		for I,Line in enumerate(P.read_text(encoding="utf-8-sig").splitlines(),1):
+			if(Line.startswith(("~~~","```"))):
+				if(not Fence or Fence==Line[:3]):
+					Fence = "" if Fence else Line[:3]
+			if(Fence):
+				continue
+			Line = re.sub(r"`[^`]*`","",Line)
+			for Kind,Key in notes.LINK.findall(Line):
+				if(Key not in Identifiers[Kind]):
+					yield Name,"L"+str(I),"#"+Kind+"-"+Key
+			for M in re.finditer(r"\]\(([^()\s]+)\)",Line):
+				Url = urlsplit(M[1])
+				if(not Url.path or Url.scheme or Url.netloc or Url.path.startswith("/")):
+					continue
+				Ref = normpath(join(dirname(Name),unquote(Url.path)))
+				if(Ref!="." and (Ref==".." or Ref.startswith("../") or not reading.local(Root,Ref).exists())):
+					yield Name,"L"+str(I),M[1]
+
+
+def check(Root, Base=None):
+	"""A worktree check locally, or an exact simulated merge in CI."""
+	Root = Root.resolve()
+	with modules.snapshot():
+		return inspect(Root,Base)
+
+
+def inspect(Root, Base):
+	Check = {K:dict(label=T,state="skip",issues=[]) for K,T in CHECKS.items()}
+	Report = dict(ok=True,base=None,checks=Check,changes=[],review=[],checked=[],downstream=[])
+	def passed(*Groups):
+		for G in Groups:
+			if(Check[G]["state"]=="skip"):
+				Check[G]["state"] = "pass"
+	def note(Group, Why, Row=None, Name="", Loc="", Warn=False):
+		if(Row and not Name):
+			Name,Loc = location(Row)
+		if(not Warn or Check[Group]["state"]!="fail"):
+			Check[Group]["state"] = "warn" if Warn else "fail"
+		if(not Warn):
+			Report["ok"] = False
+		Problem = dict(reason=str(Why)[:500],path=Name,locator=Loc)
+		if(Row):
+			Problem.update(id=Row["id"],title=Row["title"])
+		if(Problem not in Check[Group]["issues"]):
+			Check[Group]["issues"].append(Problem)
+	try:
+		Old,Before,Paths = {},{G:{} for G in modules.GROUPS},set()
+		if(Base):
+			if(not (Root/".git").exists()):
+				raise ValueError("请在项目的 Git 根目录核对版本")
+			Rev = git(Root,"rev-parse","--verify","--end-of-options",Base+"^{commit}").decode().strip()
+			Report["base"] = Rev
+			Old,Before = original(Root,Rev)
+			Names = git(Root,"diff","--no-ext-diff","--no-textconv","--no-renames","--name-only","-z",Rev,"--")
+			Paths = set(filter(None,Names.decode().split("\0")))
+			Paths.update(delivery.git_paths(Root,"ls-files","--others","--exclude-standard","-z"))
+		if((Root/".git").exists()):
+			Published = delivery.git_paths(Root,"ls-files","-z")
+			if(not Base):
+				Paths = Published.copy()
+			if(Base):
+				Published.intersection_update(Paths)
+			passed("public")
+			for N in sorted(Published):
+				if(delivery.private_path(N) and reading.local(Root,N).exists()):
+					note("public","只应保留在本地，不能作为公开交付",Name=N)
+		Catalog = results.catalog(Root)
+		Rows = {R["id"]:R for R in results.records(Catalog,lambda N:reading.local(Root,N))}
+		Data = notes.load(Root)[1]
+		Keys = reading.targets(Root)
+		for Attr in ("main","frontier"):
+			notes.ids(Data[Attr],Keys)
+		for Group in modules.GROUPS:
+			for K,Item in Data[Group].items():
+				notes.validate(Root,Group,Item,Keys,CheckFiles=not Base or Item.get("path") in Paths or Item!=Before[Group].get(K))
+		Sources = delta.source_changes(Before["sources"],Data["sources"],Paths)
+		Changes = delta.compare(Old,Rows,Paths,Sources)
+		Report["changes"] = [C for C in Changes if C["changed"]]
+		Report["review"] = [C["id"] for C in Report["changes"] if C["eligible"]]
+		Report["downstream"] = [C["id"] for C in Report["changes"] if C["causes"]]
+		Touched = {C["id"] for C in Report["changes"]}
+		passed("files","links","impact")
+		if(modules.enabled(Root)):
+			for N in sorted(Paths):
+				if(N.startswith(modules.RESULTS) and N.endswith("/proof.md") and N.count("/")==3 and reading.local(Root,N).exists()):
+					K = N.split("/")[2]
+					if(not any(F["path"]==N and F["role"]=="proof" for F in Rows.get(K,{}).get("files",[]))):
+						note("files","独立证明没有登记到同目录的命题",Name=N)
+		Identifiers = dict(claim=Keys,ref=Data["sources"],topic=Data["topics"],sym=Data["symbols"])
+		for N,Loc,Link in local_links(Root,Paths,Identifiers):
+			note("links","引用失效: "+Link,Name=N,Loc=Loc)
+		for Item in reading.manifest_rows(Root,MATERIALS,8_000_000,reading.SCHEMA,"items"):
+			Name = reading.fields(Item,Keys)
+			if(not Base or Name in Paths or MATERIALS in Paths or Touched.intersection(Item["claims"])):
+				reading.check_file(Root,Name)
+		for K in sorted(Old.keys()-Rows.keys()):
+			if(Old[K]["kind"] in evidence.DELIVERABLE):
+				note("impact","原命题被移除，请保留旧稿并登记修订或撤回",Old[K])
+		for K,R in Rows.items():
+			if(K in Touched and R.get("aliasOf") and (R["aliasOf"] not in Rows or R["aliasOf"]==K)):
+				note("links","别名缺少可核对的原项",R)
+			if(len(set(R["needs"]))!=len(R["needs"]) or set(R["needs"])-Rows.keys()):
+				note("links","直接前提重复或缺失: "+", ".join(R["needs"]),R)
+			if(K in Old and Old[K].get("binding") and R["kind"]!="withdrawn" and results.signature(Old[K])!=results.signature(R)):
+				note("impact","已绑定的命题被改写，请另立版本并指向旧稿",R)
+		from graphlib import TopologicalSorter, CycleError
+		try:
+			TopologicalSorter({K:R["needs"] for K,R in Rows.items()}).prepare()
+		except CycleError as Error:
+			note("links","循环依赖: "+" → ".join(Error.args[1]),Rows[Error.args[1][0]])
+		Focus = [K for K in Rows if K in Touched and Rows[K]["kind"] in evidence.DELIVERABLE and not Rows[K].get("aliasOf")]
+		Compared = results.checked_rows(Root,Catalog,Focus) if Focus else []
+		for R in Compared:
+			K = R["id"]
+			Report["checked"].append(K)
+			if(R["kind"] not in evidence.DELIVERABLE):
+				note("links","直接前提不是已交付的命题，待证条件应显式写入定理",R)
+				continue
+			passed("lean","review")
+			Name,Loc = location(R)
+			if(not R["title"].strip() or not R["text"].strip() or not Name or not Loc.strip()):
+				note("files","请给出题名、完整陈述和证明原件位置",R)
+			for F in R["files"]:
+				if(F["state"]!="same"):
+					note("files","原件缺失、未绑定或版本不符",R,F["path"],F["locator"])
+			Info = R["check"]
+			for Issue in R["issues"]:
+				note("impact" if K in Report["downstream"] else "links",Issue,R)
+			for Issue in Info["appendix"]["missing"]:
+				note("links",Issue,R)
+			if(Info["code"] not in ("strict","external") or not R.get("binding")):
+				note("lean","没有与整项陈述及前提对应的 Lean 复核: "+Info["label"],R)
+			if(Info["tier"]=="lean"):
+				Receipt = next(F for F in R["files"] if F["role"]=="build" and F["path"].endswith("LEAN.json"))
+				Reviewers = json.loads(reading.local(Root,Receipt["path"]).read_bytes())["reviewers"]
+				Authors = {A.casefold().removeprefix("external:") for A in R.get("author_ids",[])}
+				if(not Authors or any(not evidence.independent(R,A) or A.casefold().removeprefix("external:") in Authors for A in Reviewers)):
+					note("review","缺少作者记录或审阅人与作者重合",R)
+			if(Info["tier"]!="lean" or len(Info["appendix"]["reports"])<2):
+				note("review","缺少有效的独立类型盲读和整篇比对记录",R)
+			if(K in Old and K in Report["downstream"] and Info["code"] in ("strict","external")):
+				note("impact","受本次变更影响，请核对新前提是否足够",R,Warn=True)
+		for K in sorted(Touched & Rows.keys()):
+			R = Rows[K]
+			if(R["kind"]=="withdrawn"):
+				note("impact","撤回范围与下游替换仍须审阅人确认",R,Warn=True)
+		Watch = {"claim-"+K for K in Touched}
+		for Group,Prefix in (("sources","ref-"),("topics","topic-"),("symbols","sym-")):
+			for K in Data[Group].keys()|Before[Group].keys():
+				Part = Data[Group].get(K,{})
+				if(Part!=Before[Group].get(K) or Part.get("path") in Paths):
+					Watch.add(Prefix+K)
+		Impact = {}
+		Book = notes.survey(Root,Data,notes.claims(Root),Impact=Impact)
+		if(Book):
+			for Part in Book["sections"]:
+				Page,Inputs = Impact[Part["title"]]
+				Direct = Page in Paths or (Page==notes.PAPER and notes.INDEX in Paths) or Page[:-3]+".sync.json" in Paths
+				if(Base and not Direct and not Watch.intersection(Inputs)):
+					continue
+				passed("survey")
+				for Issue in Part["issues"]:
+					note("survey",Part["title"]+" · "+Issue,Name=Page,Loc=Part["title"])
+		elif(notes.PAPER in Paths and not reading.local(Root,notes.PAPER).exists()):
+			note("survey","综述正文已移除",Name=notes.PAPER)
+	except ERRORS as Error:
+		note("files","无法核对: "+str(Error))
+	return Report
+
+
+def summarize(Report, Repo, Rev):
+	"""A small human-readable job summary, with links pinned to the assessed tree."""
+	def clean(Value):
+		import html
+		return re.sub(r"([\\|\[\]()~*_\x60!#])",r"\\\1",html.escape(" ".join(str(Value).split()))).replace("@","＠")
+	def target(Name, Locator):
+		M = re.match(r"L([1-9]\d*)",Locator or "")
+		return "https://github.com/"+Repo+"/blob/"+Rev+"/"+quote(Name,safe="/")+("#L"+M[1] if M else "")
+	Labels = {"skip":"无对应改动","fail":"需修改","pass":"通过","warn":"需判断"}
+	Lines = ["## 数学交付核对","", "核对原件与已有记录。没有运行候选代码、重编译 Lean 或签发数学批准。","",
+		"| 检查 | 结果 |","| --- | --- |"]
+	for C in Report["checks"].values():
+		Lines.append("| "+C["label"]+" | "+Labels[C["state"]]+" |")
+	for C in Report["checks"].values():
+		for I in C["issues"][:20]:
+			Where = clean(I.get("title") or I["path"])
+			if(I["path"]):
+				Where = "["+Where+"]("+target(I["path"],I["locator"])+")"
+			Lines.append("\n- "+C["label"]+" · "+Where+" "+clean(I["locator"])+"："+clean(I["reason"]))
+		if(len(C["issues"])>20):
+			Lines.append("\n仅列出前 20 项，共 "+str(len(C["issues"]))+" 项。")
+	if(Report["changes"]):
+		Lines += ["","### 本次改动与需复看的下游",""]
+		for I in Report["changes"][:60]:
+			Title = clean(I["title"][:160])
+			if(I["proof"] and not I["removed"]):
+				Title = "["+Title+"]("+target(I["proof"]["path"],I["proof"]["locator"])+")"
+			Lines.append("- "+Title+" · "+("、".join(I["tags"]) or "复看依赖")+
+				(" · 受 "+clean("、".join(I["causes"][:10]))+" 影响" if I["causes"] else ""))
+	return "\n".join(Lines)+"\n"
+
+
+def action():
+	Root = Path("candidate").resolve()
+	Env = os.environ
+	Base,Head,Merge = (Env[K] for K in ("PR_BASE","PR_HEAD","GITHUB_SHA"))
+	Actual = [git(Root,"rev-parse","--verify",Name).decode().strip() for Name in ("HEAD^1","HEAD^2","HEAD")]
+	if(Actual!=[Base,Head,Merge] or git(Root,"status","--porcelain","-z","--untracked-files=all")):
+		raise SystemExit("Unexpected merge revision or checkout state")
+	Report = check(Root,Base)
+	with Path(Env["GITHUB_STEP_SUMMARY"]).open("a",encoding="utf8") as Output:
+		Output.write(summarize(Report,Env["GITHUB_REPOSITORY"],Merge))
+	print("Base",Base,"candidate",Head,"inspected",len(Report["checked"]),"claims")
+	for C in Report["checks"].values():
+		for P in C["issues"][:12]:
+			def escape(S, Property=False):
+				Value = str(S).replace("%","%25").replace("\n","%0A").replace("\r","%0D")
+				return Value.replace(",","%2C").replace(":","%3A") if Property else Value
+			M = re.match(r"L([1-9]\d*)",P["locator"])
+			Level = "warning" if C["state"]=="warn" else "error"
+			print("::"+Level+" file="+escape(P["path"],True)+",line="+(M[1] if M else "1")+"::"+escape(C["label"]+" · "+P["reason"]))
+	return 0 if Report["ok"] else 1
+
+
+if __name__=="__main__":
+	sys.exit(action())

@@ -12,11 +12,11 @@ import sys
 import tempfile
 
 from lean_evidence import current_module_resolution, recheck_manifest, require
-from lean_runtime import hash_bytes
+from lean_runtime import hash_bytes, workflow_scripts
 from verify_lean_project import ALLOWED_AXIOMS
 
 
-def checked_target(PathName, IsCitation):
+def checked_target(PathName, IsCitation, Trace=None):
 	"""The strict verifier leaves external axioms open even after a submission passes."""
 	Check = recheck_manifest(PathName)
 	Raw = PathName.read_bytes()
@@ -56,6 +56,11 @@ def checked_target(PathName, IsCitation):
 		source_sha256=Run["input_hashes"][Target["file"]], environment_sha256=Target["environment_sha256"],
 		expected_type=Target["expected_type"], exact_root_passed=Check["exact_root_passed"],
 		external_axioms=sorted(Extra), semantic_sha256=Target["semantic_sha256"])
+	if(Trace is not None):
+		# Derive these links from the exact bytes checked above, not a user-supplied import list.
+		Trace[Name] = dict(bodies={D["name"]:D["body_dependencies"] for D in Target["dependencies"]},
+			modules={M["module"]:M["olean"] for M in Target["imported_modules"]},
+			artifacts=Target["import_artifacts"],compiled=Run["evidence"]["compiled_artifacts"],inputs=Run["input_hashes"])
 	return Formal, Scope, Receipt, Root / Target["file"], Run["input_hashes"], Path(Run["evidence"]["run_directory"])
 
 
@@ -93,6 +98,108 @@ def check_material(Brief, Stage, Base):
 	for Name in References:
 		require(isinstance(Name, str) and Name and not Path(Name).anchor and ".." not in Path(Name).parts
 			and (Base / Name).as_posix() in Stage, f"not in staged evidence: {Name}")
+
+
+def workflow():
+	Pathname = workflow_scripts(Path(__file__).resolve().parent).resolve()
+	require((Pathname/"agent_review.py").is_file(),"catalog requires the matching research workflow")
+	sys.path.insert(0,str(Pathname))
+	import agent_review
+	require(Path(agent_review.__file__).resolve().parent==Pathname,"workflow origin mismatch")
+	return agent_review
+
+
+def catalogue(Project, Plan, Wire):
+	Name = Plan["catalog"]
+	Root = Project if Name=="." else Wire.local(Project,Name)
+	return Root,Wire.claims(Root)
+
+
+def import_link(Project, Target, Trace, Root):
+	"""Prove proof-term use AND identify the compiled module, even for a prior LEAN_PATH build."""
+	Name,Source = Root["declaration"],Root["file"]
+	Here = Trace[Target]
+	Seen,Queue = set(),[Target]
+	while(Queue):
+		N = Queue.pop()
+		if(N not in Seen):
+			Seen.add(N)
+			Queue.extend(Here["bodies"].get(N,[]))
+	require(Name!=Target and Name in Seen,f"{Target}: no proof-term use of {Name}; check needs")
+	Module = ".".join(Path(Source).with_suffix("").parts)
+	Artifact = Here["artifacts"].get(Module)
+	require(Artifact and Here["modules"].get(Module)==Artifact["path"],f"{Name}: missing verified module {Module}")
+	Pathname = Path(Artifact["path"])
+	Digest = Artifact["sha256"]
+	How = "same-build"
+	if(Here["compiled"].get(str(Pathname))==Digest):
+		require(Here["inputs"].get(Source)==Root["source_sha256"],f"{Name}: compiled source differs from the reviewed source")
+	else:
+		# A prebuilt module is reusable only with its already sealed build receipt. Never search the machine.
+		Message = f"{Name}: no matching prior build; compile its registered source in the consuming project"
+		require(Pathname.is_absolute() and Pathname.resolve().is_relative_to(Project),Message)
+		Lib = Pathname.parents[len(Path(Source).parts)-1]
+		require(Lib.name=="lib" and Lib.parent.name==Root["run_id"] and Lib.parent.parent.name=="lean-verification-runs",Message)
+		Manifest = Lib.parents[2]/"run-manifest.json"
+		require(Manifest.resolve().is_relative_to(Project) and Manifest.is_file(),Message)
+		Raw = Manifest.read_bytes()
+		require(hash_bytes(Raw)==Root["manifest_sha256"],Message)
+		Run = json.loads(Raw)
+		require(Run["run_id"]==Root["run_id"] and Run["target"]["module"]==Module and
+			Run["target"]["declaration"]==Name and Run["target"]["file"]==Source and
+			Run["input_hashes"].get(Source)==Root["source_sha256"] and
+			Run["evidence"]["compiled_artifacts"].get(str(Pathname))==Digest,Message)
+		How = "sealed-build"
+	return dict(module=Module,olean_sha256=Digest,origin=How,
+		use="direct" if Name in Here["bodies"][Target] else "via-proof")
+
+
+def link_premises(Project, Plan, Goal, Roots, Trace, Include):
+	Wire = workflow()
+	Root,Data = catalogue(Project,Plan,Wire)
+	Index = {R["id"]:R for R in Wire.results.checked_rows(Root,Data,Goal)}
+	Row,Target = Index[Goal],Roots[Goal]
+	Proofs = [(Wire.state.file_hash(Wire.local(Root,F["path"])),F["locator"]) for F in Row["files"] if F["role"]=="proof"]
+	require(Target["statement"]==Row["text"] and Proofs and sorted(Proofs)==sorted(
+		(D,Target["proof_locators"][N]) for N,D in Target["proof_files"].items()),Goal+": catalogue statement or proof differs")
+	Authors = list(Plan["author_ids"])
+	require(set(Row.get("author_ids",[]))<=set(Authors),Goal+": missing author identity")
+	Direct = set(Trace[Target["declaration"]]["bodies"][Target["declaration"]])
+	Known = {(R.get("formal") or {}).get("declaration") for R in Data["claims"] if R.get("formal")}
+	Missing = (Known & Direct) - {R["declaration"] for R in Roots.values()} - {
+		(Index.get(K,{}).get("formal") or {}).get("declaration") for K in Row["needs"]}
+	require(not Missing,Goal+": add direct proof dependencies to needs: "+", ".join(sorted(Missing)))
+	Premises = {}
+	for K in Row["needs"]:
+		if(K in Roots):
+			continue
+		require(K in Index,K+": missing registered premise")
+		Parent = Index[K]
+		Info = Parent["check"]
+		Problems = Parent["issues"]+Info.get("appendix",{}).get("missing",[])
+		require(Info.get("tier")=="lean" and Info["code"] in ("strict","external") and not Problems,
+			f"{K}: need current full Lean evidence; "+("; ".join(Problems) or Info["code"]))
+		Spec = Parent["formal"]
+		[Build] = [F for F in Parent["files"] if F["role"]=="build" and F["path"].endswith("LEAN.json")]
+		def attach(File):
+			Item = Wire.local(Root,Wire.attachment(File["path"]))
+			require(Item.stat().st_size<=8_000_000,"premise original too large: "+File["path"])
+			return Include(Item,"prerequisite "+File["role"],File["sha256"])
+		Packet = Wire.parse(attach(Build))
+		Fact = Packet["roots"][Spec["root"]]
+		Link = import_link(Project,Target["declaration"],Trace,Fact)
+		Anchors = []
+		for F in Parent["files"]:
+			if(F["role"] in ("proof","axioms","source") or
+				(F["role"]=="lean" and F["sha256"]==Fact["source_sha256"])):
+				attach(F)
+				Anchors.append({N:F[N] for N in ("path","role","locator","sha256")})
+		require(any(A["role"]=="lean" for A in Anchors),K+": no exact Lean source")
+		Premises[K] = dict(version=Wire.results.signature(Parent),declaration=Fact["declaration"],
+			source=Fact["file"],source_sha256=Fact["source_sha256"],anchors=Anchors,root=Spec["root"],
+			receipt=Build["path"],receipt_sha256=Build["sha256"],run_id=Fact["run_id"],**Link)
+		Authors.extend(A for A in Parent.get("author_ids",[]) if A not in Authors)
+	return Premises,Authors
 
 
 def prepare_inputs(Project, PlanFile, Review):
@@ -148,8 +255,11 @@ def prepare_inputs(Project, PlanFile, Review):
 	Used = {}
 	Names = set()
 	LeanFiles = set()
-	def inspect(Manifest, IsCitation):
-		View, Scope, Record, Source, Inputs, RunDir = checked_target(Review.bound_path(Project, Manifest), IsCitation)
+	Trace = {}
+	def inspect(Manifest, IsCitation, Goal=False):
+		PathName = Review.bound_path(Project, Manifest)
+		Extra = [Trace] if "catalog" in Plan and Goal else []
+		View, Scope, Record, Source, Inputs, RunDir = checked_target(PathName, IsCitation, *Extra)
 		require(View["declaration"] not in Names, "each submitted item needs its own declaration")
 		Names.add(View["declaration"])
 		Formal.append(View)
@@ -160,7 +270,7 @@ def prepare_inputs(Project, PlanFile, Review):
 
 	for Fact in Facts:
 		Key = Fact["id"]
-		Scope, Row = inspect(Plan["roots"][Key], False)
+		Scope, Row = inspect(Plan["roots"][Key], False, Key==Brief["goal"])
 		Listed = Fact.get("external_axioms", [])
 		require(isinstance(Listed, list) and sorted(Listed) == Row["external_axioms"],
 			f"{Key}: brief must show actual external axioms: {Row['external_axioms']}")
@@ -211,9 +321,21 @@ def prepare_inputs(Project, PlanFile, Review):
 		include(PathName, Role, hash_bytes(Raw))
 		return Files[PathName]
 	BlindInputs.append(sheet(Formal, "formal-statement"))
-	Blind = dict(kind="formal-readback", author_ids=Plan["author_ids"], inputs=BlindInputs,
+	Authors = Plan["author_ids"]
+	if("catalog" in Plan):
+		Goal = Brief["goal"]
+		Links,Authors = link_premises(Project,Plan,Goal,Roots,Trace,include)
+		Roots[Goal]["premises"] = Links
+		if(Links):
+			Claims.append(dict(id="premises:"+Goal,verification="formal",statement=
+				"Check the direct premises against the attached proof locations, declaration and sealed build, "
+				"and the module and proof dependencies of this run. Reject a changed source or scope. "
+				"Premises are existing results, not additional claims of this submission."))
+	Blind = dict(kind="formal-readback", author_ids=Authors, inputs=BlindInputs,
 		claims=[dict(id=str(I), declaration=V["declaration"]) for I, V in enumerate(Formal, 1)])
 	Summary = dict(roots=Roots, citations=External, status="LEAN_WITH_EXTERNAL_AXIOMS" if External else "LEAN_STRICT")
+	if("catalog" in Plan):
+		Summary["catalog_goal"] = Brief["goal"]
 	sheet(Summary, "machine coverage and external premises")
 	return Blind, Claims, Files, Stage, Summary, Formal, Folder, Brief.get("lang", "zh")
 
@@ -259,7 +381,42 @@ def coverage_page(Summary, Lang):
 	return ("\n".join(Lines) + "\n").encode("utf-8")
 
 
+def receive_comparison(Args, Review):
+	"""Capture an actual reviewer completion; the note has no role in sealing."""
+	Project = Args.project.resolve()
+	Folder,_,Packet,_ = Review.load_dispatch(Project,Args.bundle)
+	Name = Review.library.relative(Project,Review.bound_path(Project,Args.plan))
+	require(Packet["kind"]=="mathematics" and Packet["inputs"].get(Name,{}).get("role")=="coverage plan",
+		"need the comparison bundle for this plan")
+	Plan = Review.read_json(Project/Name)
+	[PathName] = [K for K,F in Packet["inputs"].items() if F["role"]=="machine coverage and external premises"]
+	Summary = Review.read_json(Review.bound_path(Project,PathName))
+	Receipt = Review.receive_review(Project,Args.bundle,Review.read_json(Args.completion_transcript))
+	if("catalog" in Plan):
+		Wire = workflow()
+		Root,Data = catalogue(Project,Plan,Wire)
+		Key = Summary["catalog_goal"]
+		require(any(R["id"]==Key for R in Wire.results.records(Data)),"unknown catalogue goal")
+		Target = Summary["roots"][Key]
+		Note = Wire.return_note(Review.read_json(Folder/"report.json"),Key)
+		# This is a local draft hint only; do not modify the ledger, bindings, grades or tracked files.
+		Item = Wire.local(Root,".research-state/lean-return/"+Key+".json")
+		with Wire.state.writer_lock(Wire.local(Root,".research-state/lean-return.lock")):
+			Old = Wire.state.read_optional(Item)
+			if(Note):
+				Wire.state.atomic_write(Item,Wire.state.json_bytes(dict(note=Note,
+					statement=Target["statement"],proofs=sorted(Target["proof_files"].values()))),Old)
+			elif(Old and Wire.parse(Old)["statement"]==Target["statement"]):
+				# Retire only this local pointer; frozen reports remain in the review library.
+				Item.unlink()
+		if(Note):
+			Receipt["review_return"] = Note
+	return Receipt
+
+
 def run_gate(Args, Review):
+	if(Args.action=="receive"):
+		return receive_comparison(Args,Review)
 	Project = Args.project.resolve()
 	Lib = Review.library
 	Blind, Claims, Files, Stage, Summary, Formal, StageDir, Lang = prepare_inputs(Project, Args.plan, Review)
@@ -290,6 +447,7 @@ def run_gate(Args, Review):
 		Out = Args.out.resolve()
 		require(not os.path.lexists(Args.out), "new output directory required")
 		require(not Out.is_relative_to(StageDir), "output must be outside the staged material")
+		Out.parent.mkdir(parents=True,exist_ok=True)
 		with tempfile.TemporaryDirectory(dir=Out.parent) as Tmp:
 			Packet = Path(Tmp) / "submission"
 			for Name, Source in Stage.items():
@@ -311,6 +469,9 @@ def main():
 	Parser.add_argument("--review-tools", type=Path, required=True, help="trusted manage skill scripts directory")
 	Commands = Parser.add_subparsers(dest="action", required=True)
 	Commands.add_parser("readback")
+	Receive = Commands.add_parser("receive",help="retain a comparison and hand its feedback back to the catalog")
+	Receive.add_argument("--bundle",required=True)
+	Receive.add_argument("--completion-transcript",type=Path,required=True)
 	for Action in ("review", "check", "seal"):
 		Command = Commands.add_parser(Action)
 		Command.add_argument("--readback", required=True, help="accepted formal-readback bundle")
@@ -325,7 +486,7 @@ def main():
 		import research_review
 		Result = run_gate(Args, research_review)
 		print(json.dumps(Result, ensure_ascii=False))
-		return 0
+		return 0 if Result.get("verdict","APPROVED")=="APPROVED" else 1
 	except (OSError, ImportError, ValueError, KeyError, TypeError, AttributeError, RuntimeError) as Error:
 		print(json.dumps(dict(status="BLOCKED", reason=str(Error)), ensure_ascii=False))
 		return 1

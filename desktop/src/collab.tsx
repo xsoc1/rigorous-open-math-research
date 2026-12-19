@@ -1,16 +1,19 @@
 import {useEffect,useRef,useState} from "react"
 import {Archive,ArrowRight,Check,Copy,FileInput,FileText,GitPullRequest,History,Inbox,PackageOpen,Send} from "lucide-react"
-import {Actions,call} from "./model"
+import {Actions,call,roles,stateNames} from "./model"
 import {Markdown} from "./read"
 import "./collab.css"
-import {PurposeLine,GuideLink} from "./standards"
+import {PurposeLine} from "./standards"
 
 type PR={repo:string,head:string,base:string,number:number,visibility:string,draft:boolean}
 export type ReviewSeed={pr:PR,selected:string[],goal:string,packet:string,raw:string}
 type Task={packet:string,selected:string[],pr:PR|null,titles:string[],goal:string}
 type Packet=Task & {inputs:string[],size:number,needs:number,authors:boolean}
 type TaskRow=Task & {count:number,created:number}
-type Past={task:Task,current:boolean,raw:string,reports:{id:string,verdict:string}[]}
+type Choice={packet?:string,reportId?:string}
+type RecordPage={rows:TaskRow[],past?:Past,error?:string}
+type Past={task:Task,current:boolean,raw:string,reportId:string,changes:string[],blocks:string[],reports:{id:string,verdict:string}[],
+	gaps?:{title:string,role:string,state:string}[]}
 type Verdict={reportId:string,trust:string,action:string,blocks:string[],natural:Record<string,unknown>,
 	report:{verdict:string,claim_results:{id:string,verdict:string,reason:string}[],limitations:string[],findings:string[]}}
 type Preview={account:string,pr:PR,writable:boolean,action:string,body:string}
@@ -19,7 +22,36 @@ const goals:Record<string,string>={research:"研究稿",formal:"正式成果",st
 const names:Record<string,string>={APPROVED:"通过",INCOMPLETE:"待补证",CHANGES_REQUIRED:"需修改",APPROVE:"批准",REQUEST_CHANGES:"请求修改",COMMENT:"仅评论"}
 function link(p:PR|null){return p?"https://github.com/"+p.repo+"/pull/"+p.number:""}
 
-export function Collab({api,seed}:{api:Actions,seed?:ReviewSeed})
+function ReviewRecord({past,fresh,choose,resume}:{past:Past,fresh:boolean,choose:(c:Choice)=>void,resume:()=>void})
+{
+	const {task,raw,current,blocks}=past
+	const report:Verdict["report"]|undefined=raw?JSON.parse(raw):undefined
+	const action=!current?"请按当前版本重新送审。":report?.verdict==="CHANGES_REQUIRED"?"按意见修订，再送审新版本。":
+		report?.verdict==="INCOMPLETE"?"先补齐依据，再请审阅人核对。":past.gaps?.length?"先找回对应版本的原件，再核对报告。":
+		blocks.length?"先核对上述缺口，暂不能沿用原意见。":
+		report?"使用前核对独立审阅见证与交付等级。":"将此版本交给独立审阅人。"
+	return <div className="co-record" aria-busy={!fresh}>
+		<h3>{task.titles.join("、")}</h3>
+		<small>{goals[task.goal]} · {task.packet.slice(0,12)}{task.pr&&" · "+link(task.pr)+" · "+task.pr.head.slice(0,10)}</small>
+		{fresh?<div className={!current||blocks.length?"co-warning":"co-status"}>
+			<strong>{!current?"旧版本 · 仅供追溯":blocks.length?"送审版本相同 · 复核依据待核对":"送审版本与当前原件一致"}</strong>
+			{past.changes.map((s,i)=><div key={i}>{s}</div>)}
+			{past.gaps?.length?<>{past.gaps.map((g,i)=><div key={i}>《{g.title}》的{roles[g.role]||g.role}{stateNames[g.state]}。</div>)}
+				<details><summary>查看原件路径与影响</summary>{blocks.map((s,i)=><div key={i}>{s}</div>)}</details>
+			</>:blocks.map((s,i)=><div key={i}>{s}</div>)}
+		</div>:<p role="status">正在核对当前原件与报告…</p>}
+		{report&&<div className="co-verdict"><h3>{!fresh||!current||blocks.length?"送审时的意见":"审阅意见"} · {names[report.verdict]}</h3>
+			{report.claim_results.map(c=><p key={c.id}>{task.selected.length>1&&<strong>{task.titles[task.selected.indexOf(c.id)]} · {names[c.verdict]}<br/></strong>}{c.reason}</p>)}
+			{[...new Set([...report.findings,...report.limitations])].map((s,i)=><p key={i}>{s}</p>)}</div>}
+		{fresh&&<div className="co-next"><strong>下一步</strong>　{action}
+			{current&&<button className="action" onClick={resume}>{raw?"重新核对报告":"继续委托"}<ArrowRight/></button>}</div>}
+		{past.reports.length>1&&<div className="co-actions">{past.reports.map((r,i)=><button className="outline" key={r.id}
+			aria-pressed={past.reportId===r.id} onClick={()=>choose({packet:task.packet,reportId:r.id})}>{i===0?"最新 · ":""}{names[r.verdict]} · {r.id.slice(0,8)}</button>)}</div>}
+		{report&&<details key={past.reportId}><summary>报告原文 · JSON</summary><pre>{JSON.stringify(report,null,2)}</pre></details>}
+	</div>
+}
+
+export function Collab({api,seed,revision}:{api:Actions,seed?:ReviewSeed,revision:number})
 {
 	const {data,root,notify}=api
 	const eligible=data.claims.filter(c=>["lemma","result","method","counterexample"].includes(c.kind)&&c.files.some(f=>f.role==="proof"))
@@ -28,7 +60,23 @@ export function Collab({api,seed}:{api:Actions,seed?:ReviewSeed})
 	const [goal,setGoal]=useState(seed?.goal||"research"),[url,setUrl]=useState(link(seed?.pr||null)),[pr,setPr]=useState<PR|null>(seed?.pr||null)
 	const [query,filter]=useState(""),[page,show]=useState(seed?"receive":"send"),[packet,setPacket]=useState<Packet>()
 	const [raw,setRaw]=useState(""),[result,setResult]=useState<Verdict>(),[preview,setPreview]=useState<Preview>()
-	const [history,setHistory]=useState<TaskRow[]>([]),[past,setPast]=useState<Past>()
+	const [choice,choose]=useState<Choice>({})
+	const [records,setRecords]=useState<RecordPage & {revision:number,choice:Choice}>()
+	const pinned=useRef<Choice>({})
+	const fresh=records?.revision===revision&&records.choice===choice
+	const past=records?.choice===choice?records.past:undefined
+	useEffect(()=>{
+		if(page!=="history")return
+		let live=true
+		// Reuse the visible project's refresh. Do not remount drafts or follow a different report silently.
+		const request=pinned.current.packet===choice.packet&&!choice.reportId?pinned.current:choice
+		call<RecordPage>(root,"review-refresh",request).then(result=>{
+			if(!live)return
+			if(result.past)pinned.current={packet:choice.packet,reportId:result.past.reportId}
+			setRecords({...result,revision,choice})
+		}).catch(e=>{if(live)setRecords({rows:[],error:String(e),revision,choice})})
+		return ()=>{live=false}
+	},[page,root,revision,choice])
 	const [reviewer,identify]=useState(""),[reference,referenceAt]=useState(""),[witness,attest]=useState<object>()
 	const [busy,wait]=useState(false),[error,fail]=useState(""),[sent,setSent]=useState("")
 	const input=useRef<HTMLInputElement>(null)
@@ -59,11 +107,12 @@ export function Collab({api,seed}:{api:Actions,seed?:ReviewSeed})
 	function view(id:string)
 	{
 		fail("");show(id)
-		if(id==="history")run(async()=>{setPast(undefined);setHistory(await call<TaskRow[]>(root,"review-list"))})
+		if(id==="history")choose({...choice})
 	}
-	function recall(packet:string,reportId?:string)
+	function recall(c:Choice)
 	{
-		run(async()=>{setPast(await call<Past>(root,"review-history",{packet,reportId}))})
+		pinned.current=c
+		choose(c)
 	}
 	async function resume(h:Past)
 	{
@@ -97,7 +146,7 @@ export function Collab({api,seed}:{api:Actions,seed?:ReviewSeed})
 		if(file)notify("已另存为 "+file)
 	}
 	return <div className="co">
-		<div className="heading"><h1>委托审阅</h1>
+		<div className="heading"><h1>审阅与讨论</h1><button className="link" onClick={()=>api.go("board")}>查看 PR 讨论</button>
 			<div className="co-tabs">{tabs.map(([id,label,Icon])=>
 				<button key={id} aria-pressed={page===id} disabled={busy} onClick={()=>view(id)}><Icon/>{label}</button>)}</div>
 		</div>
@@ -106,16 +155,14 @@ export function Collab({api,seed}:{api:Actions,seed?:ReviewSeed})
 		{busy&&<div className="muted" role="status">正在核对…</div>}
 		{page==="history"?<div className="co-grid">
 			<section className="panel co-left"><h3>本项目的审阅记录</h3>
-				{!history.length&&!busy&&<p>尚无记录。导出审阅包或导入报告后会保存在本机工作区。</p>}
-				{history.map(t=><button key={t.packet} className="co-row" aria-pressed={past?.task.packet===t.packet} onClick={()=>recall(t.packet)}>
-					<span>{t.titles.join("、")}<small>{new Date(t.created*1000).toLocaleDateString()} · {goals[t.goal]} · {t.count} 份报告</small></span></button>)}
+				{!fresh&&<small role="status">正在刷新审阅记录…</small>}
+				{fresh&&!records.error&&!records.rows.length&&<p>尚无记录。导出审阅包或导入报告后会保存在本机工作区。</p>}
+				{records?.rows.map(t=><button key={t.packet} className="co-row" aria-pressed={choice.packet===t.packet} onClick={()=>recall({packet:t.packet})}>
+					<span>{t.titles.join("、")}<small>{new Date(t.created*1000).toLocaleDateString()} · {goals[t.goal]} · {t.count} 份报告 · {t.packet.slice(0,8)}</small></span></button>)}
 			</section>
-			<section className="panel">{past?<><h3>{past.task.titles.join("、")}</h3>
-				<p>{past.current?"与当前项目原件一致":"旧版本 · 仅供追溯"} · {past.task.packet.slice(0,12)}</p>
-				{past.task.pr&&<p>{link(past.task.pr)} · {past.task.pr.head.slice(0,10)}</p>}
-				{past.current&&<button className="primary" onClick={()=>run(()=>resume(past))}>{past.raw?"重新核对这份报告":"继续委托"}<ArrowRight/></button>}
-				<div className="co-actions">{past.reports.map(r=><button className="outline" key={r.id} onClick={()=>recall(past.task.packet,r.id)}>{names[r.verdict]} · {r.id.slice(0,8)}</button>)}</div>
-				{past.raw&&<pre>{JSON.stringify(JSON.parse(past.raw),null,2)}</pre>}</>:<p>选择一条委托，查看送审版本和历次报告。</p>}</section>
+			<section className="panel">{fresh&&records.error?<div className="alert" role="alert">{records.error}</div>:
+				past?<ReviewRecord past={past} fresh={fresh} choose={recall} resume={()=>run(()=>resume(past))}/>:
+				<p>{choice.packet?"正在核对当前原件与报告…":"选择一条委托，查看送审版本和历次报告。"}</p>}</section>
 		</div>:<div className="co-grid">
 			<section className="panel co-left">
 				<div className="bar"><h3>送审命题</h3><span className="muted">已选 {selected.length} / {eligible.length}</span></div>
@@ -136,7 +183,7 @@ export function Collab({api,seed}:{api:Actions,seed?:ReviewSeed})
 				{!chosen.length&&<p>选择要审阅的命题，直接前提和对应原件会自动随附。</p>}
 				{chosen.map((c,i)=><details className="co-statement" key={c.id} open={i===0}><summary>{title(c.id)}</summary>
 					<Markdown text={c.text}/>{c.files.filter(f=>f.role==="proof").map(f=><button className="link" key={f.path} onClick={()=>api.open(f.path)}><FileText/>阅读证明 {f.locator}</button>)}</details>)}
-				<div className="bar"><div className="co-label">送审标准</div><GuideLink api={api} label="复核等级与依据" section="复核"/></div>
+				<div className="co-label">审阅范围</div>
 				<div className="co-goals">{Object.entries(goals).map(([k,v])=><button key={k} disabled={busy} onClick={()=>setGoal(k)} aria-pressed={k===goal}>{k===goal&&<Check/>}{v}</button>)}</div>
 				<small>{{research:"核对完整证明及引文，需独立自然语言复核或整项 Lean 复核。",formal:"要求整项 Lean 复核，逐一列明外部公理及依据。",strict:"要求整项 Lean 复核，且不使用额外公理。"}[goal]}</small>
 				<details className="co-pr"><summary><GitPullRequest/>关联 GitHub PR <small>可选</small></summary>

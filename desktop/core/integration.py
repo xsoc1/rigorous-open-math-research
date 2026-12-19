@@ -4,9 +4,11 @@ import re
 import time
 
 from agent_review import ensure, parse
+import claim_changes as delta
 import github_board as board
 import merged_results as results
 import pr_review
+import project_modules as modules
 import reading_materials as materials
 import research_notes as notes
 import review_queue
@@ -38,7 +40,7 @@ def pins(Config, Number):
 
 def tree(Root, Config, Rev):
 	ensure(re.fullmatch("[a-f0-9]{40}",Rev),"提交编号不正确")
-	if((Root/".git").exists()):
+	if(Root is not None and (Root/".git").exists()):
 		try:
 			Body = git(Root,"ls-tree","-rz",Rev)
 		except ValueError:
@@ -148,16 +150,24 @@ class Snapshot:
 	def research(self):
 		P = self.pin
 		Revs = [P["remote"],P["before"],P["merged"]]
-		self.load(Revs,[results.CLAIMS,notes.INDEX])
+		Names = {R:modules.tracked(self.trees[R]) for R in set(Revs) if R}
+		self.load(Revs,{results.CLAIMS,notes.INDEX,*(N for L in Names.values() for N in L)})
 		Local = results.index(results.document(self.root,results.CLAIMS))
-		Remote,Before,Merged = [results.index(self.at(R,results.CLAIMS)) for R in Revs]
 		LocalNotes = notes.load(self.root)[1]
-		RemoteNotes,Old,New = [self.at(R,notes.INDEX) or {} for R in Revs]
+
+		def edition(Rev):
+			Files = {N:self.cache[Rev,N] for N in Names.get(Rev,[])}
+			Data,Book = self.at(Rev,results.CLAIMS),self.at(Rev,notes.INDEX) or {}
+			if(Files):
+				Data = results.results.catalog(None,Data or dict(schema="mathdesk/claims-v1",claims=[]),Files)
+				for G in modules.GROUPS:
+					Book.setdefault(G,{})
+				modules.registry(Book,modules.unpack(Files))
+			return results.index(Data),Book
+		(Remote,RemoteNotes),(Before,Old),(Merged,New) = map(edition,Revs)
 
 		def sources(A, B, Diff):
-			S,T = A.get("sources",{}),B.get("sources",{})
-			return {K for Id in S.keys()|T.keys() for V in (S.get(Id,{}),T.get(Id,{}))
-				if S.get(Id)!=T.get(Id) or V.get("path") in Diff for K in V.get("depends",[])}
+			return delta.source_changes(A.get("sources",{}),B.get("sources",{}),Diff)
 
 		Diff = self.commits|self.work.keys()
 		Concern = sources(LocalNotes,RemoteNotes,Diff)
@@ -173,16 +183,21 @@ class Snapshot:
 			Affected = set(notes.downstream(Before,Seeds))|set(notes.downstream(Merged,Seeds))|set(notes.downstream(Remote,Seeds))
 			All = Before|Merged|Remote
 			Focus = {K:Merged.get(K,All[K]) for K in Affected if K in All}
+		Comparison = delta.compare(Before,Merged,self.delta,sources(Old,New,self.delta)) if P["merged"] else delta.compare(
+			Remote,Local,Diff,sources(LocalNotes,RemoteNotes,Diff))
+		Details = {C["id"]:C for C in Comparison if C["changed"]}
 		Rows = results.catalog(Local,Remote,Diff,Focus,Drift,Concern)
 		# Aliases stay in the index for resolution, not as duplicate deliverables.
 		Rows = [R for R in Rows if not (Remote.get(R["id"]) or Local.get(R["id"]) or {}).get("aliasOf")]
 		for R in Rows:
 			K = R["id"]
+			if(K in Details):
+				R["change"] = Details[K]
 			R["impact"] = ("新增" if K not in Before else "移除" if K not in Merged else "变更") if K in Seeds else "下游" if Focus is not None else ""
 		Reader = notes.claims(self.root)
 		self.edition_inputs = (LocalNotes,Reader,notes.survey(self.root,LocalNotes,Reader))
 		Plan = notes.summary(self.root,*self.edition_inputs)
-		Plan["updated"] = [K for K in (notes.INDEX,notes.PAPER,results.READING,"research_map.md") if K in self.delta]
+		Plan["updated"] = sorted(K for K in self.delta if K in (notes.INDEX,notes.PAPER,results.READING,"research_map.md") or modules.SECTION.fullmatch(K))
 		return Rows,Plan
 
 	def report(self):

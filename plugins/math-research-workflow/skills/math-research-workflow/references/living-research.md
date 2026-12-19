@@ -7,7 +7,7 @@ proofs. The JSON below is optional for exploration; use it for MathDesk delivery
 
 ## 先给读者一篇文章
 
-开题查到实质内容后只写 `docs/living-survey.md`. Git 仓库的 README 链到[生成的阅读版](#github).
+开题查到实质内容后从 `docs/living-survey.md` 开始. [模块化协作](topic-pr.md)时新节独立存放, 仅整合人统一生成阅读版. Git 仓库的 README 链到[生成的阅读版](#github).
 已有项目从现有数学原件整合, 不把任务历史或开题检索记录改名充数.
 首行 `# 题目`, 以下按数学逻辑安排互不重名的 `## 节标题`. 篇首可作摘要.
 以原题、最强已知结论和本文贡献区分文献与本项目, 解释关键论证和未解障碍.

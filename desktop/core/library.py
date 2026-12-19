@@ -8,6 +8,7 @@ import stat
 
 import math_harness as harness
 import reading_materials as reading
+import result_record as results
 from reading_materials import SKIP, instruction_file, reader_file
 
 TEXT = harness.TEXT | {".json", ".bib", ".mmd", ".m", ".py", ".markdown", ".jl", ".r", ".texpart", ".xml", ".rst", ".typ", ".toml", ".yaml", ".yml"}
@@ -70,13 +71,9 @@ def category(Name):
 # Reading links are a bibliography, never evidence. Resolve only paths already
 # present in the reader's inventory, not paths supplied by another project.
 def reading_links(Root, Files, Rows, Warnings, Partial=False):
-	if("state/materials.json" not in Files):
-		return {}
 	try:
-		Data = json.loads(read(Root,"state/materials.json"))
-		if(not isinstance(Data,dict) or Data.get("schema")!=reading.SCHEMA or not isinstance(Data.get("items"),list)):
-			raise ValueError("格式不符")
-	except (OSError,ValueError) as Error:
+		Data = reading.manifest(reading.manifest_rows(Root,"state/materials.json",8_000_000,reading.SCHEMA,"items"))
+	except (OSError,ValueError,KeyError,TypeError,AttributeError) as Error:
 		Warnings.append("延伸阅读清单无法读取: "+str(Error))
 		return {}
 	Keys = {R["id"] for R in Rows if R["kind"]!="handoff"}
@@ -92,7 +89,7 @@ def reading_links(Root, Files, Rows, Warnings, Partial=False):
 		except (KeyError,ValueError,TypeError):
 			Issues.append(str(I))
 	if(Issues):
-		Warnings.append(f"有 {len(Issues)} 条延伸阅读未接入, 请核对 state/materials.json 的条目: "+", ".join(Issues[:10]))
+		Warnings.append(f"有 {len(Issues)} 条延伸阅读未接入, 请核对相关材料的登记: "+", ".join(Issues[:10]))
 	return Entries
 
 
@@ -131,7 +128,7 @@ def documents(Files, Rows, Related=None):
 def declared_paths(Root):
 	# Only discovery hints. claims.collect reports invalid manifests and checks versions.
 	try:
-		Data = json.loads(read(Root,"state/claims.json",1_000_000))
+		Data = results.catalog(Root)
 		if(Data.get("schema")=="mathdesk/claims-v1"):
 			for Row in Data["claims"]:
 				for File in Row.get("files",[]):

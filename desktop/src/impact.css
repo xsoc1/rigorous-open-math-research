@@ -1,0 +1,19 @@
+.contract{margin:12px 0;color:var(--ink);font-size:15px;line-height:1.7}
+.contract summary,.delta-fold summary{width:fit-content;cursor:pointer;color:var(--accent);font-size:14px;font-weight:600}
+.contract[open]{border-left:2px solid #d8d4ff;padding-left:14px}
+.contract b,.delta-label{display:block;font-weight:600;color:var(--muted);margin:10px 0 4px;font-size:14px}
+.contract .md,.math-change .md{font-size:16px}
+.contract .md p,.gb .contract .md p{margin:3px 0}
+.delta-label:empty{display:none}
+.delta-key .md p,.gb .delta-key .md p{margin:5px 0}
+.delta-key .md{font-size:17px}
+.delta-key .katex-display{overflow:auto hidden;margin:8px 0}
+.delta-fold{margin:10px 0 14px}
+.delta-tags{display:flex;align-items:center;gap:8px;color:var(--accent);font-weight:600;font-size:14px;margin:8px 0}
+.math-change{container-type:inline-size}
+.delta-pair{display:grid;grid-template-columns:minmax(0,1fr);gap:12px;margin:10px 0}
+.delta-pair>div{min-width:0;padding:5px 16px 12px;border-radius:6px;background:var(--pale);border-left:3px solid #9888e8}
+.delta-pair>div:first-child{background:var(--paper);border-color:#c6cad5}
+.delta-pair p,.delta-reason,.delta-single p{font-size:15px;line-height:1.75}
+.delta-reason{color:#7e4d22}
+@container (min-width: 730px){.delta-pair{grid-template-columns:repeat(2,minmax(0,1fr))}}

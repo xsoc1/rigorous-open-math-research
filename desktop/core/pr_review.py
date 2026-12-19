@@ -5,6 +5,7 @@ from pathlib import Path
 import re
 import shutil
 import subprocess
+from urllib.parse import quote
 
 import agent_review as review
 from agent_review import ensure, state
@@ -61,13 +62,22 @@ def route(Pr):
 	return "repos/"+Pr["repo"]+"/pulls/"+str(Pr["number"])
 
 
+def live_base(Repo, Base):
+	Name = Base["ref"]
+	ensure(Name and not any(S in ("",".","..") for S in Name.split("/")),"目标分支无效")
+	R = api("repos/"+Repo+"/git/ref/heads/"+quote(Name,safe="/"))
+	O = R.get("object",{})
+	ensure(R.get("ref")=="refs/heads/"+Name and O.get("type")=="commit" and re.fullmatch("[0-9a-f]{40}",O.get("sha","")),"无法确认 PR 目标分支当前版本")
+	return O["sha"]
+
+
 def pin(Url):
 	Repo,Number = target(Url)
 	D = api(route(dict(repo=Repo,number=Number)))
 	B = D["base"]["repo"]
 	ensure(B["full_name"].casefold()==Repo.casefold() and D["number"]==Number and D["state"]=="open","PR 已关闭或目标已变化")
 	ensure(all(re.fullmatch("[0-9a-f]{40}",D[K]["sha"]) for K in ("head","base")),"PR 版本不完整")
-	return dict(repo=B["full_name"],number=Number,repository=B["id"],head=D["head"]["sha"],base=D["base"]["sha"],
+	return dict(repo=B["full_name"],number=Number,repository=B["id"],head=D["head"]["sha"],base=live_base(Repo,D["base"]),
 		visibility=B["visibility"],author=D["user"]["login"],draft=D["draft"],count=D["changed_files"])
 
 
@@ -75,7 +85,15 @@ def scope(Root, P):
 	"""Only allow approval of fully accounted-for changes. No checkout or Git hooks."""
 	Pr = P["pr"]
 	ensure(versions.git(Root,"rev-parse","HEAD").strip()==Pr["head"],"本地 HEAD 不是该 PR 的最新提交")
-	Names = {"state/claims.json",*P["inputs"]}
+	import project_modules as modules
+	Names = set(P["inputs"])
+	if(modules.enabled(Root)):
+		from integration import tree
+		Tracked = modules.tracked(tree(Root,None,Pr["head"])[0])
+		ensure(set(Tracked)==set(modules.files(Root)),"本地成果目录和 PR 不同，请重新送审")
+		Names.update(Tracked)
+	if(not modules.enabled(Root) or (Root/"state/claims.json").exists()):
+		Names.add("state/claims.json")
 	if((Root/"state/research.json").exists()):
 		Names.add("state/research.json")
 	for Name in Names:
@@ -94,14 +112,21 @@ def scope(Root, P):
 
 
 def render(P, Decision, Action, Reasons):
-	Titles = {I["id"]:I["title"] for I in P["claims"]}
+	Claims = {I["id"]:I for I in P["claims"]}
 	Goal = {"research":"研究稿","formal":"正式成果","strict":"严格核验"}[P["goal"]]
 	R = Decision["report"]
 	Lines = ["**数学审阅 · "+Goal+"** · "+Action,""]
 	if(Decision["trust"]=="ADVISORY"):
 		Lines.append("仅供讨论，独立审阅身份尚未确认。")
 	for Vote in R["claim_results"]:
-		Lines.append("- "+Titles[Vote["id"]]+" · "+Vote["verdict"]+"："+Vote["reason"])
+		C = Claims[Vote["id"]]
+		Proof = next((A for A in C["anchors"] if A["role"]=="proof"),None)
+		Link = ""
+		if(Proof):
+			Line = re.match(r"L([1-9]\d*)",Proof["locator"])
+			Url = "https://github.com/"+P["pr"]["repo"]+"/blob/"+P["pr"]["head"]+"/"+quote(Proof["path"],safe="/")
+			Link = " · [证明原文]("+Url+("#L"+Line[1] if Line else "")+")"
+		Lines.append("- "+C["title"]+Link+" · "+Vote["verdict"]+"："+Vote["reason"])
 	for S in Decision["status"]:
 		Lines.extend("- 外部前提："+A for A in S["assumptions"])
 	Existing = {V["reason"] for V in R["claim_results"]}

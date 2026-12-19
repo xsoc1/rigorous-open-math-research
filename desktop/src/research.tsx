@@ -7,9 +7,9 @@ import {Proposition} from "./links"
 import {is_proof,source_of} from "./statement"
 import {Markdown,Modal} from "./read"
 import {FileChoice} from "./filechoice"
-import {GuideLink} from "./standards"
 
 import {Tier,AppendixButton} from "./evidence"
+import {Contract} from "./impact"
 import {Purpose,Relations,Review} from "./outcome"
 import {CheckQueue,ProgressNotes} from "./survey"
 
@@ -124,6 +124,7 @@ function Statement({row,api,choose=false}:{row:Claim,api:Actions,choose?:boolean
 		</h2>
 		<Purpose row={row}/>
 		{row.text?<Markdown text={row.text} names={data.reading} path={row.origin} open={open}/>:<p className="muted">陈述与适用条件见原文。</p>}
+		<Contract value={row.interface}/>
 		{row.gap&&<p className="boundary"><strong>适用边界</strong>　{row.gap}</p>}
 		<Review api={api} row={row}/>
 	</article>
@@ -204,20 +205,27 @@ function Register({api,close}:{api:Actions,close:()=>void})
 		setBusy(true)
 		const values=new FormData(form)
 		try{
-			const id=await call<string>(api.root,"register",{...Object.fromEntries(values.entries()),files,links,
-				needs:values.getAll("needs"),base:data.files.find(f=>f.path==="state/claims.json")?.stamp||""})
+			const input=String(values.get("inputs")||"").trim(),output=String(values.get("output")||"").trim()
+			const parts=input||output?{interface:{inputs:input?input.split(/\r?\n\s*\r?\n/).map(t=>t.trim()):[],output}}:{}
+			const id=await call<string>(api.root,"register",{...Object.fromEntries(values.entries()),...parts,files,links,
+				needs:values.getAll("needs"),module:data.modules,base:data.files.find(f=>f.path==="state/claims.json")?.stamp||""})
 			await api.refresh();api.pick(id);close();api.notify("条目与原件版本已登记")
 		}catch(e){fail(String(e))}
 		finally{setBusy(false)}
 	}
 	return <Modal title="登记条目" close={close} wide>
 		<form onSubmit={e=>{e.preventDefault();save(e.currentTarget)}}>
-			<p className="muted">标题写清对象和结论，条件放入陈述。新版本请用“修订”关联旧命题。　<GuideLink api={api} section="例稿" label="查看例稿"/></p>
+			<p className="muted">标题写清对象和结论，条件放入陈述。新版本请用“修订”关联旧命题。</p>
 			<div className="inline">
 			<label>类型<select name="kind">{["result","lemma","question","method","counterexample","open"].map(k=><option value={k} key={k}>{kinds[k]}</option>)}</select></label></div>
 			<label>标题<input required name="title" placeholder="例如：相邻特征值比的下确界为 1 且不取到"/></label>
 			<label>用途<input name="purpose" maxLength={2000} placeholder="这一步解决什么？计算表请说明符号的读法和能推出的结论。"/></label>
 			<label>完整数学陈述<textarea name="text" required placeholder="写全对象、量词、假设和结论。公式用 $…$ 或 $$…$$。"/></label>
+			<details className="contract"><summary>标出假设和结论（可选）</summary>
+				<p>从完整陈述中原样摘取。等价命题把两个方向一起列为结论。未证条件写入假设，不列为直接前提。</p>
+				<label>假设<textarea name="inputs" placeholder="多条假设之间空一行"/></label>
+				<label>结论<textarea name="output" placeholder="包含适用范围与量词"/></label>
+			</details>
 			{options.length>0&&<><strong>直接使用的前提</strong><div className="scope">{options.map(o=><label key={o.id} title={o.id}><input name="needs" value={o.id} type="checkbox"/>{data.reading[o.id].title}</label>)}</div></>}
 			{options.length>0&&<><div className="inline"><label>上下文<select value={relation} onChange={e=>relate(e.target.value)}>
 				{Object.entries(context).map(([k,v])=><option key={k} value={k}>{v}</option>)}</select></label>
@@ -295,7 +303,7 @@ export function Delivery({api}:{api:Actions})
 	}
 	const alerts=r?data.reading[r.id].alerts.filter((_,i)=>r.issues[i]!==r.id+" · "+r.gap):[]
 	return <div className="delivery">
-		<div className="heading"><h1>交付核对</h1><div className="inline"><GuideLink api={api} section="复核" label="复核标准"/><button className="primary" disabled={busy||!r} onClick={output}><Download/>导出研究稿</button></div></div>
+		<div className="heading"><h1>交付核对</h1><div className="inline"><button className="primary" disabled={busy||!r} onClick={output}><Download/>导出研究稿</button></div></div>
 		<CheckQueue api={api}/>
 		{!r?<p>先选择有原文的命题，或记录一份交接。</p>:<>
 			<Statement row={r} api={api} choose/>

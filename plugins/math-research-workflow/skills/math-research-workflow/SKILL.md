@@ -10,7 +10,8 @@ Answer one-off questions directly. Assessment alone needs no setup or edits.
 - **New project:** [start locally](references/project-start.md) in Git. Survey
   before solving. Initialize long work first; for short openings read first.
   No remote or publication without authorization.
-- **Resume:** use the [harness](references/harness.md) brief and actual evidence.
+- **Resume:** [brief](references/harness.md) shows current evidence and returns.
+  Use `--claim ID` to check another result and its premises.
   [Reconcile unknown jobs by ID](references/v2-continuity.md) before retrying.
 - **Batch review:** when authorized to edit, [track each audit, revision and
   coverage report](references/harness.md#batch-review) as saved. Resume the current
@@ -53,7 +54,7 @@ Put progress in handoffs. Explain what computations decide and leave open.
 Deliver a descriptive title, exact statement, proof and direct premises.
 Keep [README](references/project-pages.md) short. [Separate local files](references/living-research.md#github)
 as saved; maintain narrow ignores and check the generated GitHub survey on sync.
-Never publish implicitly. Use [delivery](references/delivery.md)
+For [contributions](references/topic-pr.md) use separate results and chapters with research/modules.json; keep older layouts. Propose shared decisions in an issue. State pending inputs as hypotheses, not axioms. Check changed claims and consumers (ci --base REV). With permission update a topic draft PR, not the default branch. Use [delivery](references/delivery.md)
 for drafts and their actual review scope. Submit mathematics
 only through `$lean-verify`'s seal: a theorem per claim, disclosed external
 axioms, blind readback and independent citation and coverage review.

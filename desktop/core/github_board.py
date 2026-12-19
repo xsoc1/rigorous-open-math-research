@@ -7,16 +7,18 @@ import agent_review as review
 from agent_review import ensure, state
 import pr_review as gh
 import versions
+import start_project
 
 IDENTITY = "id databaseId nameWithOwner visibility viewerPermission defaultBranchRef{name}"
-COMMON = """number title url state updatedAt author{login} assignees(first:12){nodes{login}}"""
-PR = """isDraft baseRefName headRefName headRefOid baseRefOid changedFiles reviewDecision
+COMMON = """number title url state updatedAt author{login} assignees(first:12){nodes{login}} labels(first:10){nodes{name}}"""
+PINS = "headRefOid baseRefOid baseRefName baseRef{target{oid}}"
+PR = PINS+""" isDraft headRefName changedFiles reviewDecision mergedAt
+	commits(last:1){totalCount nodes{commit{oid messageHeadline statusCheckRollup{state}}}}
 	reviewRequests(first:10){nodes{requestedReviewer{... on User{login}}}}
 	latestReviews(first:10){nodes{state author{login} commit{oid}}}"""
 DISCUSSION = """body comments(last:25){totalCount nodes{body createdAt author{login} url}}"""
 EXTRA = """reviews(last:15){totalCount nodes{body state submittedAt author{login} commit{oid} url}}
-	files(first:60){nodes{path additions deletions changeType}}
-	commits(last:1){totalCount nodes{commit{oid messageHeadline statusCheckRollup{state}}}}"""
+	files(first:60){nodes{path additions deletions changeType}}"""
 
 
 def repo_name(Value):
@@ -50,6 +52,18 @@ def verify(Config, Fields="", Variables=None, Definitions=""):
 	return R
 
 
+def live_item(Item):
+	# The base stored on an open PR may predate a different PR's merge.
+	# Closed PRs describe history and must retain the recorded base instead.
+	if(Item["__typename"]!="PullRequest" or Item["state"]!="OPEN"):
+		return Item
+	Oid = ((Item.get("baseRef") or {}).get("target") or {}).get("oid")
+	ensure(isinstance(Oid,str) and re.fullmatch("[a-f0-9]{40}",Oid),"无法确认 PR 目标分支当前版本，请刷新")
+	if(Oid!=Item["baseRefOid"]):
+		return dict(Item,baseRefOid=Oid,reportedBase=Item["baseRefOid"])
+	return Item
+
+
 def rows(Config, Number=0, Limit=25):
 	ensure(isinstance(Limit,int) and 1<=Limit<=100,"单页最多 100 项")
 	Fields = ""
@@ -65,18 +79,64 @@ def rows(Config, Number=0, Limit=25):
 			Fields += Alias+":"+Key+"(first:1,orderBy:{field:UPDATED_AT,direction:DESC}){nodes{__typename "+COMMON+" "+DISCUSSION+" "+More+"}}\n"
 	Data = verify(Config,Fields)
 	Groups = [Data["issues"],Data["pullRequests"]]
-	Items = sorted([I for G in Groups for I in G["nodes"]],key=lambda I:I["updatedAt"],reverse=True)
+	Items = sorted([live_item(I) for G in Groups for I in G["nodes"]],key=lambda I:I["updatedAt"],reverse=True)
 	Chosen = Data.get("item")
 	if(not Number and Items):
 		Preview = Data["prPreview" if Items[0]["__typename"]=="PullRequest" else "issuePreview"]["nodes"]
 		Chosen = next((I for I in Preview if I["number"]==Items[0]["number"]),None)
 	if(Chosen):
+		Chosen = live_item(Chosen)
 		Chosen["body"] = Chosen["body"][:24000]
 		for Key in ("comments","reviews"):
 			for C in Chosen.get(Key,{}).get("nodes",[]):
 				C["body"] = C["body"][:8000]
 	ensure(not Number or Chosen,"该事项不存在或无权查看")
 	return dict(items=Items,more=any(G["pageInfo"]["hasNextPage"] for G in Groups),detail=Chosen,at=int(time.time()))
+
+
+def activity(Data):
+	"""Summarize only observable events. An open problem alone is not work in progress."""
+	Sections = {K:[] for K in ("decision","review","work","merged")}
+	for I in Data["items"]:
+		N = I["number"]
+		Job = Data.get("jobs",{}).get(N) or {}
+		Review = (Job.get("report") or {}).get("verdict")
+		Action = ""
+		if(I["state"]=="MERGED"):
+			Group,Reason = "merged","已合入"
+		elif(I["state"]!="OPEN"):
+			continue
+		elif(I["__typename"]=="Issue"):
+			Names = {L["name"].casefold() for L in I.get("labels",{}).get("nodes",[])}
+			if(I["title"].casefold().startswith(("研究提案：","研究提案:","research proposal:","[rfc]","[决策]","待决策："))
+				or Names & {"rfc","proposal","decision","decision-needed","待决策","研究提案"}):
+				Group,Reason = "decision","路线待定"
+			elif(I["assignees"]["nodes"]):
+				Group,Reason = "work","已认领"
+			else:
+				continue
+		else:
+			Commits = I.get("commits",{}).get("nodes",[])
+			CI = ((Commits[-1]["commit"].get("statusCheckRollup") or {}).get("state") if Commits else None)
+			if(I.get("reviewDecision")=="CHANGES_REQUESTED" or Review=="CHANGES_REQUIRED"):
+				Group,Reason,Action = "decision","退修待处理","review" if Review=="CHANGES_REQUIRED" else "chat"
+			elif(I.get("reportedBase")):
+				# The rollup is attached to the head commit, not necessarily to this base.
+				Group,Reason,Action = "decision","目标分支已更新","checks"
+			elif(CI in ("FAILURE","ERROR")):
+				Group,Reason,Action = "decision","检查未通过","checks"
+			elif(Job.get("problem") or Review=="INCOMPLETE"):
+				Group,Reason,Action = "decision","审阅受阻","review"
+			elif(I["isDraft"]):
+				Group,Reason = "work","草稿"
+			elif(I.get("reviewDecision")=="APPROVED" or Review=="APPROVED"):
+				Group,Reason,Action = "decision","是否合入","review" if Review else "chat"
+			else:
+				Group,Reason,Action = "review","已委托" if Job.get("packet") else "待审阅","review"
+		Sections[Group].append(dict(number=N,reason=Reason,tab=Action or "overview"))
+	Times = {I["number"]:I.get("mergedAt") or I.get("updatedAt","") for I in Data["items"]}
+	Sections["merged"].sort(key=lambda R:Times[R["number"]],reverse=True)
+	return Sections
 
 
 def branch(Root):
@@ -113,8 +173,15 @@ def change(Root, Config, Form):
 				Source = Who+"/"+Config["repo"].split("/")[1]
 			Base = validate_ref(Config["base"])
 			ensure(Base!=Ref or Source.casefold()!=Config["repo"].casefold(),"用非主线的已推送分支发起草稿")
-			Info = verify(Config,"candidate:ref(qualifiedName:$candidate){target{oid}} baseline:ref(qualifiedName:$baseline){target{oid}}",
-				dict(candidate="refs/heads/"+Ref,baseline="refs/heads/"+Base),",$candidate:String!,$baseline:String!")
+			Info = verify(Config,"candidate:ref(qualifiedName:$candidate){target{oid}} baseline:ref(qualifiedName:$baseline){target{oid}} "
+				"active:pullRequests(first:50,states:OPEN,headRefName:$topic,baseRefName:$base){nodes{number headRepository{nameWithOwner}} pageInfo{hasNextPage}}",
+				dict(candidate="refs/heads/"+Ref,baseline="refs/heads/"+Base,topic=Ref,base=Base),
+				",$candidate:String!,$baseline:String!,$topic:String!,$base:String!")
+			Active = Info["active"]
+			for PR in Active["nodes"]:
+				if((PR.get("headRepository") or {}).get("nameWithOwner","").casefold()==Source.casefold()):
+					raise ValueError("该分支已有 PR #"+str(PR["number"])+"，推送新提交即可更新原 PR")
+			ensure(not Active["pageInfo"]["hasNextPage"],"同名来源过多，请在 GitHub 核对已有 PR")
 			if(Separator):
 				_,Fork = graph(Source,"parent{databaseId} candidate:ref(qualifiedName:$ref){target{oid}}",
 					dict(ref="refs/heads/"+Ref),",$ref:String!")
@@ -129,9 +196,9 @@ def change(Root, Config, Form):
 			verify(Config)
 	else:
 		ensure(Number,"请选择事项")
-		Item = verify(Config,"item:issueOrPullRequest(number:"+str(Number)+"){__typename ...on Issue{id title state updatedAt} ...on PullRequest{id title state updatedAt headRefOid isDraft}}")["item"]
+		Item = verify(Config,"item:issueOrPullRequest(number:"+str(Number)+"){__typename ...on Issue{id title state updatedAt} ...on PullRequest{id title state updatedAt "+PINS+" isDraft}}")["item"]
 		ensure(Item,"找不到所选事项")
-		Plan.update(target=Item)
+		Plan.update(target=live_item(Item))
 		if(Action=="comment"):
 			ensure(Body,"请填写评论")
 			Plan.update(body=Body)
@@ -162,7 +229,8 @@ def perform(Plan):
 		ensure(Read["user"]["login"]==Account and Read["title"]==Plan["title"] and
 			(Read["body"] or "").replace("\r\n","\n")==Plan["body"].replace("\r\n","\n"),"远端回读与发起人、标题或正文不符")
 		if(IsPr):
-			ensure(Read["draft"] and Read["head"]["sha"]==Plan["head"] and Read["base"]["sha"]==Plan["base"]
+			ensure(Read["draft"] and Read["head"]["sha"]==Plan["head"] and Read["base"]["ref"]==Config["base"]
+				and gh.live_base(Repo,Read["base"])==Plan["base"]
 				and Read["head"]["repo"]["full_name"].casefold()==Plan["source"].casefold(),"分支在创建期间变更，请核对已有 PR")
 	elif(Action=="comment"):
 		Sent = gh.api(Issue+"/comments",dict(body=Plan["body"]))
@@ -176,7 +244,8 @@ def perform(Plan):
 		gh.api("graphql",dict(query="mutation($id:ID!){markPullRequestReadyForReview(input:{pullRequestId:$id}){pullRequest{isDraft}}}",
 			variables=dict(id=Plan["target"]["id"])))
 		Read = gh.api(Base+"pulls/"+str(Number))
-		ensure(not Read["draft"] and Read["head"]["sha"]==Plan["target"]["headRefOid"],"PR 版本或状态不符")
+		ensure(not Read["draft"] and Read["head"]["sha"]==Plan["target"]["headRefOid"] and
+			Read["base"]["ref"]==Plan["target"]["baseRefName"] and gh.live_base(Repo,Read["base"])==Plan["target"]["baseRefOid"],"PR 版本或状态不符")
 	else:
 		Status = "closed" if Action=="close" else "open"
 		gh.github(["api","--hostname","github.com",Issue,"--method","PATCH","--input","-"],state.json_bytes(dict(state=Status)))
@@ -214,7 +283,8 @@ def dispatch(Root, Request, Cache):
 		if(Request.get("overview") is True):
 			import publication
 			return dict(config=Config or None,survey=publication.survey(Root))
-		return dict(config=Config or None,suggest=suggestion(Root),branch=branch(Root),cli=bool(gh.cli()))
+		return dict(config=Config or None,suggest=suggestion(Root),branch=branch(Root),cli=bool(gh.cli()),
+			template=start_project.collaboration_files("zh")[start_project.PR_TEMPLATE],proposal=start_project.proposal("zh"))
 	if(Op=="inspect"):
 		return graph(repo_name(Request["repo"]),"")[0]
 	if(Op=="connect"):
@@ -238,7 +308,9 @@ def dispatch(Root, Request, Cache):
 	if(Op=="sync"):
 		import review_queue
 		Data = rows(Config,Request.get("number",0),Request.get("limit",25))
-		return review_queue.refresh(Store,Config,Data)
+		review_queue.refresh(Store,Config,Data)
+		Data["activity"] = activity(Data)
+		return Data
 	if(Op in ("plan","send")):
 		Plan = change(Root,Config,Request["form"])
 		if(Op=="plan"):

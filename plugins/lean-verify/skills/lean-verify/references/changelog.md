@@ -1,5 +1,17 @@
 # Release history
 
+## 2.6.2 (2026-12-19)
+
+Use workflow 2.23.0 from the versioned cache. Pending inputs belong in theorem hypotheses. The delivery check reads existing independent evidence; it does not award verification. After both reviews, seal can create missing parent directories for a new export.
+
+## 2.6.1 (2026-12-19)
+
+Resolve workflow 2.22.0 in the versioned cache. Premise reads include independently contributed result folders and historical entries. No change to the verification gates.
+
+## 2.6.0 (2026-12-19)
+
+Pair with workflow 2.21.0. Catalog submissions bind each reused direct premise to verified proof-term use, source and compiled module. Comparison intake relays the specific gap without changing the review gates.
+
 ## 2.5.6 (2026-12-19)
 
 Handle literal slices embedded as Python code constants, preserving start,

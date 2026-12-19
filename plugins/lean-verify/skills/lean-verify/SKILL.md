@@ -36,7 +36,7 @@ context or self-approval. Missing evidence or review leaves a draft.
 Seal only reviewed bytes. Keep each root's actual axiom closure; cite each
 external premise at its original version and locator. Use the generated
 appendix. Separate strict, relative and partial coverage; builds are not reviews.
-Reuse unchanged evidence, recheck changed inputs. Keep formal checks, semantic
-review and publication separate.
+For registered results set `catalog` in the plan to bind reused premises and
+return feedback. Recheck changes; keep review and publication separate.
 
 [Release history](references/changelog.md).

@@ -169,7 +169,7 @@ def formal(Row, Packet, File, Out, Read):
 			Record = next(F for F in Row["files"] if F["role"]==Role and Path(F["path"]).parent.name.startswith(Packet[Role]+"-"))
 			Review = json.loads(Read(Record))
 			Reason = Review["readback"] if Role=="readback" else "\n\n".join(
-				I.get("reason","") for I in Review["claim_results"] if I["id"] in {"fact:"+Spec["root"],"coverage"} or I["id"] in {"citation:"+N for N in Names})
+				I.get("reason","") for I in Review["claim_results"] if I["id"] in {"fact:"+Spec["root"],"premises:"+Spec["root"],"coverage"} or I["id"] in {"citation:"+N for N in Names})
 			Out["reports"].append(reference(Title,Spec["declaration"],Record["path"],Detail=Reason))
 	elif(not Spec and Packet.get("ok") is True and Packet.get("exit")==0 and Packet.get("name")
 		and File.get("locator")==Packet["name"] and any(F["role"]=="lean" and F["locator"]==Packet["name"] for F in Row["files"])):

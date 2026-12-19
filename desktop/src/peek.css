@@ -44,7 +44,7 @@
 .lean-state.partial,.lean-state.pending{color:#976019}
 .lean-state.stale,.lean-state.withdrawn{color:#aa342a}
 .verification .md,.verification .md p{margin:.4em 0;font:inherit}
-.manuscript .sheet{display:grid;grid-template-columns:minmax(0,1fr) clamp(286px,28vw,375px);min-height:0}
+.manuscript .sheet{display:grid;grid-template-columns:minmax(0,1fr) clamp(286px,33vw,446px);min-height:0}
 .sheet .result-side{background:#f9f9fd;border-left:1px solid var(--rule);padding:24px 22px;overflow:auto;font-size:14px;line-height:1.8;overscroll-behavior:contain;overflow-wrap:anywhere;display:block}
 .sheet .result-side .md{font-size:14px}
 .sheet .result-side .related,.sheet .verification{border-top:1px solid var(--rule);padding-top:16px;margin:18px 0}

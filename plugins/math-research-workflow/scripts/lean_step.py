@@ -19,7 +19,92 @@ def progress(Root):
 	return Pathname, Raw, Data
 
 
-def brief(Root, Entries=()):
+def desk_now(Root, Rows, Focus, Checked=None):
+	"""Check the whole registered chain; bound only the number of details shown."""
+	import result_record
+	if(Checked is None):
+		Checked = result_record.checked_rows(Root,dict(schema="mathdesk/claims-v1",claims=Rows),Focus)
+	Index = {R["id"]:R for R in Checked}
+	Target = Index[Focus]
+	Keys = list(dict.fromkeys([Focus,*Target["needs"],*Target["closure"]]))
+	def failures(Row):
+		return [dict(role=F["role"],state=F["state"],path=F["path"]) for F in Row["files"]
+			if F["state"] not in ("same","unbound")]
+	def blocked(Row):
+		return (failures(Row) or Row.get("gap") or Row["check"].get("appendix",{}).get("missing")
+			or Row["check"]["code"] not in ("strict","external") or Row["issues"])
+	Cone = [Index[K] for K in Target["closure"] if K in Index]
+	# Prefer an actual missing original over a derivative "stale" badge.
+	Problem = next((R for R in Cone if failures(R)),None)
+	if(not Problem):
+		Problem = next((R for R in reversed(Cone) if blocked(R)),None)
+	Counts = Counter("needs_check" if blocked(R) else R["check"]["code"] for R in Cone)
+	View = dict(focus=Focus,source="已核对本项及全部登记前提；same/files 为与绑定版本一致的原件数/总数。",closure={},
+		chain=dict(total=len(Cone),strict=Counts["strict"],external=Counts["external"],needs_check=Counts["needs_check"]))
+	if(len(Keys)>9):
+		View["omitted"] = len(Keys)-9
+		Keys = Keys[:8]+[Problem["id"] if Problem and Problem["id"] not in Keys[:8] else Keys[8]]
+	for K in Keys:
+		if(K not in Index):
+			View["closure"][K] = dict(code="missing")
+			continue
+		R = Index[K]
+		Info = R["check"]
+		Files = R["files"]
+		Item = dict(code=Info["code"],parents=R["needs"][:8],same=sum(F["state"]=="same" for F in Files),files=len(Files))
+		if(any(F["state"]=="unbound" for F in Files)):
+			Item["unbound"] = sum(F["state"]=="unbound" for F in Files)
+		if(len(R["needs"])>8):
+			Item["more_parents"] = len(R["needs"])-8
+		if(Info.get("assumptions")):
+			Item["assumptions"] = [S[:160] for S in Info["assumptions"][:2]]
+		if(Info.get("tier") and Info["tier"]!="lean"):
+			Item["tier"] = Info["tier"]
+		Problems = failures(R)
+		if(Problems):
+			Item["other"] = Problems[:3]
+			if(len(Problems)>3):
+				Item["more"] = len(Problems)-3
+		if(R is Problem and not Problems):
+			Why = Info.get("appendix",{}).get("missing") or R["issues"]
+			if(Why):
+				Item["issue"] = Why[0][:240]
+		View["closure"][K] = Item
+	if(Problem):
+		View["inspect"] = Problem["id"]
+		if(failures(Problem)):
+			View["next"] = "先找回匹配的原件再核对；若是有意修订，另立版本复核。"
+	return View
+
+
+def pending_return(Root, Rows, Focus):
+	"""An auxiliary check may be newer than the paper it was written to repair."""
+	Folder = ".research-state/lean-return"
+	Base = local(Root,Folder)
+	if(not Base.is_dir()):
+		return None
+	Index = {R["id"]:R for R in Rows if not R.get("aliasOf")}
+	Keys = [Focus] if Focus else [P.stem for P in Base.glob("*.json") if P.stem in Index]
+	Files = []
+	for Key in Keys:
+		if(Key in Index):
+			File = local(Root,Folder+"/"+Key+".json")
+			try:
+				Files.append((File.stat().st_mtime_ns,File))
+			except FileNotFoundError:
+				continue
+	for _,File in sorted(Files,reverse=True):
+		Raw = state.read_optional(File)
+		if(not Raw):
+			continue
+		Last = json.loads(Raw)
+		R = Index[File.stem]
+		if(Last["note"] and Last["note"]["claim"]==R["id"] and Last["statement"]==R["text"] and Last["proofs"]==sorted(
+			state.file_hash(local(Root,F["path"])) or "" for F in R["files"] if F["role"]=="proof")):
+			return Last["note"]
+
+
+def brief(Root, Entries=(), *, Claim=None, Main=(), Checked=None):
 	"""Triage only; never execute a command or infer a verdict from project data."""
 	_, _, Data = progress(Root)
 	Report = {}
@@ -47,6 +132,20 @@ def brief(Root, Entries=()):
 				break
 	if(Data.get("last")):
 		Report["last_checked_targets"] = Data["last"]
+	Ids = [R["id"] for R in Rows if R["kind"] in ("lemma","result","counterexample","method") and not R.get("aliasOf")]
+	Current = (Data.get("current") or {}).get("claim")
+	Focus = Claim or (Current if Current in Ids else None)
+	Note = pending_return(Root,Rows,Focus)
+	if(Note):
+		Report["review_return"] = Note
+		Focus = Note["claim"]
+	Focus = Focus or next((K for K in (*Main,Data.get("last")) if K in Ids),None)
+	if(not Focus):
+		Focus = next((R["id"] for R in Rows if R.get("formal") and R["id"] in Ids),None)
+	if(Focus):
+		if(Focus not in [R["id"] for R in Rows]):
+			raise ValueError("unknown claim: "+Focus)
+		Report["desk_now"] = desk_now(Root,Rows,Focus,Checked)
 	return Report
 
 
@@ -98,7 +197,7 @@ def switch(Root, Args, Claim):
 def verifier():
 	Plugins = Path(__file__).resolve().parents[2]
 	if(Plugins.name=="math-research-workflow"):
-		return Plugins.parent / "lean-verify/2.5.6/scripts/lean_develop.py"
+		return Plugins.parent / "lean-verify/2.6.2/scripts/lean_develop.py"
 	return Plugins / "lean-verify/scripts/lean_develop.py"
 
 
@@ -155,7 +254,7 @@ def run(Root, Args):
 			Data.setdefault("revisions",[]).append(dict(previous=Current,reason=Reason))
 		if(Args.output):
 			if(not verifier().is_file()):
-				raise ValueError("run from math-research-workflow with its paired lean-verify 2.5.6; no compiler started")
+				raise ValueError("run from math-research-workflow with its paired lean-verify 2.6.2; no compiler started")
 			Output = Args.output.resolve()
 			if(Output.is_relative_to(Root) or Root.is_relative_to(Output)):
 				raise ValueError("use a separate evidence directory outside the research project")

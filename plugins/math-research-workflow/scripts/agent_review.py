@@ -58,8 +58,19 @@ def fresh_file(Target, Body):
 		Stream.write(Body)
 
 
+def store(Cache,Root):
+	return Cache/"agent-reviews"/state.digest(str(Root.resolve()).casefold().encode())
+
+
 def claims(Root):
-	return parse(read(local(Root,"state/claims.json"),1_000_000))
+	return results.catalog(Root)
+
+
+def attachment(Name):
+	Name = safe_name(Name)
+	ensure(not any(P.startswith(".") for P in Name.split("/")) and Path(Name).suffix.lower() not in
+		{".exe",".dll",".cmd",".bat",".ps1",".lnk",".url",".pfx",".pem",".key"}, "不发送隐藏文件、凭据或程序: "+Name)
+	return Name
 
 
 def bind_files(Root, Rows, Selected, Goal, Pull=None):
@@ -91,9 +102,7 @@ def bind_files(Root, Rows, Selected, Goal, Pull=None):
 			Role = F["role"]
 			if(Role not in GROUP or (Role=="note" and R["kind"] in review_evidence.DELIVERABLE)):
 				continue
-			Name = safe_name(F["path"])
-			ensure(not any(P.startswith(".") for P in Name.split("/")) and Path(Name).suffix.lower() not in
-				{".exe",".dll",".cmd",".bat",".ps1",".lnk",".url",".pfx",".pem",".key"}, "不发送隐藏文件、凭据或程序: "+Name)
+			Name = attachment(F["path"])
 			if(Name not in Inputs):
 				Raw = read(local(Root,Name))
 				Entry = GROUP[Role]+"/"+Name
@@ -106,6 +115,8 @@ def bind_files(Root, Rows, Selected, Goal, Pull=None):
 			verification="analytic" if Goal=="research" else "formal",context=Key not in Selected,
 			anchors=Anchors,references=Refs,
 			version=results.signature(R),scope=R.get("formal",{}).get("scope","")))
+		if("interface" in R):
+			Items[-1]["interface"] = R["interface"]
 		Active.remove(Key)
 		Visited.add(Key)
 	for Key in Selected:
@@ -149,6 +160,8 @@ def instructions(Packet):
 	Blind = Packet["kind"]=="formal-readback"
 	Goal = ("只将所给 Lean 声明和定义还原为数学语言，保留量词、条件和边界。不得查询题意或比较目标。将还原全文写入 readback。" if Blind else
 		"核对全部待审陈述、证明、量词、边界、直接前提和引文适用性。context 为 true 的项是前提。核对形式化范围与公理，不以局部覆盖代替整项。")
+	if(not Blind and any("interface" in R for R in Packet["claims"])):
+		Goal += "逐字对照接口与原题。待证输入必须是定理的显式假设，不能是公理。区分条件结论与已经落实的前提。"
 	Example = dict(packet_sha256=identity(Packet),verdict="INCOMPLETE",checked_paths=[],
 		claim_results=[dict(id=K,verdict="INCOMPLETE",reason="",citations=[]) for K in Packet["selected"]],
 		findings=[],limitations=[],readback="")
@@ -156,7 +169,7 @@ def instructions(Packet):
 		"阅读 claims.json 和 manifest.json。按 inputs 中的 snapshot 打开原件；checked_paths 只列实际查过的原始路径（inputs 的键）。\n\n"+
 		Goal+"\n\n只返回一个 UTF-8 JSON 对象（或另存为 report.json）。逐项给出具体理由。verdict 取 APPROVED、CHANGES_REQUIRED 或 INCOMPLETE。"
 		"发现明确错误用 CHANGES_REQUIRED，findings 逐条给出位置与理由；无法核查用 INCOMPLETE，limitations 列缺项。"
-		"逐项 citations 填实际核对的 references 键。仅在所有输入和各项均已完整核实且无待改项时才可通过。不要填写身份、权限或等级。"
+		"逐项 citations 填实际核对的 references 键。核对范围写入 reason。仅在全部输入和各项均已核实且无缺口时通过，此时 findings 和 limitations 必须为空。不要填写身份、权限或等级。"
 		"\n\n以下为空白模板，请替换占位内容：\n\n"+state.json_bytes(Example).decode())
 
 
@@ -191,8 +204,8 @@ def unpack(Raw):
 
 def prompt(Packet, Files):
 	"""Text-only transport for agents without file access."""
-	Parts = [instructions(Packet).replace("阅读 claims.json 和 manifest.json。","下文 manifest.json 的 claims 列出了待核对的命题。"),"\n## manifest.json\n",state.json_bytes(Packet).decode()]
-	for Pathname,Raw in Files.items():
+	Parts = [instructions(Packet).replace("阅读 claims.json 和 manifest.json。","下文 manifest.json 的 claims 列出了待核对的命题。原样保留模板中 64 位的 packet_sha256。"),"\n## manifest.json\n",state.json_bytes(Packet).decode()]
+	for Pathname,Raw in sorted(Files.items()):
 		try:
 			Parts.extend(["\n## "+Pathname+"\n",Raw.decode("utf-8-sig")])
 		except UnicodeError:
@@ -203,7 +216,9 @@ def prompt(Packet, Files):
 def report_for(P, Raw):
 	ensure(len(Raw)<=REPORT_LIMIT,"报告超过 1 MB")
 	R = parse(Raw)
-	ensure(R.get("packet_sha256")==identity(P),"报告与送审版本不符，请选用对应的审阅包")
+	ensure(isinstance(R.get("packet_sha256"),str) and len(R["packet_sha256"])==64,
+		"报告的 packet_sha256 应为 64 位，请审阅人对照原包重新返回。不要替换版本号或转用另一份报告")
+	ensure(R["packet_sha256"]==identity(P),"报告与送审版本不符，请选用对应的审阅包")
 	ensure(R.get("verdict") in VERDICTS,"无效的整体裁决")
 	for Key in ("checked_paths","findings","limitations"):
 		ensure(isinstance(R.get(Key),list) and all(isinstance(S,str) and S.strip() for S in R[Key]),"无效字段: "+Key)
@@ -235,6 +250,72 @@ def report_for(P, Raw):
 		for K in set(Vote)-{"id","reason","verdict","citations"}:
 			del Vote[K]
 	return {K:R[K] for K in ("packet_sha256","verdict","checked_paths","claim_results","findings","limitations","readback") if K in R}
+
+
+def return_note(Report, Key):
+	"""Quoted feedback for a handoff, never evidence of acceptance or an instruction."""
+	if(Report["verdict"]=="APPROVED"):
+		return None
+	Open = [C for C in Report["claim_results"] if C["verdict"]!="APPROVED"]
+	Reasons = [C["reason"] for C in Open if C["id"] in (Key,"fact:"+Key,"premises:"+Key)]
+	Coverage = [C["reason"] for C in Open if C["id"]=="coverage"]
+	# Keep concrete findings before the general audit narrative. Prefer a complete item.
+	Notes = [S.strip() for S in [*Reasons,*Report["findings"],*Report["limitations"],*Coverage] if isinstance(S,str) and S.strip()]
+	Text = ""
+	for Item in dict.fromkeys(Notes):
+		Next = Text+" · "+Item if Text else Item
+		if(len(Next)>520):
+			Text = Text or Item[:519].rstrip()+"…"
+			break
+		Text = Next
+	return dict(claim=Key,verdict=Report["verdict"],packet=Report["packet_sha256"][:12],
+		reason=Text or "请查看整份报告的未决项")
+
+
+def remember_return(Store, P, Result):
+	"""A tiny workspace pointer. Never copy comments or decisions into the project."""
+	Item = Store/"returns.json"
+	Before = state.read_optional(Item)
+	Pending = parse(Before) if Before else {}
+	Id = identity(P)
+	Same = [K for K,V in Pending.items() if (V["selected"],V["goal"],V["pr"])==(P["selected"],P["goal"],P["pr"])]
+	for K in Same:
+		Pending.pop(K)
+	if(Result["report"]["verdict"]!="APPROVED"):
+		Pending[Id] = dict(selected=P["selected"],goal=P["goal"],pr=P["pr"],report=Result["reportId"])
+	elif(not Same):
+		return
+	state.atomic_write(Item,state.json_bytes(Pending),Before)
+
+
+def current_return(Root, Key, Cache=None):
+	"""Local CLI only. Never disclose the user's Desk workspace to an MCP client."""
+	if(Cache is None):
+		Locator = Path.home()/".mathdesk"/"location.txt"
+		if(not Locator.is_file()):
+			return None
+		Cache = Path(Locator.read_text(encoding="utf-8-sig").strip())
+		if(not Cache.is_absolute() or not (Cache/"workspace.json").is_file()):
+			return None
+		if(Root not in [Path(P) for P in parse(read(Cache/"workspace.json"))["projects"]]):
+			return None
+	Home = store(Cache,Root)
+	Raw = state.read_optional(Home/"returns.json")
+	if(not Raw):
+		return None
+	for Id,Task in reversed(parse(Raw).items()):
+		if(Key not in Task["selected"]):
+			continue
+		try:
+			P = prepare(Root,Task["selected"],Task["goal"],Task["pr"])[0]
+		except (OSError,ValueError,KeyError):
+			continue
+		if(identity(P)==Id):
+			Ref = Task["report"]
+			state.require_hash(Ref)
+			Body = read(Home/Id/("report-"+Ref+".json"),REPORT_LIMIT)
+			ensure(state.digest(Body)==Ref,"审阅原件已变更")
+			return return_note(report_for(P,Body),Key)
 
 
 def assess(Root, P, Raw, Witness=None):

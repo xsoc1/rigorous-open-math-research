@@ -13,11 +13,61 @@ import subprocess
 
 from reading_materials import manifest
 import public_delivery
+import project_modules as modules
 from research_state import atomic_write, hidden_child_options
 
 
 REFERENCES = Path(__file__).resolve().parents[1] / "skills/math-research-workflow/references"
+COLLABORATION = Path(__file__).resolve().parents[1] / "assets/collaboration"
+PR_TEMPLATE = ".github/pull_request_template.md"
+PROPOSAL = ".github/ISSUE_TEMPLATE/research-proposal.md"
+CI_PATH = ".github/workflows/mathdesk.yml"
 TOPICS = ("survey", "reuse", "proof", "compute", "correct", "lean", "resume", "handoff")
+
+
+def collaboration_files(Language):
+	"""Portable, non-executable defaults. Only initialization writes them."""
+	if(Language not in ("zh","en")):
+		raise ValueError("unknown collaboration language")
+	return {Name:(COLLABORATION / Language / Name).read_text(encoding="utf-8")
+		for Name in ("CONTRIBUTING.md",PR_TEMPLATE)}
+
+
+def proposal(Language):
+	if(Language not in ("zh","en")):
+		raise ValueError("unknown collaboration language")
+	Template = (COLLABORATION/Language/PROPOSAL).read_text(encoding="utf8")
+	return dict(path=PROPOSAL,template=Template,body=Template.split("\n---\n",1)[1].strip()+"\n",
+		title="研究提案：" if Language=="zh" else "Research proposal: ")
+
+
+def ci_files():
+	"""Only on explicit installation. Use the same stdlib-only reader, not a second grading rule."""
+	Folder = Path(__file__).resolve().parent
+	Names = ("research_check","claim_changes","result_record","research_state","project_modules","reading_materials",
+		"review_evidence","research_notes","public_delivery","lean_step")
+	return {".github/mathdesk/"+N+".py":(Folder/(N+".py")).read_bytes() for N in Names} | {
+		".github/mathdesk/LICENSE":(COLLABORATION/"LICENSE").read_bytes(),CI_PATH:(COLLABORATION/"mathdesk.yml").read_bytes()}
+
+
+def install_ci(Root, Stage):
+	from reading_materials import local
+	Files = ci_files()
+	Targets = {}
+	for Name,Body in Files.items():
+		Item = local(Root,Name)
+		if(Item.exists()):
+			if(not Item.is_file() or Item.read_bytes().replace(b"\r\n",b"\n")!=Body.replace(b"\r\n",b"\n")):
+				raise ValueError("保留已有文件，请人工比较: "+Name)
+		elif(Stage=="workflow" and Name!=CI_PATH):
+			raise ValueError("先从含已核对检查器的主线建立工作分支")
+		elif(Stage=="reader" and Name==CI_PATH):
+			continue
+		else:
+			Targets[Name] = Item
+	for Name,Item in Targets.items():
+		atomic_write(Item,Files[Name],None)
+	return dict(installed=list(Targets),local_only=True)
 
 
 def guide(Language):
@@ -95,6 +145,10 @@ def opening_files(Title, Question, Language, *, Reading=None, Finding=None, Acti
 	if(Background or Finding):
 		Overview += f"\n## {tr('数学背景','Background')}\n\n{Background or Finding}\n"
 	Files = {
+		**collaboration_files(Language),
+		PROPOSAL: proposal(Language)["template"],
+		modules.MARKER: json.dumps(dict(schema=modules.SCHEMA,question=dict(id="Q1",kind="question",
+			title=Title,text=Question,files=[dict(path="state/overview.md",role="note")])),ensure_ascii=False,indent=2)+"\n",
 		"state/overview.md": Overview,
 		"research_hints.md": guide(Language),
 		"README.md": f"""# {Title}
@@ -107,7 +161,7 @@ def opening_files(Title, Question, Language, *, Reading=None, Finding=None, Acti
 
 [{Map}](research_map.md) · [{Survey}](literature/survey.md) · [{Resume}](state/RESUME.md)
 
-{tr("参与研究时, 请注明所讨论的陈述和原文位置. 若使用 GitHub, 可先提议题或提交草稿 PR.", "Give the statement and source location when contributing. On GitHub, start with an issue or a draft PR.")}
+{tr("疑点可提议题. 贡献成果请先在本地核对, 再从工作分支提[草稿 PR](CONTRIBUTING.md).", "Discuss questions in issues. Check changes locally and submit a [draft PR](CONTRIBUTING.md) from a topic branch.")}
 """,
 		"research_map.md": f"""# {Map} · {Title}
 
@@ -142,21 +196,25 @@ flowchart LR
 
 {Rule}
 
+{tr("按[协作规范](CONTRIBUTING.md)在本地完成并核验. 获准同步 GitHub 时只推工作分支, 创建或更新同一草稿 PR, 回读链接与提交. 不直推默认分支, 不自批, 合并另需授权.", "Follow the [contribution guide](CONTRIBUTING.md). Finish and verify locally. Authorized GitHub sync means pushing only the topic branch and opening or updating one draft PR. Verify its link and commit. Never push to the default branch or self-approve. Merge separately when authorized.")}
+
+{tr("多人选择路线才发研究提案. 未证条件在正文与 Lean 中写成显式假设, 不作公理. 交付前核对变化的命题和下游.", "Use a research proposal for shared decisions. State pending inputs as explicit hypotheses in prose and Lean, never axioms. Check changed claims and their consumers before delivery.")}
+
 {tr("README 是一屏的仓库入口, 不写成综述. 一句问题与范围, 一段最强有据结果及局限, 直链证明与复核范围. 指向地图、综述和协作方式, 有已验证的复现命令再给出. 研究沿革、文献比较、证明和日志另存.", "Keep README a one-screen repository entry, not a survey. State the question, strongest supported result and limit. Link proof, review scope, map, survey and contribution route. Include a tested reproduction command if available. Keep history, references, proofs and logs elsewhere.")}
 
 {tr("仅在受托批量审稿且可写时, 先列范围, 每篇随存随记审核、修订稿和覆盖说明. 沿用宿主队列, 否则用 math_harness.py review 维护 state/review-batch.json. 缺口留待回补, 作者自查不算独审.", "Writable batch reviews only: scope once, then track each audit, revision and coverage report as saved. Use the host queue or math_harness.py review for state/review-batch.json. Preserve gaps. Self-checks are not independent reviews.")}
 
 {tr("保留结果先定主结论, 引理接回主证明, 用 Lean 核对整组类型和公理. 受阻时保存目标、原因和恢复条件, 可继续独立或显式条件性探索, 不把缺口当作已证. 调研和试算不设门槛.", "Pin retained conclusions first. Reconnect lemmas and check all roots and axioms in Lean. Save blocked targets, reason and revisit condition. Continue independent or explicitly conditional exploration without treating gaps as proved. No gate for exploratory work.")}
 
-{tr("自由选路. 开题读过原文后建立 docs/living-survey.md. 有实质变化才更新前沿、完整专题证明与综述相关节, 附记号和实际引文. 接续时留意外部进展, 先核原文再吸纳. 用研究工作流或 MathDesk 的 research 更新 state/research.json 并同步受影响小节, intake 可查本机日报, 获准联网调研时可加 --refresh.", "Choose methods freely. After actual reading start docs/living-survey.md. On significant changes update gaps, self-contained topic proofs and affected sections, with notation and cited references. Check new leads against originals. Use research to sync state/research.json and affected sections, intake for local feeds (--refresh for authorized public updates).")}
+{tr("自由选路. 开题读过原文后建立 docs/living-survey.md. 有实质变化才更新前沿、完整专题证明与综述相关节, 附记号和实际引文. 接续时留意外部进展, 先核原文再吸纳. 总题与引言由整合人维护, 新小节各占 research/survey/ 下一个文件. 用 research 只同步读过的小节, intake 可查本机日报, 获准联网调研时可加 --refresh.", "Choose methods freely. After actual reading start docs/living-survey.md. On significant changes update gaps, self-contained topic proofs and affected sections, with notation and cited references. Check new leads against originals. Leave shared metadata and the introduction to the integrator. Use research to sync only reviewed sections in research/survey/, intake for local feeds (--refresh for authorized public updates).")}
 
 {tr("本机缓存和私有记录放 research/work/local/, 特例用 research --local-only 文件名. 只维护一份综述, research 同步后检查 github, 首页链接 docs/survey-github.md. 按清单交付证明和复核依据, 不上传本机副本, 不自动推送.", "Keep caches and private records in research/work/local/. For exceptions use research --local-only FILE. Edit one survey. Check github after research sync and link docs/survey-github.md from README. Select proofs and evidence explicitly, omit private copies. Never auto-push.")}
 
 {tr("总览 state/overview.md 先写研究目标与数学背景: 给定对象、精确量词、待证结论及已知结果留下的缺口. 按 math-writing 或工作流的 references/research-standards.md 写作, 定义先于使用, 引用给出位置及适用条件, 关键推导可复核. 进展另记在接续页. 计算或证书用 purpose 说明解决什么、如何读和还缺哪一步. 局部 Lean 核验不替代整项.", "Lead state/overview.md with Research goal and Background: objects, quantifiers, target and gap. Use math-writing or the workflow’s references/research-standards.md: define terms before use, justify key steps, locate citations and check hypotheses. Log progress separately. Use purpose to explain what computations decide, how to read them and what remains. Do not extend a Lean check to the parent result.")}
 
-{tr("按命题交付: 题名写清对象与结论, 另列完整陈述、证明位置及直接前提. 用到外引就记原文、版本、位置和用途. 在 state/claims.json 绑定证明与独审原件, 用 result_record.py 查看分级和公理附录, 不手填通过.", "Deliver a descriptive title, exact statement, proof location and premises. Record originals, versions, locators and use as cited. Bind proof and independent reports in state/claims.json. Derive grades and axiom appendices via result_record.py, never by hand.")}
+{tr("按命题交付: 题名写清对象与结论, 另列完整陈述、证明位置及直接前提. 用到外引就记原文、版本、位置和用途. 在 research/results/<编号>/claim.json 绑定同目录 proof.md 与 verification/ 中的独审原件, 用 result_record.py 查看分级和公理附录, 不手填通过.", "Deliver a descriptive title, exact statement, proof location and premises. Record originals, versions, locators and use as cited. Bind proof.md and verification/ evidence in research/results/<ID>/claim.json. Derive grades and axiom appendices via result_record.py, never by hand.")}
 
-{tr("保存有用材料时就关联到具体问题或命题. state/materials.json 每个相对路径一项, 写 path、claims、group、title、usage (用途和限制). 交接可带 materials; 证明和直接前提另记. 首次建命题清单保留已引用的 Q1 等编号.", "Link useful material to the specific question or result when saving it. In state/materials.json keep one entry per path with claims, group, title and usage (purpose and limits). Include materials at handoff; keep proof and premises separate. Carry Q1 and other referenced IDs into the first claims list.")}
+{tr("保存有用材料时就关联到具体问题或命题. 随本项在 claim.json 的 materials 记相对路径, 跨项公共材料在 state/materials.json 每个路径一项, 写 path、claims、group、title、usage (用途和限制). 交接可带 materials; 证明和直接前提另记. 运行 modules 检查聚合结果, 不回写总表.", "Link useful material to the specific question or result when saving it. Use materials inside the owning claim.json, or one shared entry per path in state/materials.json with claims, group, title and usage (purpose and limits). Include materials at handoff; keep proof and premises separate. Check the combined view with modules, never write it back.")}
 
 {Hint}
 
@@ -169,6 +227,7 @@ flowchart LR
 {tr("本地建仓", "Local initialization")}. {Status}. {Next}
 """,
 		".gitignore": public_delivery.DEFAULTS,
+		".gitattributes": "*.md text eol=lf\n*.json text eol=lf\n*.lean text eol=lf\n/research/results/** -text\n",
 	}
 	if(Reading):
 		Files["docs/living-survey.md"] = f"# {Title}\n\n{Question}\n\n## {tr('已知结果与原问题','Known results and the question')}\n\n{Finding}\n"
@@ -204,7 +263,7 @@ def start_project(Project, Files):
 		raise ValueError(Result.stderr.decode(errors="replace").strip())
 	for Name, Body in Files.items():
 		Item = Root / Name
-		Item.parent.mkdir(exist_ok=True)
+		Item.parent.mkdir(parents=True,exist_ok=True)
 		with Item.open("x", encoding="utf-8", newline="\n") as Output:
 			Output.write(Body)
 	return Root

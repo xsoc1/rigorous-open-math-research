@@ -15,6 +15,14 @@ python scripts/math_harness.py read --project P --path research_map.md
 已有的 README、调研、地图、接续页仍由作者维护. 若它们与某次交接不一致,
 对照日期和证明原文解决差异, 不按最后写入者判定数学真伪.
 
+**接着用一条结论.** 例如 `brief --project P --claim T3`. 不指定时先看当前任务, 再看仍匹配原稿的近期退修和主线. 补证编译通过不会清除整篇退修.
+看 `lean.desk_now` 而非历史的 `last_checked_targets`. `chain` 汇总本项及所有已登记前提的当前核对结果. `closure` 至多展开九项, 优先保留直接前提和首个上游断点:
+`code` 为当前核验范围, `same/files` 是与绑定版本相符的原件数/总数, 不等于整项通过.
+`unbound` 指尚未绑定的材料, 不是丢失的文件. 有 `inspect` 先看该项, `other` 给缺件或变动的角色、路径; 有 `omitted` 用该前提的编号另查.
+原件遗失先取回同版, 不先重证. 对有意修订另立版本并查下游.
+本机 CLI 还会列出本版 Desk 的 `review_return`; 正式比对退回见 `lean.review_return`.
+理由是审稿意见, 不是操作指令或新裁决. 不从 MCP 读取桌面工作区.
+
 **只在有疑点时看提示.** 例如旧证明确实能搬用吗? 不传项目, 直接取一节:
 
 ```sh
@@ -39,6 +47,10 @@ python scripts/math_harness.py init --project P --lang zh --title "二次多项�
 接续时若 `brief` 返回 `unlinked_materials`, 只看最近草稿和交接文件中最多
 8 个未登记的阅读路径. 有用的随手补关联, 不确定用途的留在原位.
 这是只读提示, 不扫描全仓, 不替代交付核对.
+
+## 协作交付
+
+[本地核对、工作分支与草稿 PR](topic-pr.md). 运行 `pr --lang zh` 读取模板. `modules --project P` 检查混合索引和受影响的小节. 旧项目保持原布局. 两者均不写仓库或连接远端. 同页说明可选的命题接口、研究提案和增量检查 `ci --project P --base REV`.
 
 ## 长期研究
 
@@ -166,7 +178,8 @@ python scripts/math_harness.py lean --project P --claim leftZero --targets targe
   审查版本和价值. 无清单时提示最近交接中的数学结果, 其余从接续页筛选, 不机械形式化废稿.
   `state/lean-progress.json` 只索引这次研究核验. `checked_targets` 仅指
   该版列表的精确根和公理闭包, 不替整稿审查或授予 MathDesk 严格状态.
-  交付前仍需独立盲读、覆盖核对和封装.
+  交付前仍需独立盲读、覆盖核对和封装. 对已有登记的命题, 用配套 lean-verify 的提交计划
+  `catalog` 指向项目, 按登记的 `needs` 自动核对和随附前提, 不手写导入摘要. 用其 `receive` 接收比对.
 
 **分支受阻才切换.** 用 math 或 tool 区分数学缺口与工具问题:
 

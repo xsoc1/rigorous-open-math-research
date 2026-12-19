@@ -50,6 +50,14 @@ class PortableReview(unittest.TestCase):
 	def check(self, Name="reader"):
 		return self.op("import",**self.Task,raw=self.raw(),witness=self.witness(Name) if Name else None)
 
+	def test_mistyped_packet_is_not_repaired_or_accepted(self):
+		self.R["packet_sha256"] += self.Task["packet"][:31]
+		with self.assertRaisesRegex(ValueError,"64"):
+			self.check()
+		self.R["packet_sha256"] = "1"*64
+		with self.assertRaisesRegex(ValueError,"版本不符"):
+			self.check()
+
 	def test_packet_cli_and_advisory(self):
 		Zip = self.Dir/"review.zip"
 		self.op("export",**self.Task,output=str(Zip))
@@ -60,6 +68,7 @@ class PortableReview(unittest.TestCase):
 		self.assertEqual(P["selected"],["T1"])
 		self.assertEqual(set(Files),{"proofs/proofs/modes.md","proofs/proofs/spectrum.md"})
 		self.assertIn(self.Task["packet"],self.op("prompt",**self.Task))
+		self.assertEqual(wire.prompt(P,dict(reversed(list(Files.items())))),self.op("prompt",**self.Task))
 		Pathname = self.Dir/"report.json"
 		Run = subprocess.run([sys.executable,"-B",str(WORKFLOW/"agent_review.py"),"receive","--packet",str(Zip),
 			"--out",str(Pathname)],input=self.raw().encode(),capture_output=True)
@@ -101,6 +110,62 @@ class PortableReview(unittest.TestCase):
 		H = self.op("history",packet=self.Task["packet"])
 		self.assertFalse(H["current"])
 		self.assertEqual(H["raw"],self.raw())
+
+	def test_live_history_retains_report_and_detects_attachment_or_premise_changes(self):
+		First = self.check()
+		self.R["claim_results"][0]["reason"] = "second review"
+		self.check()
+		H = self.op("refresh",packet=self.Task["packet"],reportId=First["reportId"])
+		self.assertEqual(H["rows"][0]["count"],2)
+		self.assertNotIn("versions",H["rows"][0])
+		self.assertTrue(H["past"]["current"])
+		self.assertEqual(json.loads(H["past"]["raw"])["claim_results"][0]["reason"],"diagonalization")
+		Missing = self.op("refresh",packet=self.Task["packet"],reportId="0"*64)
+		self.assertIn("error",Missing)
+		self.assertNotIn("past",Missing)
+		Data = wire.claims(self.Root)
+		T = next(R for R in Data["claims"] if R["id"]=="T1")
+		(self.Root/"note.txt").write_text("new data")
+		T["files"].append(dict(role="data",path="note.txt"))
+		self.Index.write_bytes(wire.state.json_bytes(Data))
+		Past = self.op("refresh",packet=self.Task["packet"])["past"]
+		self.assertFalse(Past["current"])
+		self.assertIn("附件"," ".join(Past["changes"]))
+		T["files"].pop()
+		(self.Root/"proofs/modes.md").write_text("new lemma")
+		self.Index.write_bytes(wire.state.json_bytes(Data))
+		Past = self.op("refresh",packet=self.Task["packet"])["past"]
+		self.assertFalse(Past["current"])
+		self.assertIn("前提"," ".join(Past["changes"]))
+
+	def test_current_return_is_local_versioned_and_not_a_grade(self):
+		self.R.update(verdict="INCOMPLETE",limitations=["missing boundary case"])
+		self.R["claim_results"][0].update(verdict="INCOMPLETE",reason="zero rows")
+		self.check(None)
+		def note():
+			return wire.current_return(self.Root,"T1",self.Dir/"cache")
+		self.assertIn("zero rows",note()["reason"])
+		self.assertIn("missing boundary case",note()["reason"])
+		self.assertIsNone(wire.current_return(self.Root,"L1",self.Dir/"cache"))
+		self.assertIsNone(wire.current_return(self.Root,"T1",self.Dir/"other"))
+		Proof = self.Root/"proofs/modes.md"
+		Original = Proof.read_bytes()
+		Proof.write_text("different version")
+		self.assertIsNone(note())
+		Proof.write_bytes(Original)
+		self.R.update(verdict="APPROVED",limitations=[])
+		self.R["claim_results"][0].update(verdict="APPROVED",reason="now covered")
+		self.check(None)
+		self.assertIsNone(note())
+		self.assertEqual(self.Index.read_bytes(),self.Before)
+
+	def test_long_summary_preserves_a_complete_coverage_finding(self):
+		Issue = "Proof L29: prove the count for each fixed image, not just the total."
+		self.R.update(verdict="CHANGES_REQUIRED",findings=[Issue])
+		self.R["claim_results"] = [dict(id="coverage",verdict="CHANGES_REQUIRED",reason="matches the source; "*29)]
+		Note = wire.return_note(self.R,"T1")
+		self.assertIn(Issue,Note["reason"])
+		self.assertLessEqual(len(Note["reason"]),520)
 
 	def test_reject_incomplete_or_mixed_approval(self):
 		for Edit in (dict(checked_paths=[]),dict(packet_sha256="other"),dict(claim_results=[]),

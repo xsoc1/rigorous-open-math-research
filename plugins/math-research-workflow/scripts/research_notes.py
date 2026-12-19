@@ -6,6 +6,7 @@ import re
 from urllib.parse import urlsplit
 
 import public_delivery
+import project_modules as modules
 import reading_materials as reading
 from reading_materials import local, require_text
 import research_state as state
@@ -15,7 +16,7 @@ PAPER = "docs/living-survey.md"
 ARCHIVE = ".research-state/surveys/"
 SCHEMA = "mathdesk/research-v1"
 LINK = re.compile(r"\]\(#(claim|ref|sym|topic)-([\w.-]{1,72})\)")
-GROUPS = ("sources","symbols","topics")
+GROUPS = modules.GROUPS
 
 
 def read(Root, Name):
@@ -25,11 +26,20 @@ def read(Root, Name):
 	return state.read_optional(Path)
 
 
-def load(Root):
+def load(Root, Owned=None):
 	Raw = read(Root,INDEX)
 	Data = json.loads(Raw) if Raw is not None else dict(schema=SCHEMA,revision=0,main=[],frontier=[],topics={},sources={},symbols={})
 	if(not isinstance(Data,dict) or Data.get("schema")!=SCHEMA or any(not isinstance(Data[K],dict) for K in GROUPS)):
 		raise ValueError("invalid "+INDEX)
+	Parts = modules.unpack(modules.files(Root))
+	Owners = modules.registry(Data,Parts)
+	if(Owned is not None):
+		Owned.update(Owners)
+	if(any(Owners.values())):
+		Keys = reading.targets(Root)
+		for Group,Names in Owners.items():
+			for K in Names:
+				validate(Root,Group,Data[Group][K],Keys,CheckFiles=False)
 	for Field in ("main","frontier"):
 		if(not isinstance(Data[Field],list) or not all(isinstance(K,str) for K in Data[Field])):
 			raise ValueError("invalid "+Field)
@@ -52,7 +62,7 @@ def ids(Values, Keys):
 	return Values
 
 
-def validate(Root, Group, Item, Keys):
+def validate(Root, Group, Item, Keys, CheckFiles=True):
 	if(not isinstance(Item,dict)):
 		raise ValueError("expected "+Group+" entry")
 	Allowed = {"symbols":{"name","meaning"},"topics":{"title","claims","path","obstacle","revisit"},
@@ -67,7 +77,9 @@ def validate(Root, Group, Item, Keys):
 	if(not ids(Item["claims"],Keys)):
 		raise ValueError("link to at least one question or result")
 	if("path" in Item):
-		reading.check_file(Root,Item["path"])
+		local(Root,Item["path"])
+		if(CheckFiles):
+			reading.check_file(Root,Item["path"])
 	if(Group=="topics"):
 		if("path" not in Item):
 			raise ValueError("supply the topic proof or obstruction note")
@@ -138,21 +150,34 @@ def chapters(Text):
 	return Chapters
 
 
-def survey(Root, Data, Rows, Sync=None):
+def survey(Root, Data, Rows, Sync=None, Writes=None, Impact=None):
 	Raw = read(Root,PAPER)
+	Names = modules.names(Root,Survey=True)
 	if(not Raw):
-		if(Sync or Data.get("baseline")):
+		if(Sync or Names or Data.get("baseline")):
 			raise ValueError("missing "+PAPER)
 		return None
 	Sections = chapters(Raw.decode("utf-8-sig"))
+	Split = {}
+	for Name in Names:
+		Text = read(Root,Name).decode("utf-8-sig").strip()
+		Part = chapters("# _\n"+Text)
+		if(not Text.startswith("## ") or len(Part)!=2):
+			raise ValueError("one ## heading per file: "+Name)
+		Title,Body = list(Part.items())[1]
+		if(Title in Sections or not Body):
+			raise ValueError("duplicate or empty section: "+Title)
+		Sections[Title] = Body
+		Split[Title] = Name[:-3]+".sync.json"
 	Base = Data.get("baseline",{})
 	Pool = Data.get("observed",{})
 	if(Sync is not None):
 		Sync = list(Sections) if Sync=="*" else ids(Sync,set(Sections))
 		if(not Sync):
 			raise ValueError("choose sections for sync")
-		Base = Data["baseline"] = {K:V for K,V in Base.items() if K in Sections}
-		Data["observed"] = Pool
+		if(set(Sync)-Split.keys()):
+			Base = Data["baseline"] = {K:V for K,V in Base.items() if K in Sections and K not in Split}
+			Data["observed"] = Pool
 	Watch, Bad, Cited, Originals = {}, {}, {}, {}
 	Corrections = defaultdict(list)
 	for R in Rows.values():
@@ -190,7 +215,7 @@ def survey(Root, Data, Rows, Sync=None):
 				# Portable integrity binding: a fresh checkout has different mtimes.
 				# Keep old observations valid until the corresponding section is synced.
 				Saved = (Pool.get(Name,{}).get("value") or {}).get("files",{}).get(Path)
-				if(isinstance(Saved,str) or (Sync and (not Saved or Title in Sync))):
+				if(Title in Split or isinstance(Saved,str) or (Sync and (not Saved or Title in Sync))):
 					if(Path not in Originals):
 						Originals[Path] = state.file_hash(File)
 					Files[Path] = Originals[Path]
@@ -200,6 +225,8 @@ def survey(Root, Data, Rows, Sync=None):
 
 	Result = []
 	for Title, Body in Sections.items():
+		if(Title in Split and Title==next(iter(Split))):
+			Watch.clear()  # Older central sections can still use legacy observations.
 		Todo = LINK.findall(Body)
 		Seen = set()
 		while(Todo):
@@ -217,6 +244,9 @@ def survey(Root, Data, Rows, Sync=None):
 		# acknowledge the same changed premise in every other section.
 		Inputs = {}
 		for K in sorted(Seen):
+			if(Title in Split):
+				Inputs[K] = state.digest(state.json_bytes(Watch.get(K)))
+				continue
 			Previous = Pool.get(K,{})
 			if(Previous.get("value")!=Watch.get(K)):
 				Previous = dict(revision=Data["revision"]+1,value=Watch.get(K))
@@ -227,12 +257,21 @@ def survey(Root, Data, Rows, Sync=None):
 		if(not Result):
 			Current["focus"] = [Data["main"],Data["frontier"]]
 		Problems = [Bad[K] for K in sorted(Seen & Bad.keys())]
+		Before = Base.get(Title,{})
+		if(Title in Split):
+			# Acknowledgement belongs to one chapter, including all transitive inputs.
+			Old = read(Root,Split[Title])
+			Before = json.loads(Old) if Old is not None else {}
+			Current["text"] = state.digest(state.json_bytes([Title,Body]))
 		if(Sync and Title in Sync):
 			if(Problems):
 				raise ValueError(Title+": "+Problems[0])
-			Base[Title] = Current
-		Before = Base.get(Title,{})
-		if(Before.get("text")!=Body):
+			if(Title not in Split):
+				Base[Title] = Current
+			elif(Writes is not None and Current!=Before):
+				Writes[Split[Title]] = (state.json_bytes(Current),Old)
+			Before = Current
+		if(Before.get("text")!=Current["text"]):
 			Problems.append("正文待核对")
 		if(Before and Before.get("focus")!=Current.get("focus")):
 			Problems.append("主要成果或前沿有变化")
@@ -240,13 +279,15 @@ def survey(Root, Data, Rows, Sync=None):
 			if(Before and K in Watch and Before["inputs"].get(K)!=Value):
 				Item = Watch[K]["item"]
 				Problems.append("依据有变化: "+str(Item.get("title") or Item.get("name") or K))
+		if(Impact is not None):
+			Impact[Title] = (Split[Title].removesuffix(".sync.json")+".md" if Title in Split else PAPER,Seen)
 		Result.append(dict(title=Title,text=Body,issues=Problems))
-	if(Sync):
+	if(Sync and set(Sync)-Split.keys()):
 		Used = {K for Section in Base.values() for K in Section["inputs"]}
 		for K in Pool.keys()-Used:
 			del Pool[K]
 	return dict(sections=Result,symbols=Data["symbols"],sources=Cited,
-		updated=datetime.fromtimestamp(local(Root,PAPER).stat().st_mtime,timezone.utc).isoformat(),
+		updated=datetime.fromtimestamp(max(local(Root,N).stat().st_mtime for N in [PAPER,*Names]),timezone.utc).isoformat(),
 		synced=Data.get("synced"),history=Data.get("history",[]))
 
 
@@ -275,7 +316,13 @@ def apply(Root, Request):
 	if(not isinstance(Request,dict) or not Request or Request.keys()-{"base","main","frontier","sync",*GROUPS}):
 		raise ValueError("expected main, frontier, topics, sources, symbols or sync")
 	with state.writer_lock(local(Root,".research-state/claims.lock")):
-		Old,Data = load(Root)
+		Owned,Writes = {},{}
+		Old,Data = load(Root,Owned)
+
+		def shared():
+			return state.json_bytes(dict(Data,**{G:{K:V for K,V in Data[G].items() if K not in Owned[G]} for G in GROUPS}))
+
+		Original = shared()
 		if(Request.get("base",Data["revision"])!=Data["revision"]):
 			raise ValueError("research index changed, read brief first")
 		Rows = claims(Root)
@@ -290,6 +337,8 @@ def apply(Root, Request):
 			if(not isinstance(Patch,dict)):
 				raise ValueError("supply keyed "+Group)
 			for Key,Item in Patch.items():
+				if(Key in Owned[Group]):
+					raise ValueError("edit the owning result module: "+Key)
 				if(not re.fullmatch(r"[\w.-]{1,72}",Key)):
 					raise ValueError("use stable short keys")
 				if(Item is None):
@@ -312,7 +361,7 @@ def apply(Root, Request):
 			# The first sync also covers a hand-authored index, not only CLI additions.
 			Pending = Data[Group] if "sync" in Request and not Data.get("baseline") else Patch
 			for Key,Item in Pending.items():
-				if(Item and "path" in Item and Group!="symbols"):
+				if(Key not in Owned[Group] and Item and "path" in Item and Group!="symbols"):
 					Item = Data[Group][Key]
 					Links.append(dict(path=Item["path"],claims=Item["claims"],title=Item["title"][:180],
 						group="文献" if Group=="sources" else "手稿",usage=(Item.get("impact") or Item.get("obstacle") or Item["title"])[:500]))
@@ -320,29 +369,33 @@ def apply(Root, Request):
 		if("sync" in Request):
 			if(Request["sync"] is None):
 				raise ValueError("supply section headings")
-			Book = survey(Root,Data,Rows,Request["sync"])
+			Book = survey(Root,Data,Rows,Request["sync"],Writes)
 			if(not Book or not Request["sync"]):
 				raise ValueError("supply a survey and headings")
-			if(state.json_bytes(Data)!=Old):
+			if(shared()!=Original):
 				SnapshotKey = uuid.uuid4().hex
 				Date = Data["synced"] = state.utc_now()
 				Book.update(synced=Date,history=[])
 				Data.setdefault("history",[]).append(dict(key=SnapshotKey,date=Date))
-		Changed = state.json_bytes(Data)!=Old
+		Changed = shared()!=Original
 		if(Changed):
 			Data["revision"] += 1
-		Payload = state.json_bytes(Data)
+		Payload = shared()
 		if(len(Payload)>8_000_000):
 			raise ValueError("research index exceeds 8 MB")
 		Book = Book or survey(Root,Data,Rows)
 		Report = summary(Root,Data,Rows,Book)
-		if(Links):
+		for Name,(Body,Prior) in Writes.items():
+			state.atomic_write(local(Root,Name),Body,Prior)
+		if(Writes):
+			Report["sections"] = list(Writes)
+		if(Links and (Changed or Request.keys() & set(GROUPS))):
 			reading.merge(Root,Links,KeepMetadata=True)
 		if(Changed):
 			if(SnapshotKey):
 				state.atomic_write(local(Root,ARCHIVE+SnapshotKey+".json"),state.json_bytes(Book),None)
 			state.atomic_write(local(Root,INDEX),Payload,Old)
-		if((Root/".git").exists()):
+		if((Root/".git").exists() and (Changed or not modules.names(Root,Survey=True))):
 			Report["github"] = public_delivery.refresh(Root,Book,Rows,Data["topics"],LINK)
 		return Report
 

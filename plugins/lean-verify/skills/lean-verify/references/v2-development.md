@@ -13,7 +13,7 @@ module graph. Check every root against the original target, not an easier
 subgoal. A host should check definitional equality and binder structure, not
 reject a type only because Lean factored out an auxiliary proof.
 
-In a versioned Codex cache lean-verify 2.5.6 uses workflow 2.20.1 for atomic saves
+In a versioned Codex cache lean-verify 2.6.2 uses workflow 2.23.0 for atomic saves
 and durable jobs. Install the pair together. Source and DSH layouts continue
 to use the adjacent workflow component.
 

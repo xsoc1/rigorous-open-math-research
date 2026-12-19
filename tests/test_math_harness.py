@@ -292,6 +292,74 @@ class HandoffTests(unittest.TestCase):
 		self.assertIn("reconcile",command(*Args,"--output",self.Base/"logs",Failure=True)["error"])
 		self.assertFalse((self.Base/"logs").exists())
 
+	def test_auxiliary_check_does_not_hide_a_returned_paper(self):
+		import hashlib
+		Folder = self.Root/".research-state/lean-return"
+		Folder.mkdir(parents=True)
+		(self.Root/"state").mkdir()
+		Rows = [dict(id=K,title=K,kind="lemma",needs=[],text=K,files=[dict(path="proof.lean",role="proof")])
+			for K in ("main","paper")]
+		(self.Root/"state/claims.json").write_text(json.dumps(dict(schema="mathdesk/claims-v1",claims=Rows)))
+		(self.Root/"state/lean-progress.json").write_text(json.dumps(dict(schema="lean-progress/v1",checked={},last="aux")))
+		command("research",*self.Project,Data={"main":["main"]})
+		Note = dict(claim="paper",reason="count each image",verdict="CHANGES_REQUIRED",packet="a"*12)
+		(Folder/"paper.json").write_text(json.dumps(dict(note=Note,statement="paper",
+			proofs=[hashlib.sha256(self.Proof.read_bytes()).hexdigest()])))
+		def resume(*Args):
+			return command("brief",*self.Project,*Args)["lean"]
+		View = resume()
+		self.assertEqual(View["last_checked_targets"],"aux")
+		self.assertEqual(View["desk_now"]["focus"],"paper")
+		self.assertEqual(View["review_return"],Note)
+		self.assertNotIn("review_return",resume("--claim","main"))
+		self.Proof.write_text("edited")
+		self.assertNotIn("review_return",resume())
+		self.assertEqual(resume()["desk_now"]["focus"],"main")
+
+	def test_brief_caps_a_long_chain_without_hiding_a_distant_gap(self):
+		(self.Root/"state").mkdir()
+		Rows = [dict(id=str(K),title="case",text="case",kind="lemma",
+			needs=[str(K+1)] if K<11 else [],files=[dict(path="proof.lean" if K!=10 else "missing.lean",role="proof")])
+			for K in range(12)]
+		(self.Root/"state/claims.json").write_text(json.dumps(dict(schema="mathdesk/claims-v1",claims=Rows)))
+		View = command("brief",*self.Project,"--claim","0")["lean"]["desk_now"]
+		self.assertEqual(View["chain"],dict(total=12,strict=0,external=0,needs_check=12))
+		self.assertEqual(View["inspect"],"10")
+		self.assertEqual(View["closure"]["10"]["other"][0]["path"],"missing.lean")
+		self.assertEqual((len(View["closure"]),View["omitted"]),(9,3))
+		self.assertEqual(View["closure"]["0"]["unbound"],1)
+
+	def test_brief_checks_only_relevant_versions_and_finds_a_broken_grandparent(self):
+		import hashlib
+		(self.Root/"state").mkdir()
+		Rows = []
+		for Key,Needs in [("source",[]),("middle",["source"]),("result",["middle"]),("other",[])]:
+			File = self.Root/(Key+".md")
+			File.write_text(Key)
+			Rows.append(dict(id=Key,title=Key,kind="lemma",text="statement",needs=Needs,files=[
+				dict(path=File.name,role="proof",sha256=hashlib.sha256(File.read_bytes()).hexdigest())]))
+		(self.Root/"state/claims.json").write_text(json.dumps(dict(schema="mathdesk/claims-v1",claims=Rows)))
+		(self.Root/"state/lean-progress.json").write_text(json.dumps(dict(schema="lean-progress/v1",checked={},last="result")))
+		(self.Root/"other.md").unlink()
+		def current(*Args):
+			return command("brief",*self.Project,*Args)["lean"]["desk_now"]
+		Before = current()
+		self.assertEqual(list(Before["closure"]),["result","middle","source"])
+		self.assertEqual(Before["chain"]["total"],3)
+		self.assertNotIn("other",Before["closure"])
+		self.assertEqual(Before["closure"]["middle"]["same"],1)
+		self.assertEqual(current("--claim","other")["closure"]["other"]["other"][0]["state"],"unavailable")
+		(self.Root/"source.md").write_text("modified")
+		Changed = current()
+		self.assertEqual(Changed["inspect"],"source")
+		self.assertEqual(Changed["closure"]["source"]["other"],[dict(path="source.md",role="proof",state="changed")])
+		self.assertEqual(Changed["closure"]["result"]["code"],"stale")
+		self.assertEqual(Changed["closure"]["result"]["same"],1)
+		(self.Root/"source.md").write_text("source")
+		self.assertEqual(current(),Before)
+		command("brief",*self.Project,"--claim","absent",Failure=True)
+		self.assertFalse((self.Root/".research-state").exists())
+
 	def test_lean_triage_uses_direct_premises_not_file_counts(self):
 		(self.Root/"state").mkdir()
 		Rows = [dict(id=str(I),title=str(I),kind="lemma",needs=["4"] if I<3 else []) for I in range(5)]
@@ -611,6 +679,14 @@ class HandoffTests(unittest.TestCase):
 				Resume = await Session.call_tool("math_brief", {})
 				self.assertEqual(Resume.structuredContent["entries"][0]["note"], self.Note)
 
+				Selected = await Session.call_tool("math_brief", {"claim":"paper"})
+				self.assertEqual(Selected.structuredContent["lean"]["desk_now"]["focus"],"paper")
+				self.assertNotIn("review_return",Selected.structuredContent)
+
+		(self.Root/"state").mkdir()
+		Row = dict(id="paper",title="Paper",kind="lemma",text="test",
+			files=[dict(path="proof.lean",role="proof")],needs=[])
+		(self.Root/"state/claims.json").write_text(json.dumps(dict(schema="mathdesk/claims-v1",claims=[Row])))
 		asyncio.run(exercise(True))
 		asyncio.run(exercise(False))
 		self.assertEqual(command("history", *self.Project)["entries"][0]["note"], self.Note)

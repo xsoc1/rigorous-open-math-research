@@ -53,3 +53,7 @@
 	.survey-text .md th,.survey-text .md td{min-width:0}
 	.survey-bar{margin:0 0 20px}
 }
+.co-proof{padding:10px 0;overflow-wrap:anywhere}
+.co-proof+.co-proof{border-top:1px solid var(--rule)}
+.co-proof .bar small{white-space:nowrap}
+.co-proof .proof-path,.co-proof>p{display:block;margin:6px 0 0;color:#89521f;line-height:1.65}

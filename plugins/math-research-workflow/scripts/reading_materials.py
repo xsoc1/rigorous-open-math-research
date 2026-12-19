@@ -6,6 +6,7 @@ import re
 import stat
 
 import research_state as state
+import project_modules as modules
 
 SCHEMA = "mathdesk/materials-v1"
 GROUPS = {"文献","工具卡","复核","计算","实验数据","笔记","手稿","历史与实验"}
@@ -52,7 +53,7 @@ def require_text(Value, Key, Size=2000):
 
 
 def instruction_file(Name):
-	return re.fullmatch(r"(?:agents(?:\.override)?|claude|gemini|skill|research[-_]hints(?:\.[\w-]+)?)\.md",
+	return re.fullmatch(r"(?:agents(?:\.override)?|claude|gemini|skill|contributing|research[-_]standards|research[-_]hints(?:\.[\w-]+)?)\.md",
 		Name.replace("\\","/").rpartition("/")[2], re.I) is not None
 
 
@@ -82,13 +83,13 @@ def fields(Item, Keys):
 def manifest_rows(Root, Name, Limit, Schema, Field):
 	File = local(Root,Name)
 	if(not File.is_file()):
-		return []
+		return modules.extend(Root,Name,[])
 	if(File.stat().st_size>Limit):
 		raise ValueError("manifest too large: "+Name)
 	Data = json.loads(File.read_bytes())
 	if(not isinstance(Data,dict) or Data.get("schema")!=Schema or not isinstance(Data.get(Field),list)):
 		raise ValueError("invalid "+Name)
-	return Data[Field]
+	return modules.extend(Root,Name,Data[Field])
 
 
 def targets(Root, Linked=None):
@@ -96,8 +97,9 @@ def targets(Root, Linked=None):
 	Keys = set()
 	Claims = local(Root,"state/claims.json")
 	Table = local(Root,"problems/README.md")
-	if(Claims.is_file()):
-		for Row in manifest_rows(Root,"state/claims.json",1_000_000,"mathdesk/claims-v1","claims"):
+	Rows = manifest_rows(Root,"state/claims.json",1_000_000,"mathdesk/claims-v1","claims")
+	if(Claims.is_file() or Rows):
+		for Row in Rows:
 			if(Row.get("kind")!="handoff" and not Row.get("aliasOf")):
 				Key = Row["id"]
 				if(not re.fullmatch(r"[\w.-]{1,72}",Key) or Key in Keys):
@@ -156,6 +158,33 @@ def merge(Root, Items, Claim=None, *, KeepMetadata=False):
 	if(not isinstance(Items,list) or not Items):
 		raise ValueError("expected a nonempty materials array")
 	Keys = targets(Root)
+	# Appending a reading link to one independently owned result keeps it sharded.
+	Files = modules.files(Root)
+	if(Files and Claim is None and not KeepMetadata and all(isinstance(I,dict) and I.get("claims")==Items[0].get("claims") for I in Items)):
+		Owners = Items[0].get("claims")
+		if(isinstance(Owners,list) and len(Owners)==1 and Owners[0] in modules.unpack(Files)[0]):
+			Name = modules.RESULTS+Owners[0]+"/claim.json"
+			Draft = json.loads(Files[Name])
+			Current = {M["path"]:M for M in manifest_rows(Root,"state/materials.json",8_000_000,SCHEMA,"items")}
+			Added = 0
+			for Item in Items:
+				Pathname = Item["path"]
+				Old = Current.get(Pathname,{})
+				Row = {**Old,**Item}
+				if(Row.keys()-{"claims","path","group","title","usage"} or any(Old.get(K,Row[K])!=Row[K] for K in ("title","group","usage"))):
+					raise ValueError("conflicting reading metadata: "+Pathname)
+				fields(Row,Keys)
+				check_file(Root,Pathname)
+				if(Owners[0] not in Old.get("claims",[])):
+					Draft.setdefault("materials",[]).append({K:V for K,V in Row.items() if K!="claims"})
+					Current[Pathname] = Row
+					Added += 1
+			if(Added):
+				Body = state.json_bytes(Draft)
+				if(len(Body)>1_000_000):
+					raise ValueError("oversized module: "+Name)
+				state.atomic_write(local(Root,Name),Body,Files[Name])
+			return Added
 	Target = local(Root,"state/materials.json")
 	if(Target.exists() and Target.stat().st_size>8_000_000):
 		raise ValueError("manifest too large: state/materials.json")
@@ -201,5 +230,6 @@ def merge(Root, Items, Claim=None, *, KeepMetadata=False):
 		Body = state.json_bytes(Data)
 		if(len(Body)>8_000_000):
 			raise ValueError("state/materials.json exceeds MathDesk's 8 MB limit")
+		modules.materials(Data["items"],modules.unpack(Files))
 		state.atomic_write(Target,Body,Old)
 	return Added

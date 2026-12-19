@@ -26,6 +26,12 @@ def git(Root, *Args):
 	return Proc.stdout.decode("utf-8", "replace")
 
 
+def project_file(Root, Name):
+	if(Name in (".gitignore",".gitattributes",".github/pull_request_template.md")):
+		return library.harness.local(Root,Name)
+	return library.checked(Root,Name)
+
+
 def history(Root):
 	Status = git(Root, "status", "--porcelain=v1", "--branch", "-z", "--no-renames",
 		"--untracked-files=all", "--ignore-submodules=all").split("\0")
@@ -47,7 +53,7 @@ def history(Root):
 			continue
 		Name = Line[3:]
 		try:
-			library.checked(Root, Name)
+			project_file(Root, Name)
 		except ValueError:
 			Skipped += 1
 			continue
@@ -56,7 +62,7 @@ def history(Root):
 
 
 def difference(Root, Name, Rev):
-	Item = library.checked(Root, Name)
+	Item = project_file(Root, Name)
 	if(Rev and not re.fullmatch("[a-f0-9]{40,64}", Rev)):
 		raise ValueError("无效版本")
 	Before = ""
@@ -65,7 +71,9 @@ def difference(Root, Name, Rev):
 		if(int(git(Root,"cat-file","-s",Obj)) > 8_000_000):
 			raise ValueError("该版本超过对照大小上限")
 		Before = git(Root,"cat-file","blob", Obj)
-	After = library.read(Root, Name) if Item.is_file() else ""
+	if(Item.is_file() and Item.stat().st_size>8_000_000):
+		raise ValueError("工作区版本超过对照大小上限")
+	After = Item.read_text(encoding="utf-8-sig") if Name.startswith(".") and Item.is_file() else library.read(Root,Name) if Item.is_file() else ""
 	Diff = "\n".join(difflib.unified_diff(Before.splitlines(),After.splitlines(),
 		fromfile=Rev[:9]+"/"+Name, tofile="工作区/"+Name, lineterm=""))
 	return dict(text=Diff[:120000], partial=len(Diff)>120000)

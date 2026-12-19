@@ -1,0 +1,4 @@
+*.md text eol=lf
+*.json text eol=lf
+*.lean text eol=lf
+/research/results/** -text

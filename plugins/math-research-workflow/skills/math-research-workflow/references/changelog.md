@@ -1,5 +1,17 @@
 # Release history
 
+## 2.23.0 (2026-12-19)
+
+Optional statement excerpts, proposal issues, dependency-aware comparison and opt-in evidence checks for local and GitHub use. Existing catalogs do not migrate. Pair with lean-verify 2.6.2 and Desk 0.8.3.
+
+## 2.22.0 (2026-12-19)
+
+Pair with lean-verify 2.6.1 and Desk 0.8.2. Topic PR templates and offline history checks. Independent result folders and chapter acknowledgements share a read-only projection with legacy entries, without changing their evidence.
+
+## 2.21.0 (2026-12-19)
+
+Pair with lean-verify 2.6.0 and Desk 0.8.1. Brief checks one live evidence chain (at most nine detail rows, with totals for the whole chain), points at broken originals and reports the latest matching review feedback even after a separate auxiliary check. Registration preserves the prerequisite versions seen at comparison.
+
 ## 2.20.1 (2026-12-19)
 
 Pair with lean-verify 2.5.6 for the MathDesk 0.8.0 release and versioned

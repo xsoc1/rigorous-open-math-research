@@ -13,16 +13,82 @@ def checked_id(Value):
 
 
 def folder(Cache, Root):
-	return Cache/"agent-reviews"/state.digest(str(Root.resolve()).casefold().encode())
+	return review.store(Cache,Root)
 
 
 def history(Store):
 	Rows = []
 	for File in sorted(Store.glob("*/task.json"),key=lambda F:F.parent.stat().st_mtime,reverse=True):
 		Task = review.parse(File.read_bytes())
+		Task.pop("versions",None)
 		Reports = sorted(File.parent.glob("report-*.json"),key=lambda F:F.stat().st_mtime,reverse=True)
 		Rows.append(dict(Task,count=len(Reports),latest=Reports[0].stem[7:] if Reports else ""))
 	return Rows
+
+
+def versions(Packet):
+	"""Reuse existing bindings, not a second copy of the paper or reviewer output."""
+	return {C["id"]:dict(version=C["version"],needs=C["needs"],
+		proof=[(Packet["inputs"][A["path"]]["sha256"]+":"+A["locator"]) for A in C["anchors"] if A["role"]=="proof"],
+		attachments={A["path"]:Packet["inputs"][A["path"]]["sha256"] for A in C["anchors"] if A["role"]!="proof"})
+		for C in Packet["claims"]}
+
+
+def changes(Old, Packet):
+	if(not Old):
+		return ["早期委托未保留分项快照，无法区分改动位置。"]
+	New = versions(Packet)
+	Reasons = []
+	if(Old.keys()!=New.keys() or any(Old[K]["needs"]!=New[K]["needs"] for K in New)):
+		Reasons.append("直接前提或依赖关系已变更")
+	for C in Packet["claims"]:
+		K = C["id"]
+		if(K not in Old or Old[K]==New[K]):
+			continue
+		Parts = [Title for Field,Title in (("proof","证明正文或位置"),("attachments","附件"))
+			if Old[K][Field]!=New[K][Field]]
+		Reasons.append(("前提 · " if C["context"] else "")+C["title"]+" · "+("、".join(Parts) or "陈述、范围或登记版本")+"已变更")
+	return Reasons or ["送审信息已变更"]
+
+
+def recall(Root, Store, Request):
+	TaskDir = Store/checked_id(Request["packet"])
+	Data = review.parse((TaskDir/"task.json").read_bytes())
+	ensure(Data["packet"]==Request["packet"],"委托记录与版本不符")
+	Old = Data.pop("versions",None)
+	Files = sorted(TaskDir.glob("report-*.json"),key=lambda F:F.stat().st_mtime_ns,reverse=True)
+	Name = checked_id(Request.get("reportId") or Files[0].stem[7:]) if Files or Request.get("reportId") else ""
+	Reports,Raw = [],""
+	for F in Files:
+		Body = review.read(F,review.REPORT_LIMIT)
+		ensure(F.stem=="report-"+state.digest(Body),"历史报告已变更")
+		R = review.parse(Body)
+		ensure(R["packet_sha256"]==Data["packet"],"报告与委托版本不符")
+		Reports.append(dict(id=F.stem[7:],verdict=R["verdict"]))
+		if(Name==F.stem[7:]):
+			Raw = Body.decode("utf-8-sig")
+	ensure(not Name or Raw,"所选报告已不在工作区，请重新选择")
+	Match,Reasons,Blocks,Gaps = False,[],[],[]
+	try:
+		Catalog = review.claims(Root)
+		P = review.bind_files(Root,Catalog,Data["selected"],Data["goal"],Data["pr"])[0]
+		Match = review.identity(P)==Request["packet"]
+		if(not Match):
+			Reasons = changes(Old,P)
+		else:
+			# Blind readbacks and earlier opinions stay out of a review packet. Check them separately.
+			for Row in review.results.checked_rows(Root,Catalog,Data["selected"]):
+				Blocks.extend(Row["issues"]+Row["check"].get("appendix",{}).get("missing",[]))
+				for F in Row["files"]:
+					if(F["state"] not in ("same","unbound") and len(Gaps)<3):
+						Gaps.append(dict(title=Row["title"],role=F["role"],state=F["state"]))
+				if(Row["id"] in Data["selected"] and P["goal"]!="research" and
+					Row["check"]["code"] not in (("strict",) if P["goal"]=="strict" else ("strict","external"))):
+					Blocks.append(Row["title"]+" · 未达到本次形式核验要求")
+	except (ValueError,KeyError,OSError,TypeError,AttributeError) as Error:
+		Match,Reasons = False,["无法核对当前原件："+str(Error)]
+	return dict(task=Data,current=Match,reports=Reports,raw=Raw,reportId=Name,changes=Reasons,
+		gaps=Gaps,blocks=list(dict.fromkeys(Blocks))[:5])
 
 
 def dispatch(Root, Request, Cache):
@@ -31,22 +97,16 @@ def dispatch(Root, Request, Cache):
 	if(Op=="list"):
 		return history(Store)
 	if(Op=="history"):
-		TaskDir = Store/checked_id(Request["packet"])
-		Data = review.parse((TaskDir/"task.json").read_bytes())
-		Reports = []
-		for F in sorted(TaskDir.glob("report-*.json"),key=lambda F:F.stat().st_mtime,reverse=True):
-			Raw = review.read(F,review.REPORT_LIMIT)
-			ensure(F.stem=="report-"+state.digest(Raw),"历史报告已变更")
-			Reports.append(dict(id=F.stem[7:],verdict=review.parse(Raw)["verdict"]))
-		try:
-			Match = review.identity(review.prepare(Root,Data["selected"],Data["goal"],Data["pr"])[0])==Request["packet"]
-		except (ValueError,KeyError,OSError):
-			Match = False
-		Raw = ""
-		if(Reports):
-			Name = checked_id(Request.get("reportId") or Reports[0]["id"])
-			Raw = (TaskDir/("report-"+Name+".json")).read_text(encoding="utf8")
-		return dict(task=Data,current=Match,reports=Reports,raw=Raw)
+		return recall(Root,Store,Request)
+	if(Op=="refresh"):
+		Rows = history(Store)
+		Page = dict(rows=Rows)
+		if(Request.get("packet")):
+			try:
+				Page["past"] = recall(Root,Store,Request)
+			except (ValueError,KeyError,OSError,TypeError,AttributeError) as Error:
+				Page["error"] = "无法刷新所选报告："+str(Error)
+		return Page
 	Url = Request.get("url","").strip()
 	Pr = Request.get("pr")
 	if(Op=="pin"):
@@ -57,7 +117,7 @@ def dispatch(Root, Request, Cache):
 	P,Files = review.prepare(Root,Request["selected"],Request["goal"],Pr)
 	Id = review.identity(P)
 	Task = dict(packet=Id,selected=P["selected"],pr=Pr,goal=P["goal"],
-		titles=[C["title"] for C in P["claims"] if not C["context"]])
+		titles=[next(C["title"] for C in P["claims"] if C["id"]==K) for K in P["selected"]])
 	if(Op=="preview"):
 		Index = {R["id"]:R for R in review.results.records(review.claims(Root))}
 		return dict(Task,inputs=list(P["inputs"]),size=sum(map(len,Files.values())),needs=len(P["claims"])-len(P["selected"]),
@@ -77,9 +137,13 @@ def dispatch(Root, Request, Cache):
 			Result = str(Out)
 		with state.writer_lock(Store/"store.lock"):
 			if(not (Here/"task.json").exists()):
-				state.preserve_blob(Here/"task.json",state.json_bytes(dict(Task,created=int(time.time()))))
+				state.preserve_blob(Here/"task.json",state.json_bytes(dict(Task,created=int(time.time()),versions=versions(P))))
 			if(Op=="import"):
-				state.preserve_blob(Here/("report-"+Result["reportId"]+".json"),Raw)
+				Report = Here/("report-"+Result["reportId"]+".json")
+				New = not Report.exists()
+				state.preserve_blob(Report,Raw)
+				if(New):
+					review.remember_return(Store,P,Result)
 				if(Request.get("witness")):
 					Attestation = state.json_bytes(Request["witness"])
 					state.preserve_blob(Here/("witness-"+state.digest(Attestation)+".json"),Attestation)

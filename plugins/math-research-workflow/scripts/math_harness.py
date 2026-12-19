@@ -220,11 +220,11 @@ def history(Root, Limit=10, Before=None, Capture=None):
 	return result(revision=len(Files), entries=Rows, before=Start + 1 if Start else None)
 
 
-def brief(Root, Count=1, Capture=None):
+def brief(Root, Count=1, Capture=None, *, Claim=None):
 	Report = history(Root, Count, Capture=Capture)
 	Pages, Warnings = {}, []
 	try:
-		if(any(local(Root,K).is_file() for K in ("state/research.json","docs/living-survey.md",".research-state/intake.json"))):
+		if(any(local(Root,K).is_file() for K in ("state/research.json","docs/living-survey.md",".research-state/intake.json","research/modules.json"))):
 			import research_notes, intake
 			Data = research_notes.load(Root)[1]
 			Report["research"] = research_notes.summary(Root,Data)
@@ -241,10 +241,12 @@ def brief(Root, Count=1, Capture=None):
 	except (OSError,ValueError,TypeError,AttributeError,KeyError) as Error:
 		Warnings.append("Could not inspect review batch: "+str(Error))
 	try:
-		Lean = lean_step.brief(Root,Report["entries"])
+		Lean = lean_step.brief(Root,Report["entries"],Claim=Claim,Main=Report.get("research",{}).get("main",[]))
 		if(Lean):
 			Report["lean"] = Lean
 	except (OSError,ValueError,TypeError,AttributeError,KeyError) as Error:
+		if(Claim):
+			raise ValueError("Cannot check "+Claim+": "+str(Error)) from Error
 		Warnings.append("Could not inspect Lean progress: "+str(Error))
 	for Name in PAGES:
 		try:
@@ -295,7 +297,12 @@ def run():
 	Hint = Sub.add_parser("hint", help="read one optional research hint, without a project")
 	Hint.add_argument("topic", choices=start_project.TOPICS)
 	Hint.add_argument("--lang", choices=("zh", "en"), default="zh")
-	for Action in ("init", "brief", "record", "link", "history", "read", "job", "reuse", "find", "board", "mcp", "lean", "review","research","intake"):
+	PR = Sub.add_parser("pr", help="show contribution templates or preview a topic branch offline; never push")
+	PR.add_argument("--lang",choices=("zh","en"),default="zh")
+	PR.add_argument("--project",type=Path)
+	PR.add_argument("--remote",help="local name of target remote, not necessarily the push remote")
+	PR.add_argument("--base",help="confirmed GitHub default branch, e.g. trunk")
+	for Action in ("init", "brief", "record", "link", "history", "read", "job", "reuse", "find", "board", "mcp", "lean", "review","research","intake","modules","ci"):
 		P = Sub.add_parser(Action,description="Start a manuscript batch with items, or update the current id with audit, paper, registered, decision and report. Resume with brief." if Action=="review" else None)
 		if(Action != "find"):
 			P.add_argument("--project", type=Path, required=True, action="append" if Action in ("board","intake") else "store")
@@ -310,6 +317,14 @@ def run():
 			P.add_argument("--question", type=start_project.one_line, required=True)
 			P.add_argument("--lang", choices=("en", "zh"), default="zh")
 			P.add_argument("--background", type=start_project.one_line)
+		elif(Action=="ci"):
+			Choice = P.add_mutually_exclusive_group()
+			Choice.add_argument("--base",help="compare this local Git revision with the current project")
+			Choice.add_argument("--install",choices=("reader","workflow"),help="explicit two-step GitHub CI setup; no push")
+		elif(Action=="modules"):
+			P.add_argument("--show",action="store_true",help="include the transient reader indexes; never write them back")
+		elif(Action=="brief"):
+			P.add_argument("--claim",help="inspect this result and its proof dependencies against current originals")
 		elif(Action=="intake"):
 			P.add_argument("--feed",type=Path,help="local stories.js, digest.sqlite3 or JSON list; MathDesk defaults to its offline public archive")
 			P.add_argument("--refresh",action="store_true",help="update the bundled public archive if due; never send queries or override a local feed")
@@ -354,8 +369,24 @@ def run():
 		elif(Action == "mcp"):
 			P.add_argument("--allow-record", action="store_true")
 	Args = Parser.parse_args()
+	if(Args.action in ("brief","modules")):
+		import project_modules
+		with project_modules.snapshot():
+			return execute(Args)
+	return execute(Args)
+
+
+def execute(Args):
 	if(Args.action == "hint"):
 		return result(topic=Args.topic, lang=Args.lang, **start_project.hints(Args.lang)[Args.topic])
+	if(Args.action=="pr"):
+		Files = start_project.collaboration_files(Args.lang)
+		if(not any((Args.project,Args.remote,Args.base))):
+			return result(templates=Files,proposal=start_project.proposal(Args.lang))
+		if(not (Args.project and Args.remote and Args.base)):
+			raise ValueError("for a local preview specify --project, --remote and --base together")
+		Check = public_delivery.pr_preview(project(Args.project),Args.remote,Args.base)
+		return result(local_only=True,pr=Check,template=Files[start_project.PR_TEMPLATE])
 	if(Args.action == "init"):
 		Files = start_project.opening_files(Args.title, Args.question, Args.lang,Background=Args.background)
 		Root = start_project.start_project(Args.project, Files)
@@ -379,6 +410,37 @@ def run():
 		return result(discovery=intake.discover(Roots,Args.feed,
 			Args.since,Args.query,Args.limit,Args.save),verdict="leads_only",**Status)
 	Root = project(Args.project)
+	if(Args.action=="ci"):
+		if(Args.install):
+			return result(**start_project.install_ci(Root,Args.install))
+		import research_check
+		return result(ci=research_check.check(Root,Args.base))
+	if(Args.action=="modules"):
+		import project_modules as modules, research_notes as notes, result_record as results, reading_materials as reading
+		Claims = results.catalog(Root)
+		Rows = results.records(Claims,lambda N:local(Root,N))
+		Keys = reading.targets(Root)
+		Items = reading.manifest_rows(Root,"state/materials.json",8_000_000,reading.SCHEMA,"items")
+		for Item in Items:
+			reading.fields(Item,Keys)
+			reading.check_file(Root,Item["path"])
+		from graphlib import TopologicalSorter
+		Graph = {R["id"]:R["needs"] for R in Rows}
+		for K,Parents in Graph.items():
+			if(len(set(Parents))!=len(Parents) or set(Parents)-Graph.keys()):
+				raise ValueError("duplicate or unknown prerequisite: "+K)
+		TopologicalSorter(Graph).prepare()
+		Owned = {}
+		Data = notes.load(Root,Owned)[1]
+		for Group,Names in Owned.items():
+			for K in Names:
+				notes.validate(Root,Group,Data[Group][K],Keys)
+		Report = dict(enabled=modules.enabled(Root),results=[N for N in modules.files(Root) if N!=modules.MARKER],
+			sections=modules.names(Root,Survey=True),claims=len(Rows),materials=len(Items),
+			needs={R["id"]:R["needs"] for R in Rows if R["needs"]},revisit=notes.summary(Root,Data)["revisit"])
+		if(Args.show):
+			Report.update(catalog=Claims,reading=reading.manifest(Items),research={K:Data[K] for K in notes.GROUPS})
+		return result(modules=Report)
 	if(Args.action == "mcp"):
 		from math_mcp import serve
 		return serve(Root, Args)
@@ -416,7 +478,16 @@ def run():
 		return read_page(Root, Args.path, Args.offset)
 	if(Args.action == "history"):
 		return history(Root, Args.limit, Args.before)
-	Report = dict(brief(Root), hint_topics=start_project.TOPICS)
+	Report = dict(brief(Root,Claim=Args.claim), hint_topics=start_project.TOPICS)
+	Focus = Report.get("lean",{}).get("desk_now",{}).get("focus")
+	if(Focus):
+		try:
+			import agent_review
+			Note = agent_review.current_return(Root,Focus)
+			if(Note):
+				Report["review_return"] = Note
+		except (ValueError,OSError,KeyError,TypeError,AttributeError) as Error:
+			Report["warnings"].append("Could not read local review feedback: "+str(Error))
 	# Only the CLI host can opt into recent local leads. Never follow a project-supplied feed.
 	import public_digest
 	Feed = public_digest.default_feed()
@@ -438,7 +509,8 @@ if(__name__ == "__main__"):
 		Data = run()
 		if(Data is not None):
 			print(json.dumps(Data, ensure_ascii=True))
-			if(Data.get("lean",{}).get("status")=="incomplete"):
+			if(Data.get("lean",{}).get("status")=="incomplete" or Data.get("pr",{}).get("hold")
+				or not Data.get("ci",{}).get("ok",True)):
 				sys.exit(1)
 	except (OSError, ValueError, TypeError, KeyError, AttributeError, ImportError, RuntimeError, sqlite3.Error) as Error:
 		print(json.dumps(result(error=str(Error)), ensure_ascii=True))

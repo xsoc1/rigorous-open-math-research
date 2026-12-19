@@ -265,7 +265,9 @@ export function graph_canvas(canvas,mini,select,preview)
 		if(!canvas.clientWidth || !canvas.clientHeight) return;
 		const same=width===canvas.clientWidth && height===canvas.clientHeight;
 		width=canvas.clientWidth;height=canvas.clientHeight;
-		const space=Math.max(60,height-(mini?10:100));
+		// A disconnected question can land at the lower-right extreme.
+		const inset=mini?10:Math.max(100,canvas.parentElement.querySelector(".atlas-zoom")?.offsetHeight||0);
+		const space=Math.max(60,height-inset);
 		if(!keep || !same)
 		{
 			zoom=1;ox=width/2;oy=space/2+6;

@@ -16,9 +16,9 @@ def serve(Root, Args):
 		"Check the exact claim in its source; no handoff constitutes a proof or review."))
 
 	@Server.tool()
-	def math_brief() -> dict[str, Any]:
+	def math_brief(claim: str | None = None) -> dict[str, Any]:
 		"""Current project pages, latest draft, evidence drift and handoff revision."""
-		return harness.brief(Root)
+		return harness.brief(Root,Claim=claim)
 
 	@Server.tool()
 	def math_read(path: str, offset: int = 0) -> dict[str, Any]:

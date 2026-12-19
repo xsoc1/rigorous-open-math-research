@@ -6,11 +6,13 @@ import tempfile
 import agent_review as review
 from agent_review import ensure, state
 import research_notes
+import project_modules as modules
 import github_board as board
 
 
 def pull(Config, Item):
 	ensure(Item["__typename"]=="PullRequest" and Item["state"]=="OPEN","不是开放的 PR")
+	Item = board.live_item(Item)
 	ensure(all(re.fullmatch("[a-f0-9]{40}",Item[K]) for K in ("headRefOid","baseRefOid")),"提交标识无效")
 	return dict(repo=Config["repo"],repository=Config["repository"],visibility=Config["visibility"],
 		head=Item["headRefOid"],base=Item["baseRefOid"],number=Item["number"],count=Item["changedFiles"],
@@ -19,7 +21,15 @@ def pull(Config, Item):
 
 def blobs(Config, Queries):
 	"""Use variables for untrusted paths. Text only, bounded per query and across the task."""
-	ensure(len(Queries)<=48,"远端材料过多，请缩小范围或在本地送审")
+	ensure(len(Queries)<=480,"远端材料过多，请缩小范围或在本地送审")
+	if(len(Queries)>48):
+		All,Total = {},0
+		for I in range(0,len(Queries),48):
+			Part = blobs(Config,Queries[I:I+48])
+			Total += sum(map(len,Part.values()))
+			ensure(Total<=8_000_000,"远端只读预览超出文本限额")
+			All.update(Part)
+		return All
 	if(not Queries):
 		return {}
 	Args = {"p"+str(I):Rev+":"+review.safe_name(Name) for I,(Rev,Name) in enumerate(Queries)}
@@ -39,33 +49,106 @@ def blobs(Config, Queries):
 	return Files
 
 
-def index(Config, Pr):
+def index(Config, Pr, Trees=None, Sources=None, *, CandidateOnly=False):
 	Name = "state/claims.json"
 	Head,Base = Pr["head"],Pr["base"]
-	Files = blobs(Config,[(Head,Name),(Base,Name),(Head,research_notes.INDEX)])
-	ensure((Head,Name) in Files,"此 PR 没有命题清单，仍可阅读变更和讨论")
+	Revisions = (Head,) if CandidateOnly else (Head,Base)
+	if(Trees is None):
+		Files = blobs(Config,[(Rev,N) for Rev in Revisions for N in (Name,research_notes.INDEX,modules.MARKER)])
+	else:
+		# One batch for both catalogs; unchanged blobs only cross the network once.
+		First,Refs = {},{}
+		for Rev in Revisions:
+			for N in [Name,research_notes.INDEX,*modules.tracked(Trees[Rev])]:
+				if(N in Trees[Rev]):
+					Mode,Oid = Trees[Rev][N]
+					ensure(Mode in ("100644","100755"),"索引必须是普通文件")
+					Refs[Rev,N] = First.setdefault(Oid,(Rev,N))
+		Originals = blobs(Config,list(First.values()))
+		ensure(Originals.keys()==set(First.values()),"远端命题清单不完整")
+		Files = {Key:Originals[R] for Key,R in Refs.items()}
+	ensure(any(N in (Name,modules.MARKER) for Rev,N in Files),"此 PR 没有命题清单，仍可阅读变更和讨论")
 	def read(Rev):
-		if((Rev,Name) not in Files):
-			return {}
-		return {I["id"]:I for I in review.results.records(review.parse(Files[Rev,Name]))}
-	return read(Head),read(Base),Files
+		Data = review.parse(Files[Rev,Name]) if (Rev,Name) in Files else dict(schema="mathdesk/claims-v1",claims=[])
+		Parts = {}
+		if((Rev,modules.MARKER) in Files):
+			from integration import tree
+			Paths = modules.tracked(Trees[Rev] if Trees is not None else tree(None,Config,Rev)[0])
+			ensure(modules.MARKER in Paths,"缺少模块配置")
+			if(Trees is None):
+				Files.update(blobs(Config,[(Rev,N) for N in Paths if (Rev,N) not in Files]))
+			ensure(all((Rev,N) in Files for N in Paths),"远端命题清单不完整")
+			Parts = {N:Files[Rev,N] for N in Paths}
+			Data = review.results.catalog(None,Data,Parts)
+		if(Sources is not None):
+			Book = review.parse(Files[Rev,research_notes.INDEX]) if (Rev,research_notes.INDEX) in Files else {G:{} for G in modules.GROUPS}
+			modules.registry(Book,modules.unpack(Parts))
+			Sources[Rev] = Book["sources"]
+		return {I["id"]:I for I in review.results.records(Data)}
+	return read(Head),{} if CandidateOnly else read(Base),Files
 
 
-def compare(Config, Pr, Paths):
-	Index,Old,_ = index(Config,Pr)
-	Result = []
-	for Key,I in Index.items():
-		if(I["kind"] not in review.review_evidence.DELIVERABLE or not any(F["role"]=="proof" for F in I["files"])):
-			continue
-		Prior = Old.get(Key)
-		Changed = not Prior or review.results.signature(I)!=review.results.signature(Prior) or any(F["path"] in Paths for F in I["files"])
-		Result.append(dict(id=Key,title=I["title"],text=I["text"],needs=I["needs"],changed=Changed,
-			before=Prior["text"] if Prior and Prior["text"]!=I["text"] else "",added=not Prior))
-	return sorted(Result,key=lambda R:not R["changed"])
+def compare(Config, Pr, Paths, Root=None):
+	import claim_changes as delta
+	Trees,Sources = None,{}
+	Head,Base = Pr["head"],Pr["base"]
+	Overlay = Pr.get("merge")
+	if(Root is not None):
+		# Compare the complete trees, not a truncated list of changed filenames.
+		from integration import tree,changed
+		if(not Overlay):
+			import pr_review
+			Route = "repos/"+Config["repo"]+"/compare/"+Base+"..."+Head+"?per_page=1"
+			Common = pr_review.api(Route)["merge_base_commit"]["sha"]
+			ensure(Common==Base,"目标分支已前进，尚无可核对的合并版本。请更新分支或稍后刷新。")
+		if(Overlay and Pr.get("sameTree")):
+			Overlay = Head
+		Trees = {R:tree(Root,Config,R)[0] for R in {Head,Base,Overlay} if R}
+		Paths = changed(Trees[Base],Trees[Overlay or Head])
+	H = Overlay or Head
+	Index,Old,_ = index(Config,dict(Pr,head=H),Trees,Sources)
+	Used = delta.source_changes(Sources[Base],Sources[H],Paths)
+	Rows = delta.compare(Old,Index,Paths,Used)
+	if(Overlay and Overlay!=Head):
+		Different = changed(Trees[Head],Trees[Overlay])
+		# A head-only review must not imply coverage of a newer upstream proof.
+		Blocked = {K for K,R in Index.items() if any(F["path"] in Different for F in R["files"])
+			or modules.RESULTS+K+"/claim.json" in Different}
+		if(Different.intersection(("state/claims.json",modules.MARKER,research_notes.INDEX))):
+			Blocked.update(Index)
+		Blocked = set(research_notes.downstream(Index,Blocked))
+		for R in Rows:
+			if(R["id"] in Blocked):
+				R.update(eligible=False,updateBranch=True)
+	return Rows
+
+
+def proof_versions(Packet):
+	"""Slice the dependency cone without re-reading shared proofs for each endpoint."""
+	Index = {R["id"]:R for R in Packet["claims"]}
+	Versions = {}
+	for K in Packet["selected"]:
+		Seen,Rows,Inputs = set(),[],{}
+		def visit(Key):
+			if(Key in Seen):
+				return
+			Seen.add(Key)
+			R = dict(Index[Key],context=Key!=K)
+			for Parent in R["needs"]:
+				visit(Parent)
+			R.pop("title",None)
+			Rows.append(R)
+			for F in R["anchors"]:
+				Name = F["path"]
+				Inputs.setdefault(Name,dict(Packet["inputs"][Name],role=F["role"],snapshot=review.GROUP[F["role"]]+"/"+Name))
+		visit(K)
+		Versions[K] = review.identity(dict(Packet,selected=[K],claims=Rows,inputs=Inputs,pr=None))
+	return Versions
 
 
 def packet(Config, Pr, Selection, Goal, Previous=None):
-	Index,_,Data = index(Config,Pr)
+	# The base pins the review, but only the candidate can supply its evidence.
+	Index,_,Data = index(Config,Pr,CandidateOnly=True)
 	Head = Pr["head"]
 	with tempfile.TemporaryDirectory() as Tmp:
 		Root = Path(Tmp)
@@ -98,17 +181,43 @@ def packet(Config, Pr, Selection, Goal, Previous=None):
 			ensure((Head,Name) in Originals,"缺少证明原件: "+Name)
 			save(Name,Originals[Head,Name])
 		# Compare evidence, not commit counts. Each fingerprint covers its premise cone.
-		Fingerprints = {}
-		for Key in Selection:
-			Single,_ = review.prepare(Root,[Key],Goal)
-			for Row in Single["claims"]:
-				Row.pop("title",None)
-			Fingerprints[Key] = review.identity(Single)
+		P,Files = review.prepare(Root,Selection,Goal,Pr)
+		Fingerprints = proof_versions(P)
 		Changed = [K for K in Selection if Fingerprints[K]!=(Previous or {}).get(K)]
 		if(not Changed):
 			return None,{},Fingerprints
-		P,Files = review.prepare(Root,Changed,Goal,Pr)
+		if(Changed!=Selection):
+			P,Files = review.prepare(Root,Changed,Goal,Pr)
 		return P,Files,Fingerprints
+
+
+def checks(Pr):
+	"""A check run is about a revision, not all versions of an issue or pull request."""
+	import pr_review
+	Base = "repos/"+Pr["repo"]
+	Data = pr_review.api(Base+"/commits/"+Pr["head"]+"/check-runs?per_page=100")
+	Runs = [C for C in Data["check_runs"] if C["name"]=="Research evidence"
+		and (C.get("app") or {}).get("slug")=="github-actions" and C["head_sha"]==Pr["head"]]
+	Matched = [C for C in Runs if any(P["number"]==Pr["number"] and P["head"]["sha"]==Pr["head"]
+		and P["base"]["sha"]==Pr["base"] for P in C.get("pull_requests",[]))]
+	if(not Matched):
+		return dict(state="unmatched" if Runs else "missing",annotations=[])
+	C = max(Matched,key=lambda R:R["id"])
+	Link = C.get("html_url") or ""
+	Result = dict(state=C["conclusion"] or C["status"],annotations=[],url=Link if Link.startswith(
+		"https://github.com/"+Pr["repo"]+"/actions/runs/") else "")
+	Total = C["output"]["annotations_count"]
+	if(Total):
+		Items = pr_review.api(Base+"/check-runs/"+str(int(C["id"]))+"/annotations?per_page=40")
+		for I in Items:
+			Name,Message = I["path"],I["message"][:650]
+			if(Name==".github" and Message.startswith("Process completed with exit code ")):
+				continue
+			# Older readers escaped workflow properties in the message as well.
+			Message = Message.replace("%3A",":").replace("%2C",",")
+			Result["annotations"].append(dict(path=Name,line=I["start_line"],message=Message,level=I["annotation_level"]))
+		Result["more"] = max(0,Total-len(Items))
+	return Result
 
 
 def read_json(File):
@@ -131,6 +240,9 @@ def status(Place):
 			ensure(review.identity(P)==Key,"任务记录不匹配")
 			try:
 				Info["report"] = review.report_for(P,review.read(Out,review.REPORT_LIMIT))
+				Info["targets"] = {C["id"]:dict(title=C["title"],
+					proof=next((A for A in C["anchors"] if A["role"]=="proof"),None))
+					for C in P["claims"] if C["id"] in P["selected"]}
 			except (ValueError,KeyError,TypeError,OSError) as Error:
 				Info["problem"] = "回传报告未通过核对: "+str(Error)
 	return Info
@@ -144,7 +256,7 @@ def update(Place, Config, Item, Spec, Explicit=False):
 	Pr = pull(Config,Item)
 	# Retire the previous pointer before any network work. Old reports remain with old bytes.
 	Old = read_json(Active)
-	Previous = {} if Explicit else Old.get("evidence",{})
+	Previous = {} if Explicit or Old.get("pr",{}).get("base")!=Pr["base"] else Old.get("evidence",{})
 	state.atomic_write(Active,state.json_bytes(dict(Spec,preparing=True,evidence=Previous)))
 	P,Files,Evidence = packet(Config,Pr,Spec["selected"],Spec["goal"],Previous)
 	if(not P):
@@ -160,11 +272,17 @@ def update(Place, Config, Item, Spec, Explicit=False):
 	state.atomic_write(Active,state.json_bytes(dict(Spec,pr=Pr,packet=Key,evidence=Evidence,submitted=P["selected"])))
 
 
-def current(Config, Number):
-	F = "item:pullRequest(number:"+str(Number)+"){__typename "+board.COMMON+" "+board.PR+"}"
+def current(Config, Number, Preview=False):
+	More = " potentialMergeCommit{oid tree{oid} parents(first:2){nodes{oid tree{oid}}}}" if Preview else ""
+	F = "item:pullRequest(number:"+str(Number)+"){__typename "+board.COMMON+" "+board.PR+More+"}"
 	Item = board.verify(Config,F)["item"]
 	ensure(Item,"未找到 PR")
-	return pull(Config,Item)
+	Pr = pull(Config,Item)
+	M = Item.get("potentialMergeCommit")
+	if(Preview and M and [P["oid"] for P in M["parents"]["nodes"]]==[Pr["base"],Pr["head"]]):
+		Pr["merge"] = M["oid"]
+		Pr["sameTree"] = bool(M.get("tree") and M["tree"]==M["parents"]["nodes"][1].get("tree"))
+	return Pr
 
 
 def refresh(Store, Config, Data):
@@ -206,7 +324,7 @@ def dispatch(Root, Store, Config, Op, Request):
 		with state.writer_lock(Place/"queue.lock"):
 			state.atomic_write(Place/"active.json",b"{}")
 		return {}
-	Pr = current(Config,Number)
+	Pr = current(Config,Number,True) if Op=="compare" else current(Config,Number)
 	ensure(Pr["head"]==Request["head"] and Pr["base"]==Request["base"],"PR 版本已变，请刷新")
 	if(Op=="handoff"):
 		Info = status(Place)
@@ -220,8 +338,10 @@ def dispatch(Root, Store, Config, Op, Request):
 		if(Raw):
 			review.report_for(P,Raw)
 		return dict(packet=Info["packet"],pr=Pr,selected=Selection,goal=Info["goal"],raw=Raw.decode("utf8"))
+	if(Op=="checks"):
+		return checks(Pr)
 	if(Op=="compare"):
-		return compare(Config,Pr,set(Request["paths"]))
+		return compare(Config,Pr,(),Root)
 	if(Op=="diff"):
 		Name = review.safe_name(Request["path"])
 		Versions = blobs(Config,[(Pr["head"],Name),(Pr["base"],Name)])
@@ -229,7 +349,7 @@ def dispatch(Root, Store, Config, Op, Request):
 	ensure(Op=="watch","未知协作操作")
 	Spec = {K:Request[K] for K in ("auto","selected","goal")}
 	ensure(type(Spec["auto"])==bool and not (Pr["draft"] and Spec["auto"]),"草稿只允许单次预检")
-	Item = dict(__typename="PullRequest",state="OPEN",headRefOid=Pr["head"],baseRefOid=Pr["base"],number=Number,
+	Item = dict(__typename="PullRequest",state="OPEN",headRefOid=Pr["head"],baseRefOid=Pr["base"],baseRef=dict(target=dict(oid=Pr["base"])),number=Number,
 		author=dict(login=Pr["author"]),isDraft=Pr["draft"],changedFiles=Pr["count"])
 	with state.writer_lock(Place/"queue.lock"):
 		update(Place,Config,Item,Spec,True)

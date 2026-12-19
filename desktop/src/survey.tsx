@@ -1,7 +1,7 @@
 import {ReactNode,startTransition,useEffect,useMemo,useState} from "react"
 import {flushSync} from "react-dom"
 import {ArrowUpRight,BookOpen,ChevronRight,Printer} from "lucide-react"
-import {Actions,Source,Survey,call} from "./model"
+import {Actions,Source,Survey,call,roles,stateNames} from "./model"
 import {Markdown} from "./read"
 import {Proposition} from "./links"
 import "./survey.css"
@@ -59,7 +59,28 @@ export function ProgressNotes({api}:{api:Actions}){
 
 export function CheckQueue({api}:{api:Actions}){
 	const {lean,research}=api.data
+	const now=lean?.desk_now,back=lean?.review_return,chain=now?.chain
+	const totals=chain&&[chain.strict&&chain.strict+" 项严格核验",chain.external&&chain.external+" 项依赖外引",
+		chain.needs_check&&chain.needs_check+" 项待核对"].filter(Boolean).join("，")
 	return <>
+		{back&&<div className="open-question"><small>{back.verdict==="INCOMPLETE"?"待补证":"需修改"} · 审阅意见</small>　<Claim api={api} id={back.claim}/>
+			<p>{back.reason}</p></div>}
+		{now&&<details className="paper-row" open={!!now.inspect}>
+			<summary>本次复用核对 · {api.data.reading[now.focus]?.title||now.focus}</summary>
+			{chain&&<p>本次核对{chain.total>1?"本项及 "+(chain.total-1)+" 项前提":"本项"}：{totals}。</p>}
+			<small>与登记版本一致的原件数 / 应有原件数。复核只覆盖各命题所列的范围。</small>
+			{Object.entries(now.closure).map(([k,item])=>{
+				const row=api.data.claims.find(c=>c.id===k)
+				return <div key={k} className="co-proof">
+					<div className="bar"><Claim api={api} id={k}/><small>{row?.check?.label||"缺少命题"}　{item.unbound?item.unbound+" 份未绑定":item.files!==undefined&&item.same+" / "+item.files}</small></div>
+					{item.issue&&<p>{item.issue}</p>}
+					{item.other?.map(f=><details key={f.path} className="proof-path">
+						<summary>{roles[f.role]} · {stateNames[f.state]} · 查看路径</summary><code>{f.path}</code>
+					</details>)}
+				</div>
+			})}
+			{!!now.omitted&&<small>另有 {now.omitted} 项已计入汇总，未在此展开。</small>}
+		</details>}
 		{!!research?.affected.length&&<div className="gap">所用来源有争议，暂停引用以下结果，待复核原文和下游论证。<Attached api={api} ids={research.affected}/></div>}
 		{lean?.current&&<div className="paper-row">{lean.current.status==="checking"?"待核对原运行":"正在核对"}　<Claim api={api} id={lean.current.claim}/></div>}
 		{lean?.suspended?.map(s=><div className="open-question" key={s.claim}>

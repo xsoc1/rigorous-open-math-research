@@ -22,7 +22,7 @@ class BoardTests(unittest.TestCase):
 		self.Store = self.Root/"store"
 		self.Config = dict(repo="org/math",repository=1729,visibility="private",account="reader",base="main",permission="WRITE")
 		self.Item = dict(number=4,state="OPEN",author=dict(login="author"),isDraft=False,headRefOid="a"*40,
-			baseRefOid="b"*40,changedFiles=2,__typename__="PullRequest")
+			baseRefOid="b"*40,baseRefName="main",baseRef=dict(target=dict(oid="b"*40)),changedFiles=2,__typename__="PullRequest")
 		self.Item["__typename"] = self.Item.pop("__typename__")
 		self.Spec = dict(selected=["A","B"],goal="research",auto=True)
 		self.Files = {"a.md":b"a","b.md":b"b","p.md":b"prerequisite"}
@@ -43,6 +43,52 @@ class BoardTests(unittest.TestCase):
 	def refresh(self):
 		with patch.object(queue,"blobs",side_effect=self.get),patch.object(queue,"current",return_value=queue.pull(self.Config,self.Item)):
 			return queue.refresh(self.Store,self.Config,dict(items=[self.Item]))["jobs"][4]
+
+	def test_activity_uses_open_decisions_and_real_work_only(self):
+		Issue = dict(number=1,state="OPEN",title="Research proposal: choose a constant",assignees=dict(nodes=[]))
+		Issue["__typename"] = "Issue"
+		Failed = dict(self.Item,commits=dict(nodes=[dict(commit=dict(statusCheckRollup=dict(state="FAILURE")))]))
+		Data = dict(items=[Issue,dict(Issue,number=2,title="unclaimed"),dict(Issue,number=3,state="CLOSED"),Failed,
+			dict(self.Item,number=5),dict(self.Item,number=6,isDraft=True),dict(self.Item,number=7,state="MERGED"),
+			dict(self.Item,number=8),dict(Issue,number=9,title="work",assignees=dict(nodes=[dict(login="a")])),
+			dict(self.Item,number=10,state="MERGED",mergedAt="2026-12-18")],
+			jobs={8:dict(report=dict(verdict="CHANGES_REQUIRED"))})
+		G = board.activity(Data)
+		self.assertEqual({K:[R["number"] for R in V] for K,V in G.items()},
+			dict(decision=[1,4,8],review=[5],work=[6,9],merged=[10,7]))
+		self.assertEqual([R["tab"] for R in G["decision"]],["overview","checks","review"])
+
+	def test_checks_match_both_commits_and_link_current_failure(self):
+		P = queue.pull(self.Config,self.Item)
+		Link = "https://github.com/org/math/actions/runs/83"
+		Run = dict(id=1,head_sha=P["head"],app=dict(slug="github-actions"),html_url=Link,
+			pull_requests=[dict(number=4,head=dict(sha=P["head"]),base=dict(sha=P["base"]))],
+			output=dict(annotations_count=0),conclusion="success",name="Research evidence")
+		Broken = dict(Run,id=2,output=dict(annotations_count=1),conclusion="failure")
+		Note = dict(path="a.md",start_line=8,message="missing evidence",annotation_level="failure")
+		with patch.object(gh,"api",side_effect=[dict(check_runs=[Broken,Run,dict(Run,id=3,app=dict(slug="other"))]),[Note]]):
+			Info = queue.checks(P)
+			self.assertEqual((Info["state"],Info["url"],Info["annotations"][0]["line"]),("failure",Link,8))
+		Runner = dict(Note,path=".github",message="Process completed with exit code 1.")
+		with patch.object(gh,"api",side_effect=[dict(check_runs=[Broken]),[Runner,dict(Note,message="Lean %3A old")]]):
+			R = queue.checks(P)["annotations"]
+			self.assertEqual([N["message"] for N in R],["Lean : old"])
+		with patch.object(gh,"api",return_value=dict(check_runs=[Run])):
+			self.assertEqual(queue.checks(dict(P,base="f"*40))["state"],"unmatched")
+			self.assertEqual(queue.checks(dict(P,head="f"*40))["state"],"missing")
+
+	def test_dependency_slice_matches_a_single_review_and_includes_contract(self):
+		self.Data["claims"][0].update(text="a + b ≤ N",interface=dict(inputs=[],output="a + b ≤ N"))
+		P = queue.pull(self.Config,self.Item)
+		with patch.object(queue,"blobs",side_effect=self.get):
+			Packet,_,Both = queue.packet(self.Config,P,["A","B"],"research")
+			self.assertIn("interface",next(R for R in Packet["claims"] if R["id"]=="A"))
+			for K in "AB":
+				self.assertEqual(queue.packet(self.Config,P,[K],"research")[2][K],Both[K])
+			self.Files["p.md"] = b"new premise"
+			New,_,_ = queue.packet(self.Config,P,["A","B"],"research",Both)
+			self.assertEqual(New["selected"],["A"])
+			self.assertEqual({R["id"] for R in New["claims"]},{"P","A"})
 
 	def test_one_read_selects_the_newest_item_and_preserves_explicit_detail(self):
 		Issue = {"__typename":"Issue","number":2,"updatedAt":"2026-12-18T11:00:00Z"}
@@ -93,6 +139,44 @@ class BoardTests(unittest.TestCase):
 		queue.dispatch(self.Root,self.Store,self.Config,"cancel",dict(number=4))
 		self.assertEqual(wire.work(File,[])["state"],"IDLE")
 
+	def test_live_target_replaces_stale_base_on_unchanged_head(self):
+		File = self.Store/"queue/4"
+		First = self.run_watch(File)
+		Ready = dict(action="ready",number=4)
+		Pr = dict(self.Item,isDraft=True)
+		with patch.object(board,"verify",return_value=dict(item=Pr)) as Check:
+			Plan = board.change(self.Root,self.Config,Ready)
+			self.assertIn("baseRef{target{oid}}",Check.call_args.args[1])
+			self.Item["baseRef"]["target"]["oid"] = "c"*40
+			Target = board.change(self.Root,self.Config,Ready)["target"]
+			self.assertEqual(Plan["target"]["baseRefOid"],"b"*40)
+			self.assertEqual(Target["baseRefOid"],"c"*40)
+			self.assertEqual(queue.current(self.Config,4)["base"],"c"*40)
+			Advanced = board.live_item(dict(Pr,isDraft=False,reviewDecision="APPROVED",
+				commits=dict(nodes=[dict(commit=dict(statusCheckRollup=dict(state="SUCCESS")))])))
+			self.assertEqual(board.activity(dict(items=[Advanced]))["decision"],
+				[dict(number=4,reason="目标分支已更新",tab="checks")])
+			Pr["baseRef"] = None
+			with self.assertRaisesRegex(ValueError,"目标分支"):
+				board.change(self.Root,self.Config,Ready)
+			Pr["state"] = "MERGED"
+			self.assertEqual(board.live_item(Pr)["baseRefOid"],"b"*40)
+		Second = self.refresh()
+		self.assertEqual(Second["pr"]["base"],"c"*40)
+		self.assertEqual(Second["submitted"],["A","B"])
+		self.assertNotEqual(First["packet"],Second["packet"])
+		self.assertEqual(self.refresh()["packet"],Second["packet"])
+
+	def test_review_pin_reads_real_target_on_rest(self):
+		Base = dict(ref="stable/v1",sha="b"*40,repo=dict(full_name="org/math",id=1729,visibility="private"))
+		Pr = dict(base=Base,number=4,state="open",head=dict(sha="a"*40),user=dict(login="author"),draft=False,changed_files=2)
+		Target = dict(ref="refs/heads/stable/v1",object=dict(type="commit",sha="c"*40))
+		with patch.object(gh,"api",side_effect=[Pr,Target]) as Api:
+			self.assertEqual(gh.pin("https://github.com/org/math/pull/4")["base"],"c"*40)
+			self.assertEqual(Api.call_args.args[0],"repos/org/math/git/ref/heads/stable/v1")
+		with patch.object(gh,"api",return_value=dict(Target,ref="refs/heads/main")),self.assertRaises(ValueError):
+			gh.live_base("org/math",Base)
+
 	def test_stale_reader_and_closed_pr(self):
 		File = self.Store/"queue/4"
 		First = self.run_watch(File)
@@ -115,7 +199,13 @@ class BoardTests(unittest.TestCase):
 		self.assertEqual(wire.work(File,Cmd)["trust"],"ADVISORY")
 		Agent.write_text("raise RuntimeError()")
 		self.assertEqual(wire.work(File,Cmd)["state"],"RETURNED")
-		self.assertEqual(queue.status(File)["report"]["packet_sha256"],First["packet"])
+		Loaded = queue.status(File)
+		self.assertEqual(Loaded["report"]["packet_sha256"],First["packet"])
+		self.assertEqual(set(Loaded["targets"]),{"A","B"})
+		self.assertEqual(Loaded["targets"]["A"]["proof"],dict(role="proof",path="a.md",locator="L1"))
+		Packet,_ = wire.unpack(Path(First["path"]).read_bytes())
+		Body = gh.render(Packet,dict(packet=First["packet"],report=Loaded["report"],status=[],trust="ADVISORY"),"COMMENT",[])
+		self.assertIn("https://github.com/org/math/blob/"+"a"*40+"/a.md#L1",Body)
 
 	def test_identity_guard_and_missing_access(self):
 		for Field in ("visibility","account","repository","base"):
@@ -132,9 +222,14 @@ class BoardTests(unittest.TestCase):
 			return dict(target=dict(oid=Key*40))
 		Form = dict(action="draft",title="test",ref="other:proof")
 		Remote = dict(parent=dict(databaseId=1729),candidate=info("c"))
-		with patch.object(board,"verify",return_value=dict(baseline=info("a"))),patch.object(board,"graph",return_value=({},Remote)):
+		Active = dict(nodes=[],pageInfo=dict(hasNextPage=False))
+		with patch.object(board,"verify",return_value=dict(baseline=info("a"),active=Active)),patch.object(board,"graph",return_value=({},Remote)):
 			Plan = board.change(self.Root,self.Config,Form)
 			self.assertEqual(Plan["head"],"c"*40)
+			Active["nodes"].append(dict(number=42,headRepository=dict(nameWithOwner="other/math")))
+			with self.assertRaisesRegex(ValueError,"#42"):
+				board.change(self.Root,self.Config,Form)
+			Active["nodes"].clear()
 			Remote["parent"]["databaseId"] = 42
 			with self.assertRaises(ValueError):
 				board.change(self.Root,self.Config,Form)

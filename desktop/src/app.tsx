@@ -9,13 +9,12 @@ import {Delivery,Home,MapView} from "./research"
 import {Handoff,Library as Assets,Versions} from "./work"
 import {ReadingLayer} from "./peek"
 import {ReviewBatch} from "./reviews"
-import {Standards} from "./standards"
 import {use_directory} from "./directory"
 import {Workspace} from "./workspace"
-import {Copy,Blocks,BookOpenCheck,ArrowLeftRight} from "lucide-react"
+import {Copy,Blocks,ArrowLeftRight} from "lucide-react"
 import {Board} from "./board"
 import {Collab,ReviewSeed} from "./collab"
-import {GitPullRequest,BookOpen,UsersRound} from "lucide-react"
+import {GitPullRequest,BookOpen,UsersRound,CircleDot,Activity,MessageSquare} from "lucide-react"
 import {SurveyView} from "./survey"
 import {instructions} from "./reading"
 import "./style.css"
@@ -24,11 +23,10 @@ import "./notebook.css"
 const pages=[
 	{id:"home",label:"研究总览",icon:LayoutDashboard},{id:"survey",label:"研究综述",icon:BookOpen},
 	{id:"map",label:"研究地图",icon:Network},{id:"files",label:"项目材料",icon:Files},{id:"library",label:"资产检索",icon:Library},
-	{id:"standards",label:"研究规范",icon:BookOpenCheck,section:"写作与复核"},
-	{id:"reviews",label:"批量审稿",icon:ClipboardList},{id:"delivery",label:"交付核对",icon:PackageCheck},
-	{id:"git",label:"本地版本",icon:GitBranch,section:"协作与版本"},
-	{id:"workspace",label:"本地与 GitHub",icon:ArrowLeftRight},{id:"board",label:"议题与 PR",icon:UsersRound},
-	{id:"collab",label:"委托审阅",icon:GitPullRequest}
+	{id:"activity",label:"协作动态",icon:Activity,section:"协作"},{id:"issues",label:"研究问题",icon:CircleDot},
+	{id:"board",label:"研究贡献",icon:GitPullRequest},{id:"collab",label:"审阅与讨论",icon:MessageSquare},
+	{id:"delivery",label:"交付核对",icon:PackageCheck,section:"复核"},{id:"reviews",label:"批量审稿",icon:ClipboardList},
+	{id:"workspace",label:"本地与 GitHub",icon:ArrowLeftRight,section:"版本"},{id:"git",label:"版本历史",icon:GitBranch}
 ]
 function Brand()
 {
@@ -82,7 +80,7 @@ function App()
 	const [loading,setLoading]=useState(false),[title,setTitle]=useState(""),[q,setQ]=useState("")
 	const [pending,setPending]=useState(""),[background,setBackground]=useState("")
 	const exampleRef=useRef(""),seq=useRef(0),scroll=useRef<HTMLElement>(null)
-	const [tick,setTick]=useState(false)
+	const [tick,setTick]=useState(false),[reviewRevision,refreshReviews]=useState(0)
 	const project=project_name(catalog,root)
 	const {directory,problem,scan}=use_directory(root,page==="files",loading||!!modal)
 	const warnings=[...new Set([...(data?.warnings||[]),...(directory?.warnings||[])])]
@@ -125,6 +123,7 @@ function App()
 	async function refresh(manual=false,background=false)
 	{
 		const token=++seq.current
+		if(page==="collab")refreshReviews(token)
 		if(manual)setTick(true)
 		try{
 			if(manual)await get_catalog()
@@ -235,10 +234,9 @@ function App()
 			{page==="files"&&<Reader name={file||directory?.files.find(f=>!f.hidden&&!f.external&&!instructions(f.path))?.path||""} api={api} start={start}/>}
 			{page==="reviews"&&<ReviewBatch api={api}/>}
 			{page==="delivery"&&<Delivery api={api}/>}
-			{page==="standards"&&<Standards api={api}/>}
 			{page==="workspace"&&<Workspace key={merged} api={api} number={merged}/>}
-			{page==="board"&&<Board api={api} compareMerged={n=>{go("workspace");setMerged(n)}} handoff={task=>{go("collab");setSeed(task)}}/>}
-			{page==="collab"&&<Collab key={root} api={api} seed={seed}/>}
+			{["activity","issues","board"].includes(page)&&<Board page={page} api={api} compareMerged={n=>{go("workspace");setMerged(n)}} handoff={task=>{go("collab");setSeed(task)}}/>}
+			{page==="collab"&&<Collab key={root} api={api} seed={seed} revision={reviewRevision}/>}
 			{page==="library"&&<Assets api={api} catalog={catalog} jump={(r,p,offset)=>r===root&&!p.startsWith("@")?open(p,offset):load(r,p,false,offset)}/>}
 			{page==="git"&&<Versions api={api}/>}
 		</ReadingLayer></div>:<p>{loading?"正在读取项目…":"请打开一个项目"}</p>}

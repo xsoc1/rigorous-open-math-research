@@ -13,10 +13,11 @@ import library
 import review_evidence as provenance
 import math_harness as harness
 import research_state
+import project_modules as modules
 
 
 def explicit(Root):
-	Data = json.loads(library.read(Root, "state/claims.json", 1_000_000))
+	Data = results.catalog(Root)
 	return results.records(Data,lambda Name:library.checked(Root,Name))
 
 
@@ -30,6 +31,9 @@ def register(Root, Request):
 		text=harness.require_text(Request["text"],"结论",12000),kind=Request["kind"],files=[])
 	if(Row["kind"] not in ("question","lemma","result","counterexample","method","open")):
 		raise ValueError("未知条目类型")
+	if("interface" in Request):
+		import claim_changes
+		Row["interface"] = claim_changes.interface(dict(Row,interface=Request["interface"]))
 	for Field in ("gap","next","purpose"):
 		if(Request.get(Field)):
 			Row[Field] = harness.require_text(Request[Field],Field,2000)
@@ -39,7 +43,18 @@ def register(Root, Request):
 			raise ValueError("其他人已修改清单, 请先刷新并核对")
 		Old = Target.read_bytes() if Exists else None
 		Data = json.loads(Old) if Old else dict(schema="mathdesk/claims-v1",claims=[])
-		Keys = {N["id"] for N in explicit(Root)} if Exists else set()
+		Modular = Request.get("module") is True
+		Files = modules.files(Root)
+		All = results.catalog(Root,Data,Files)
+		Keys = {N["id"] for N in results.records(All)}
+		if(Modular):
+			Name = modules.RESULTS+Key+"/claim.json"
+			if(not Files or not modules.CLAIM.fullmatch(Name)):
+				raise ValueError("请核对项目布局和成果编号")
+			Target = library.checked(Root,Name)
+			if(Target.exists() or (Key=="Q1" and modules.unpack(Files)[1])):
+				raise ValueError("编号已存在，请换用新编号")
+			Old = None
 		Problems = library.checked(Root,"problems/README.md")
 		if(Key in Keys or (Problems.is_file() and any(N["id"]==Key for N in problem_table(Root)))):
 			raise ValueError("编号已存在, 请换用新编号")
@@ -58,9 +73,9 @@ def register(Root, Request):
 			Row["files"].append(dict(path=Name,role=Role,locator=str(Ref.get("locator","")),sha256=research_state.file_hash(Item)))
 		if(not Row["files"]):
 			raise ValueError("至少绑定一份原件")
-		results.bind(Row,{R["id"]:R for R in Data["claims"]})
+		results.bind(Row,{R["id"]:R for R in All["claims"]})
 		Data["claims"].append(Row)
-		Body = research_state.json_bytes(Data)
+		Body = research_state.json_bytes(Row if Modular else Data)
 		if(len(Body)>1_000_000):
 			raise ValueError("清单已到大小上限")
 		research_state.atomic_write(Target,Body,Old)
@@ -187,10 +202,13 @@ def collect(Root, Files, Report, Warnings, Catalogue=False):
 	Rows = []
 	Mode = "legacy"
 	try:
-		if("state/claims.json" in Files):
+		Declared = "state/claims.json" in Files
+		if(Declared or modules.enabled(Root)):
 			Rows = explicit(Root)
-			Mode = "claims"
-		elif("problems/README.md" not in Files):
+			# The opening question is a row even before any results. A bare marker isn't.
+			if(Rows or Declared):
+				Mode = "claims"
+		if(Mode=="legacy" and "problems/README.md" not in Files):
 			Rows = from_map(Root, Files)
 		if("problems/README.md" in Files):
 			Known = {R["id"] for R in Rows}

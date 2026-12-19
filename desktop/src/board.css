@@ -46,5 +46,12 @@
 .gb pre,.gb-form pre{white-space:pre-wrap;overflow:auto;max-height:48vh;background:var(--paper);font:14px/1.7 Consolas,monospace;padding:14px;overflow-wrap:anywhere}
 .gb-form{display:grid;gap:16px;margin:12px 0;grid-template-columns:minmax(0,1fr)}
 .gb-form textarea{min-height:165px}
+.gb-proposal textarea{min-height:clamp(185px,35vh,315px)}
 .gb-form input{margin-top:4px}
 @media(max-width:1080px){.gb-grid{grid-template-columns:1fr}.gb-list{max-height:246px}.gb-list>button{padding:11px 10px}.gb-detail{padding-top:10px}}
+.gb-delta-head{display:flex;align-items:baseline;gap:12px;padding:12px 0 4px;flex-wrap:wrap}
+.gb-diff>small{display:block}
+.gb-diff [data-proof-start]{background:#fff6d8}
+.gb-diff pre{overflow:auto;max-height:48vh;white-space:pre-wrap}
+.gb-diff summary{padding:12px 0}
+.gb-claim .math-change .link{padding:4px 0}

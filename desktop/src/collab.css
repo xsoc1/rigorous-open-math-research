@@ -36,6 +36,15 @@ label.co-row{cursor:pointer}
 .co .co-actions .link{margin-left:auto}
 .co pre{white-space:pre-wrap;max-height:46vh;overflow:auto;background:var(--paper);padding:14px;font:14px/1.6 Consolas,monospace}
 .co-verdict p{margin-top:10px;white-space:pre-wrap;line-height:1.65}
+.co-record{display:grid;gap:15px;grid-template-columns:minmax(0,1fr);line-height:1.7}
+.co-record h3,.co-record p:last-child{margin:0}
+.co-record h3+small{margin-top:-11px}
+.co-record .co-actions [aria-pressed=true]{color:var(--accent);background:var(--sage)}
+.co-status{color:var(--accent)}
+.co-warning{color:#84501b;background:#fff4df;padding:11px 14px;border-radius:7px}
+.co-warning details{font-size:14px;margin-top:6px}
+.co-warning summary{cursor:pointer}
+.co-next .action{display:inline-flex;margin-left:8px;vertical-align:middle}
 .co input[hidden]{display:none}
 .co .alert{margin-bottom:16px}
 @media(max-width:1050px){.co-grid{grid-template-columns:1fr;gap:16px}.co-list{max-height:215px}.co .heading{margin-bottom:14px}}

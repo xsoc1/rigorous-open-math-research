@@ -5,6 +5,7 @@ import {OpenClaim} from "./links"
 import {Markdown} from "./read"
 import {is_proof,markdown_path,passage,place_preview,proof_of,source_of} from "./statement"
 import {Tier} from "./evidence"
+import {Contract} from "./impact"
 import {Purpose,Relations,Review} from "./outcome"
 import "./peek.css"
 
@@ -86,7 +87,7 @@ function Manuscript({api,row,file,close,leave,show}:{api:Actions,row:Claim,file:
 			{page&&page.total>64000&&<button className="action" onClick={()=>read(file.path)}>在项目材料中继续阅读 <ArrowUpRight/></button>}
 		</div>
 		<aside className="margin-notes result-side">
-			<h3>命题</h3><Purpose row={row}/><Markdown text={row.text}/>
+			<h3>命题</h3><Purpose row={row}/><Markdown text={row.text}/><Contract value={row.interface}/>
 			{row.gap&&<p className="boundary">{row.gap}</p>}
 			<Review api={api} row={row}/><Relations row={row} api={api} compact read={read}/>
 		</aside></div>

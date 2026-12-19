@@ -1,0 +1,123 @@
+"""Compare mathematical statements and the actual dependency graph. Never infer implication."""
+import re
+from collections import defaultdict
+
+import review_evidence
+
+QUANTIFIER = re.compile(r"\\(?:forall|exists|nexists)(?![a-zA-Z])!?|[∀∃∄]!?|对任意|对于任意|对每个|存在唯一|存在")
+QUANTIFIERS = {r"\forall":"∀",r"\exists":"∃",r"\exists!":"∃!",r"\nexists":"∄",
+	"对任意":"∀","对于任意":"∀","对每个":"∀","存在唯一":"∃!","存在":"∃"}
+
+
+def interface(Row):
+	"""Optional verbatim excerpts, not another version of the statement or a premise."""
+	Value = Row["interface"]
+	if(isinstance(Value,dict) and Value.keys()=={"inputs","output"} and isinstance(Value["inputs"],list)):
+		Parts = [*Value["inputs"],Value["output"]]
+		if(all(isinstance(S,str) and S.strip() and S in Row["text"] for S in Parts) and len(Parts)==len(set(Parts))):
+			return Value
+	raise ValueError(Row["id"]+" · 接口的 inputs 和 output 须逐字取自完整陈述，且不重复")
+
+
+def quantifiers(Text):
+	return [QUANTIFIERS.get(Q,Q) for Q in QUANTIFIER.findall(Text)]
+
+
+def source_changes(Old, New, Paths):
+	Changed = set()
+	for K in Old.keys()|New.keys():
+		A,B = Old.get(K,{}),New.get(K,{})
+		if(A!=B or A.get("path") in Paths or B.get("path") in Paths):
+			for S in (A,B):
+				Changed.update(S.get("depends",[]))
+	return Changed
+
+
+def change_tags(A, B, Paths):
+	if(not B):
+		return ["移除"]
+	if(not A):
+		return ["新增"]
+	Tags = []
+	if(A["text"]!=B["text"]):
+		Q,R = quantifiers(A["text"]),quantifiers(B["text"])
+		if(Q!=R and sorted(Q)==sorted(R)):
+			Tags.append("量词次序有变")
+		elif(Q!=R):
+			Tags.append("量词表述有变")
+		Tags.append("陈述")
+	for Field,Label in (("inputs","假设"),("output","结论")):
+		if(A.get("interface",{}).get(Field)!=B.get("interface",{}).get(Field)):
+			Tags.append(Label)
+	for Field,Label in (("kind","类别"),("gap","缺口"),("formal","形式化范围"),("author_ids","署名")):
+		if(A.get(Field)!=B.get(Field)):
+			Tags.append(Label)
+	if(set(A["needs"])!=set(B["needs"])):
+		Tags.append("直接前提")
+	def groups(Row):
+		return {(F["role"],F["path"],F.get("locator",""),F.get("sha256","")) for F in Row["files"]}
+	Left,Right = groups(A),groups(B)
+	Roles = {R for R,Path,_,_ in Left|Right if Path in Paths}
+	Roles.update(F[0] for F in Left^Right)
+	for Group,Label in (({"proof"},"证明"),({"source","axioms"},"引用"),({"lean","build"},"Lean 依据"),
+		({"review","readback"},"独审记录"),({"data","note"},"原件")):
+		if(Roles & Group):
+			Tags.append(Label)
+	if(not Tags and A.get("binding")!=B.get("binding")):
+		Tags.append("版本依据")
+	return Tags
+
+
+def compare(Old, New, Paths=(), Sources=()):
+	"""Preserve withdrawn and removed endpoints. Traverse both sides of a changed edge."""
+	Parents = defaultdict(set)
+	Direct,Notices,Changed = {},defaultdict(set),set(Sources)
+	Paths = set(Paths)
+	for Index in (Old,New):
+		for K,R in Index.items():
+			for Parent in R["needs"]:
+				Parents[Parent].add(K)
+	def corrections(R):
+		return {(L["type"],L["id"]) for L in R.get("links",[]) if L["type"] in ("corrects","refutes")}
+	for K in Old.keys()|New.keys():
+		A,B = Old.get(K),New.get(K)
+		Tags = change_tags(A,B,Paths)
+		if(K in Changed and "引用" not in Tags):
+			Tags.append("引用")
+		for _,Prior in corrections(A or {})^corrections(B or {}):
+			Notices[Prior].add(K)
+			if("修订关系" not in Tags):
+				Tags.append("修订关系")
+		if(Tags):
+			Direct[K] = Tags
+	Causes,Consumers = defaultdict(set),{}
+	for K in Direct.keys()|Notices.keys():
+		Seen = {K}
+		Todo = [K]
+		while(Todo):
+			for Child in Parents[Todo.pop()]-Seen:
+				Causes[Child].add(K)
+				Seen.add(Child)
+				Todo.append(Child)
+		Consumers[K] = sorted(Seen-{K})
+	Out = []
+	for K in sorted(Old.keys()|New.keys()):
+		A,B = Old.get(K),New.get(K)
+		R = B or A
+		Tags = Direct.get(K,[])
+		if(K in Notices):
+			Tags = [*Tags,"涉及修订或反例"]
+		Affected = bool(Tags or Causes[K])
+		Proof = next((F for F in R["files"] if F["role"]=="proof"),None)
+		Reviewable = bool(B and R["kind"] in review_evidence.DELIVERABLE and Proof and R["text"].strip())
+		if(not Reviewable and not Affected):
+			continue
+		def summary(Row):
+			return dict(text=Row["text"],needs=Row["needs"],interface=Row.get("interface"),formal=Row.get("formal"))
+		Item = dict(id=K,title=R["title"],**summary(R),changed=Affected,added=not A,removed=not B,eligible=Reviewable,
+			tags=Tags,causes=sorted(Causes[K]|Notices[K]),downstream=Consumers.get(K,[]),
+			before=A["text"] if A and A["text"]!=R["text"] else "",proof=Proof)
+		if(A and Affected):
+			Item["previous"] = summary(A)
+		Out.append(Item)
+	return sorted(Out,key=lambda C:(not C["changed"],not C["tags"],C["id"]))
