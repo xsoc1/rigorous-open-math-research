@@ -273,8 +273,9 @@ def return_note(Report, Key):
 	for Issue in Report["findings"]:
 		if(isinstance(Issue,dict)):
 			Where = " ".join(S.strip() for S in (Issue.get("path"),Issue.get("locator")) if isinstance(S,str) and S.strip())
-			Issue = Issue.get("reason")
-			if(Where and isinstance(Issue,str)):
+			Parts = (Issue.get("required_change"),Issue.get("reason"),Issue.get("problem"))
+			Issue = " · ".join(dict.fromkeys(S.strip() for S in Parts if isinstance(S,str) and S.strip()))
+			if(Where and Issue):
 				Issue = Where+"： "+Issue
 		if(isinstance(Issue,str) and Issue.strip()):
 			Findings.append(Issue)

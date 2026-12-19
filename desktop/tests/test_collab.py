@@ -175,6 +175,14 @@ class PortableReview(unittest.TestCase):
 		self.assertIn("appendix.md L5",Note["reason"])
 		self.assertIn(Issue["reason"],Note["reason"])
 		self.assertLessEqual(len(Note["reason"]),520)
+		# Some independent reviewers return the requested change separately.
+		Issue.pop("reason")
+		Issue.update(problem="Scope too broad. "*40,required_change="Use the finite encoding.")
+		Updated = wire.return_note(self.R,"T1")["reason"]
+		self.assertTrue(Updated.startswith("appendix.md L5"))
+		self.assertIn(Issue["required_change"],Updated)
+		self.assertIn("Scope too broad",Updated)
+		self.assertLessEqual(len(Updated),520)
 		# The public review interchange format still requires plain string findings.
 		self.R["claim_results"][0]["id"] = "T1"
 		with self.assertRaisesRegex(ValueError,"findings"):

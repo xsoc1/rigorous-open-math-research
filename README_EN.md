@@ -57,7 +57,7 @@ Example:
 
 ## Install plugins separately in Codex
 
-MathDesk 0.8.5 includes workflow `2.24.0`, rigorous `2.1.3`, manage `2.5.0` and [lean-verify](plugins/lean-verify/skills/lean-verify/references/v2-submission.md) `2.6.2`. Upgrade workflow and lean-verify together to save proofs and resume jobs. New projects require Git with `git init --initial-branch`.
+MathDesk 0.8.5 includes workflow `2.24.1`, rigorous `2.1.3`, manage `2.5.0` and [lean-verify](plugins/lean-verify/skills/lean-verify/references/v2-submission.md) `2.6.2`. Upgrade workflow and lean-verify together to save proofs and resume jobs. New projects require Git with `git init --initial-branch`.
 
 ```bash
 codex plugin marketplace add xsoc1/rigorous-open-math-research

@@ -1,5 +1,9 @@
 # Release history
 
+## 2.24.1 (2026-12-20)
+
+When a Lean review separates the requested fix from the problem description, the handoff leads with the location and fix. Bundled with MathDesk 0.8.5.
+
 ## 2.24.0 (2026-12-19)
 
 Choose a personal writing standard in Desk, or use the math-writing candidate.14 language guide. The local CLI names the selected file for registered projects. Lean handoffs keep the reviewer's location and reason ahead of general limitations. When a review relies on a source listed only by URL, the CLI and MathDesk 0.8.5 flag it for offline reviewers. The review packet and approval criteria are unchanged.
