@@ -13,7 +13,7 @@ using System.Windows.Forms;
 [assembly: AssemblyTitle("MathDesk")]
 [assembly: AssemblyDescription("数学研究台 · 仅供个人研究学习使用")]
 [assembly: AssemblyProduct("MathDesk")]
-[assembly: AssemblyVersion("0.8.5.0")]
+[assembly: AssemblyVersion("0.8.6.0")]
 
 static class Launcher
 {
@@ -85,6 +85,8 @@ static class Launcher
 			start.EnvironmentVariables["PATH"] += ";" + Path.Combine(dir,"git","cmd");
 			if(!cli)
 			{
+				// The tray process outlives this launcher. Only this first entry is updatable.
+				start.EnvironmentVariables["MATHDESK_ENTRY"] = Assembly.GetExecutingAssembly().Location;
 				start.FileName=Path.Combine(dir,"MathDesk.exe");
 				start.Arguments=String.Join(" ",args.Select(quote));
 				start.WorkingDirectory=dir;
@@ -108,7 +110,8 @@ static class Launcher
 		catch(Exception error)
 		{
 			if(cli) Console.Error.WriteLine(error.Message);
-			else MessageBox.Show(error.Message,"MathDesk · 启动失败",MessageBoxButtons.OK,MessageBoxIcon.Error);
+			else if(String.IsNullOrEmpty(Environment.GetEnvironmentVariable("MATHDESK_RESTART")))
+				MessageBox.Show(error.Message,"MathDesk · 启动失败",MessageBoxButtons.OK,MessageBoxIcon.Error);
 			return 1;
 		}
 	}

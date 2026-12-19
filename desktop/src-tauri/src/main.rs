@@ -1,6 +1,7 @@
 #![cfg_attr(not(debug_assertions), windows_subsystem = "windows")]
 
 mod workspace;
+mod update;
 use workspace::Workspace;
 use std::{io::Write, path::PathBuf, process::{Command, Stdio}, sync::Mutex};
 use serde_json::{json, Value};
@@ -19,6 +20,7 @@ struct Desk
 	workspace: Mutex<Workspace>,
 	launch: Option<PathBuf>,
 	pending: Mutex<Option<PathBuf>>,
+	update: Mutex<update::Update>,
 }
 
 fn register(desk: &Desk, path: PathBuf) -> Result<String,String>
@@ -31,6 +33,7 @@ fn register(desk: &Desk, path: PathBuf) -> Result<String,String>
 fn catalog(desk: State<Desk>) -> Value
 {
 	let mut list = desk.workspace.lock().unwrap().catalog(&desk.base.join("example"));
+	desk.update.lock().unwrap().acknowledge();
 	list["launch"] = json!(desk.launch);
 	list
 }
@@ -67,6 +70,7 @@ async fn choose(desk: State<'_,Desk>, create: bool) -> Result<Option<String>,Str
 fn execute(base: PathBuf, data: PathBuf, request: Value) -> Result<Value,String>
 {
 	let mut cmd = Command::new(base.join("runtime/python.exe"));
+	cmd.env_remove("MATHDESK_ENTRY").env_remove("MATHDESK_RESTART");
 	cmd.current_dir(&base).args(["-I","-B","-X","utf8"]).arg(base.join("core/desk.py"));
 	#[cfg(windows)]
 	cmd.creation_flags(0x08000000);
@@ -117,8 +121,10 @@ async fn desk_call(desk: State<'_,Desk>, mut request: Value) -> Result<Value,Str
 		let Some(file) = picked else { return Ok(Value::Null); };
 		request["output"] = json!(file.path());
 	}
-	let result = tauri::async_runtime::spawn_blocking(move || execute(base, data, request))
+	let checking = request["op"] == "app-update";
+	let mut result = tauri::async_runtime::spawn_blocking(move || execute(base, data, request))
 		.await.map_err(|e| e.to_string())??;
+	if checking { desk.update.lock().unwrap().observe(&desk.base,&mut result); }
 	if create
 	{
 		*desk.pending.lock().unwrap() = None;
@@ -211,14 +217,14 @@ fn main()
 			let launch = launch_folder(std::env::args_os().nth(1));
 			if let Some(path) = &launch { workspace.register(path.clone())?; }
 			app.manage(Desk {base, data:workspace.dir.clone(), workspace:Mutex::new(workspace),
-				launch, pending:Mutex::new(None)});
+				launch, pending:Mutex::new(None), update:Mutex::new(update::Update::new())});
 			if let Err(error) = install_tray(app)
 			{
 				eprintln!("无法创建托盘图标, 关闭窗口将退出 MathDesk: {error}");
 			}
 			Ok(())
 		})
-		.invoke_handler(tauri::generate_handler![catalog, choose, desk_call, remember, quit_mathdesk])
+		.invoke_handler(tauri::generate_handler![catalog, choose, desk_call, remember, quit_mathdesk, update::install_update])
 		.run(tauri::generate_context!()).expect("MathDesk could not start");
 }
 

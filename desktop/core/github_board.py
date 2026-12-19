@@ -111,6 +111,8 @@ def activity(Data):
 			if(I["title"].casefold().startswith(("研究提案：","研究提案:","research proposal:","[rfc]","[决策]","待决策："))
 				or Names & {"rfc","proposal","decision","decision-needed","待决策","研究提案"}):
 				Group,Reason = "decision","路线待定"
+			elif(I["title"].startswith("审阅请求：") and I["assignees"]["nodes"]):
+				Group,Reason = "review","已指派审阅"
 			elif(I["assignees"]["nodes"]):
 				Group,Reason = "work","已认领"
 			else:
@@ -132,7 +134,8 @@ def activity(Data):
 			elif(I.get("reviewDecision")=="APPROVED" or Review=="APPROVED"):
 				Group,Reason,Action = "decision","是否合入","review" if Review else "chat"
 			else:
-				Group,Reason,Action = "review","已委托" if Job.get("packet") else "待审阅","review"
+				Pending = I.get("reviewRequests",{}).get("nodes")
+				Group,Reason,Action = "review","已邀请合作者" if Pending else "已委托" if Job.get("packet") else "待审阅","chat" if Pending else "review"
 		Sections[Group].append(dict(number=N,reason=Reason,tab=Action or "overview"))
 	Times = {I["number"]:I.get("mergedAt") or I.get("updatedAt","") for I in Data["items"]}
 	Sections["merged"].sort(key=lambda R:Times[R["number"]],reverse=True)
@@ -196,9 +199,14 @@ def change(Root, Config, Form):
 			verify(Config)
 	else:
 		ensure(Number,"请选择事项")
-		Item = verify(Config,"item:issueOrPullRequest(number:"+str(Number)+"){__typename ...on Issue{id title state updatedAt} ...on PullRequest{id title state updatedAt "+PINS+" isDraft}}")["item"]
+		Delegate = Action=="claim" and Form.get("handoff") is True
+		More = " body" if Delegate else ""
+		Item = verify(Config,"item:issueOrPullRequest(number:"+str(Number)+"){__typename ...on Issue{id title state updatedAt"+More+"} ...on PullRequest{id title state updatedAt "+PINS+" isDraft}}")["item"]
 		ensure(Item,"找不到所选事项")
 		Plan.update(target=live_item(Item))
+		if(Delegate):
+			ensure(Item["updatedAt"]==Form["updatedAt"],"议题已变化，请刷新后重新认领")
+			Plan["handoff"] = True
 		if(Action=="comment"):
 			ensure(Body,"请填写评论")
 			Plan.update(body=Body)
@@ -210,6 +218,9 @@ def change(Root, Config, Form):
 
 
 def perform(Plan):
+	if(Plan["action"]=="inviteReview"):
+		import review_invite
+		return review_invite.perform(Plan)
 	if(Plan["action"] in ("merge","updateBranch")):
 		import pr_actions
 		return pr_actions.perform(Plan)
@@ -299,7 +310,21 @@ def dispatch(Root, Request, Cache):
 		return Verified
 	ensure(Config and Config==Request["config"],"项目连接已变，请重新打开协作页")
 	Store = Home/state.digest(state.json_bytes(Config))
+	if(Op=="review-status"):
+		import review_snapshot
+		return review_snapshot.status(Root,Config,Request)
+	if(Op in ("invite-preview","invite-send")):
+		import review_invite
+		Options = review_invite.preview(Root,Config,Request)
+		if(Op=="invite-preview"):
+			return Options
+		return send(Store,review_invite.confirm(Config,Request,Options))
+	if(Op in ("task-save","task-remove")):
+		import issue_handoff
+		return issue_handoff.local_action(Root,Config,Request)
 	if(Op=="disconnect"):
+		import issue_handoff
+		issue_handoff.pause(Root,Config)
 		for File in (Store/"queue").glob("*/active.json"):
 			with state.writer_lock(File.parent/"queue.lock"):
 				state.atomic_write(File,b"{}")
@@ -312,6 +337,11 @@ def dispatch(Root, Request, Cache):
 		import review_queue
 		Data = rows(Config,Request.get("number",0),Request.get("limit",25))
 		review_queue.refresh(Store,Config,Data)
+		import issue_handoff
+		try:
+			Data["assignments"] = issue_handoff.refresh(Root,Config,Data)
+		except (ValueError,OSError) as Error:
+			Data["assignmentError"] = str(Error)
 		Data["activity"] = activity(Data)
 		return Data
 	if(Op in ("upstream","fast-forward")):
@@ -329,6 +359,13 @@ def dispatch(Root, Request, Cache):
 		if(Op=="plan"):
 			return Plan
 		ensure(Plan==Request["confirmed"],"目标、版本或正文已变，请重新预览")
-		return send(Store,Plan)
+		Result = send(Store,Plan)
+		if(Plan.get("handoff")):
+			import issue_handoff
+			try:
+				Result["assignment"] = issue_handoff.save(Root,Config,Plan["number"],Plan["target"])
+			except (ValueError,OSError) as Error:
+				Result["assignmentError"] = str(Error)
+		return Result
 	import review_queue
 	return review_queue.dispatch(Root,Store,Config,Op,Request)

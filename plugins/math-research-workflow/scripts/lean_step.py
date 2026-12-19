@@ -197,7 +197,7 @@ def switch(Root, Args, Claim):
 def verifier():
 	Plugins = Path(__file__).resolve().parents[2]
 	if(Plugins.name=="math-research-workflow"):
-		return Plugins.parent / "lean-verify/2.6.3/scripts/lean_develop.py"
+		return Plugins.parent / "lean-verify/2.6.4/scripts/lean_develop.py"
 	return Plugins / "lean-verify/scripts/lean_develop.py"
 
 
@@ -254,7 +254,7 @@ def run(Root, Args):
 			Data.setdefault("revisions",[]).append(dict(previous=Current,reason=Reason))
 		if(Args.output):
 			if(not verifier().is_file()):
-				raise ValueError("run from math-research-workflow with its paired lean-verify 2.6.3; no compiler started")
+				raise ValueError("run from math-research-workflow with its paired lean-verify 2.6.4; no compiler started")
 			Output = Args.output.resolve()
 			if(Output.is_relative_to(Root) or Root.is_relative_to(Output)):
 				raise ValueError("use a separate evidence directory outside the research project")

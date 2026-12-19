@@ -135,7 +135,7 @@ def handle(Request, Cache):
 	Op = Request["op"]
 	if(Op=="app-update"):
 		import desktop_release
-		return desktop_release.latest()
+		return desktop_release.latest(Request.get("confirm") is True)
 	Root = Path(Request["root"])
 	if(not Root.is_absolute() or not Root.is_dir()):
 		raise ValueError("项目位置不可访问. 请选择本地文件夹.")

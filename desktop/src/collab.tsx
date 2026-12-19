@@ -4,6 +4,7 @@ import {Actions,call,roles,stateNames} from "./model"
 import {Markdown} from "./read"
 import "./collab.css"
 import {PurposeLine} from "./standards"
+import {Invite} from "./invite"
 import {CitationNotice} from "./impact"
 
 type PR={repo:string,head:string,base:string,number:number,visibility:string,draft:boolean}
@@ -151,7 +152,7 @@ export function Collab({api,seed,revision}:{api:Actions,seed?:ReviewSeed,revisio
 			<div className="co-tabs">{tabs.map(([id,label,Icon])=>
 				<button key={id} aria-pressed={page===id} disabled={busy} onClick={()=>view(id)}><Icon/>{label}</button>)}</div>
 		</div>
-		<PurposeLine api={api} here="collab">{page==="send"?"选定命题，把证明及其前提送交独立审阅人。收到报告后，核对它对应的原稿版本。":page==="receive"?"导入审阅意见，核对版本与覆盖范围。报告先保存在本地，发布到 GitHub 需另行确认。":"按送审时的版本查看原件和历次意见。原稿有改动时，需要重新送审。"}</PurposeLine>
+		<PurposeLine api={api} here="collab">{page==="send"?"选择证明，请合作者在 GitHub 复查，或导出材料交给独立审阅人。":page==="receive"?"导入审阅意见，核对版本与覆盖范围。报告先保存在本地，发布到 GitHub 需另行确认。":"按送审时的版本查看原件和历次意见。原稿有改动时，需要重新送审。"}</PurposeLine>
 		{error&&<div role="alert" className="alert">{error}</div>}
 		{busy&&<div className="muted" role="status">正在核对…</div>}
 		{page==="history"?<div className="co-grid">
@@ -180,11 +181,11 @@ export function Collab({api,seed,revision}:{api:Actions,seed?:ReviewSeed,revisio
 				</>}
 			</section>
 			{page==="send"?<section className="panel co-body">
-				<div className="bar"><h3><PackageOpen/>独立审阅包</h3><span className="muted">{pr?"GitHub PR":"本地送审"}</span></div>
-				{!chosen.length&&<p>选择要审阅的命题，直接前提和对应原件会自动随附。</p>}
+				<div className="bar"><h3><PackageOpen/>请人复查证明</h3><span className="muted">{pr?"PR #"+pr.number:""}</span></div>
+				{!chosen.length&&<p>先在左侧勾选命题。Desk 会一并找出证明、前提和复核依据。</p>}
 				{chosen.map((c,i)=><details className="co-statement" key={c.id} open={i===0}><summary>{title(c.id)}</summary>
 					<Markdown text={c.text}/>{c.files.filter(f=>f.role==="proof").map(f=><button className="link" key={f.path} onClick={()=>api.open(f.path)}><FileText/>阅读证明 {f.locator}</button>)}</details>)}
-				<div className="co-label">审阅范围</div>
+				<div className="co-label">通过审阅需要什么？</div>
 				<div className="co-goals">{Object.entries(goals).map(([k,v])=><button key={k} disabled={busy} onClick={()=>setGoal(k)} aria-pressed={k===goal}>{k===goal&&<Check/>}{v}</button>)}</div>
 				<small>{{research:"核对完整证明及引文，需独立自然语言复核或整项 Lean 复核。",formal:"要求整项 Lean 复核，逐一列明外部公理及依据。",strict:"要求整项 Lean 复核，且不使用额外公理。"}[goal]}</small>
 				<details className="co-pr"><summary><GitPullRequest/>关联 GitHub PR <small>可选</small></summary>
@@ -198,10 +199,12 @@ export function Collab({api,seed,revision}:{api:Actions,seed?:ReviewSeed,revisio
 					{packet.inputs.map(p=><div key={p}>{p}</div>)}</details>}
 				<CitationNotice sources={packet?.linkOnly}/>
 				{url&&!pr&&<small>先读取 PR 版本，或清空链接改为本地送审。</small>}
-				<div className="co-actions"><button className="primary" disabled={busy||!packet} onClick={()=>run(()=>save())}><Archive/>导出 ZIP 审阅包</button>
+				<Invite api={api} selected={selected} goal={goal} packet={packet?.packet} pr={pr} disabled={busy||!packet||!!pr?.draft} lock={wait}/>
+				<div className="co-offline">离线送审</div>
+				<div className="co-actions"><button className="outline" disabled={busy||!packet} onClick={()=>run(()=>save())}><Archive/>导出 ZIP 审阅包</button>
 					<button className="outline" disabled={busy||!packet} onClick={()=>run(async()=>copy(await call<string>(root,"review-prompt",request)))}><Copy/>复制送审内容</button>
 					<button className="link" disabled={busy||!packet} onClick={()=>view("receive")}>核对报告<ArrowRight/></button></div>
-				<small>两种方式任选一种，交给非作者的独立会话。请先核对随附原件，Desk 不会自动发送。</small>
+				<small>将 ZIP 或复制的内容交给独立审阅人。拿到 JSON 报告后，再点「核对报告」。</small>
 			</section>:<section className="panel co-body">
 				<div className="bar"><h3><Inbox/>导入审阅报告</h3>
 					<input hidden ref={input} type="file" accept=".json" onChange={e=>{const f=e.target.files?.[0];e.target.value="";if(f)run(async()=>{if(f.size>1000000)throw Error("报告超过 1 MB");clearReport(await f.text())})}}/>

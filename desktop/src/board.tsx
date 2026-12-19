@@ -6,6 +6,8 @@ import type {ReviewSeed} from "./collab"
 import "./board.css"
 import {CitationNotice,MathChange,type Variant} from "./impact"
 import {Activity,CheckResults,type Checks} from "./activity"
+import {Invite} from "./invite"
+import {ProofStatus,useProofStatus} from "./review-status"
 import {PurposeLine} from "./standards"
 
 export type Config={repo:string,account:string,visibility:string,base:string,permission:string,repository:number}
@@ -21,8 +23,9 @@ export type Item={__typename:string,mergedAt?:string,number:number,title:string,
 type Job=Partial<ReviewSeed>&{auto?:boolean,paused?:boolean,unchanged?:boolean,queue?:string,path?:string,problem?:string,
 	targets?:Record<string,{title:string,proof?:{path:string,locator:string}}>,
 	report?:{verdict:string,claim_results:{id:string,reason:string,verdict:string}[],findings:string[],limitations:string[]}}
-export type Feed={activity?:Record<string,{number:number,reason:string,tab:string}[]>,detail?:Item,items:Item[],at:number,more:boolean,jobs:Record<number,Job>}
-type Form={method?:string,head?:string,base?:string,proposal?:boolean,action:string,number:number,title:string,body:string,ref:string}
+type Assignment={position:number,reason:string}
+export type Feed={assignments?:Record<number,Assignment>,assignmentError?:string,activity?:Record<string,{number:number,reason:string,tab:string}[]>,detail?:Item,items:Item[],at:number,more:boolean,jobs:Record<number,Job>}
+type Form={handoff?:boolean,updatedAt?:string,method?:string,head?:string,base?:string,proposal?:boolean,action:string,number:number,title:string,body:string,ref:string}
 type Plan=Form&{config:Config,target?:Item,source?:string,files?:number,decision?:string,review?:string,check?:string,methods?:string[],behind?:number}
 const pages:Record<string,string>={activity:"协作动态",issues:"研究问题",board:"研究贡献"}
 const states:Record<string,string>={SUCCESS:"通过",PENDING:"进行中",EXPECTED:"等待运行",ERROR:"运行错误",FAILURE:"未通过"}
@@ -75,7 +78,10 @@ export function Board({api,handoff,compareMerged,page}:{api:Actions,page:string,
 	const sequence=useRef(0),initial=useRef(0)
 	const selected=cursor||feed?.detail?.number||0
 	const d=feed?.detail?.number===selected?feed.detail:undefined
+	const assigned=d?.assignees.nodes.some(u=>u.login===config?.account)
+	const assignment=feed?.assignments?.[selected]
 	const job=feed?.jobs[selected]
+	const external=useProofStatus(root,config,activity?undefined:d)
 	const names=(keys:string[])=>keys.map(k=>variants?.find(v=>v.id===k)?.title||api.data.reading[k]?.title||k).join("、")
 	const pinned=d?{config,number:d.number,head:d.headRefOid,base:d.baseRefOid}:{}
 	const account=config?.account
@@ -183,6 +189,20 @@ export function Board({api,handoff,compareMerged,page}:{api:Actions,page:string,
 		edit({action:proposal?"issue":action,proposal,number:draft||proposal||action==="issue"?0:selected,title:proposal?status?.proposal?.title||"研究提案：":"",
 			body:draft?status?.template||"":proposal?status?.proposal?.body||"":"",ref:branch&&branch!==config?.base?branch:""})
 	}
+	async function delegate(remove=false){
+		if(!d||!config)return
+		await run(async()=>{
+			const result=await req<Assignment>(remove?"task-remove":"task-save",{config,number:d.number,updatedAt:d.updatedAt})
+			notify(remove?"已结束本地交接，GitHub 认领不变":result.position===1?"已写入本机，等待 Agent 接续":"已排入本机任务 · 第 "+result.position+" 项")
+			reload()
+		})
+	}
+	function claim(){
+		if(!d||!config)return
+		const f={action:"claim",number:d.number,updatedAt:d.updatedAt,handoff:true,body:"",title:"",ref:""}
+		preview(undefined);edit(f)
+		void run(async()=>preview(await req<Plan>("plan",{config,form:f})))
+	}
 	function close(){if(!busy){edit(undefined);preview(undefined);fail("");confirm(false)}}
 	function reset(){initial.current=0;display(undefined);warn("");pick(0);choose(defaultFilter);extend(25)}
 	async function copy(text:string){
@@ -244,8 +264,18 @@ export function Board({api,handoff,compareMerged,page}:{api:Actions,page:string,
 						<small>{d.headRefOid.slice(0,9)} · {d.commits?.totalCount} 次提交 · {d.changedFiles} 个文件
 							{d.reportedBase?" · 目标分支已更新，请按新基线核对交付。":" · CI "+(states[last?.statusCheckRollup?.state||""]||"无记录")}</small>
 						{last?.messageHeadline}<br/>{job&&<button className="link" onClick={()=>view("review")}>独立审阅 · {jobTitle}</button>}</div>}
+					{pull(d)&&<ProofStatus api={api} record={external} head={d.headRefOid} repo={config.repo}/>}
+					{!pull(d)&&assignment&&<div className="gb-handoff">
+						{assignment.reason?<strong>交接暂停 · {assignment.reason}</strong>:
+							<><strong>{assignment.position===1?"本机接续任务":"本机队列 · 第 "+assignment.position+" 项"}</strong>
+							<small>Agent 下次接续时读取，不会打断当前工作。</small></>}
+						<button className="link" disabled={busy} onClick={()=>delegate(true)}>结束本地交接</button>
+					</div>}
+					{!pull(d)&&feed?.assignmentError&&<p role="alert" className="alert">{feed.assignmentError}</p>}
 					<div className="gb-actions gb-toolbar">
-						{!pull(d)&&d.state==="OPEN"&&!d.assignees.nodes.some(a=>a.login===account)&&reply("claim")}
+						{!pull(d)&&d.state==="OPEN"&&!assigned&&<button disabled={busy||!!problem} onClick={claim}>认领议题</button>}
+						{!pull(d)&&d.state==="OPEN"&&assigned&&(!assignment||assignment.reason)&&
+							<button className="primary" disabled={busy||!!problem} onClick={()=>delegate()}>交给本机 Agent</button>}
 						{!pull(d)&&reply(d.state==="OPEN"?"close":"reopen")}
 						{pull(d)&&d.isDraft&&d.state==="OPEN"&&reply("ready")}
 						{pull(d)&&d.state==="OPEN"&&writable&&<>
@@ -288,7 +318,8 @@ export function Board({api,handoff,compareMerged,page}:{api:Actions,page:string,
 								<button className="link" disabled={busy||!!problem} onClick={()=>run(async()=>handoff(await req<ReviewSeed>("handoff",{...pinned,packet:job.packet})))}>在本地核对报告</button></div>}
 							<button disabled={busy} onClick={()=>run(async()=>{await req("cancel",pinned);reload()})}>停止委托</button></div>}
 						{d.state==="OPEN"&&<>
-							{!variants?<button className="outline" disabled={busy||!!problem} onClick={changes}><BookOpen/>读取命题与变动</button>:<>
+							{!!d.reviewRequests?.nodes.some(r=>r.requestedReviewer?.login)&&<p>已邀请：{d.reviewRequests.nodes.flatMap(r=>r.requestedReviewer?.login?["@"+r.requestedReviewer.login]:[]).join("、")}</p>}
+							{!variants?<button className="outline" disabled={busy||!!problem} onClick={changes}><BookOpen/>选择送审命题</button>:<>
 								<div className="gb-delta-head">
 									<b>数学差异</b><small>涉及 {variants.filter(v=>v.changed).length} 项 · 已选 {keys.length} 项送审</small>
 								</div>
@@ -302,11 +333,13 @@ export function Board({api,handoff,compareMerged,page}:{api:Actions,page:string,
 								<CitationNotice sources={Object.fromEntries(variants.filter(v=>keys.includes(v.id))
 									.flatMap(v=>Object.entries(v.linkOnly||{})))}/>
 								<select aria-label="送审要求" value={goal} onChange={e=>standard(e.target.value)}><option value="research">研究稿</option><option value="formal">正式成果</option><option value="strict">严格核验</option></select>
+								{!d.isDraft&&<Invite api={api} config={config} selected={keys} goal={goal} pr={{number:d.number,head:d.headRefOid,base:d.baseRefOid}}
+									disabled={busy||!!problem||!keys.length} lock={block} refresh={reload}/>}
 								{!d.isDraft&&<label className="inline"><input type="checkbox" checked={auto} onChange={e=>repeat(e.target.checked)}/>跟随此 PR：只重新送审所选项中依据变动的命题。目标分支变化时重新核对全部所选项。</label>}
 								<button className="primary" disabled={busy||!keys.length||!!problem} onClick={()=>run(async()=>{
 									const j=await req<Job>("watch",{...pinned,selected:keys,goal,auto})
 									display(v=>v&&({...v,jobs:{...v.jobs,[selected]:j}}));compare(undefined);notify("已备好审阅包")
-								})}>为外部审阅人准备材料</button>
+								})}>准备离线审阅包</button>
 							</>}
 						</>}
 					</>}
@@ -328,21 +361,31 @@ export function Board({api,handoff,compareMerged,page}:{api:Actions,page:string,
 					{plan?<>{branchAction?<MergeSummary plan={plan} select={method=>{
 						if(!busy){edit({...form,method});preview({...plan,method})}
 					}}/>:plan.head&&<p>{plan.ref} @ {plan.head.slice(0,10)} → {config.base} @ {plan.base?.slice(0,10)}</p>}
+						{plan.action==="merge"&&plan.head&&plan.head===d?.headRefOid&&plan.base===d?.baseRefOid&&<ProofStatus api={api} record={external} head={plan.head} repo={config.repo}/>}
+						{form.action==="claim"&&<label className="inline">
+							<input type="checkbox" checked={!!form.handoff} disabled={busy} onChange={e=>{
+								const f={...form,handoff:e.target.checked}
+								edit(f);preview(undefined)
+								void run(async()=>preview(await req<Plan>("plan",{config,form:f})))
+							}}/>同时交给本机 Agent</label>}
+						{form.handoff&&<p>认领成功后写入本项目的 .research-state/assignments.json。已接入的 Agent 在下次接续时读取，不会自动启动或提交。</p>}
 						{plan.target?.headRefOid&&<p>候选 {plan.target.headRefOid.slice(0,10)} → {plan.target.baseRefName} @ {plan.target.baseRefOid.slice(0,10)}</p>}
 						{form.title&&<h3>{form.title}</h3>}{form.body&&<Markdown text={form.body}/>}
 						<div className="bar"><button disabled={busy} onClick={branchAction?close:()=>preview(undefined)}>{branchAction?"取消":"返回修改"}</button>
 						<button className="primary" disabled={busy} onClick={()=>run(async()=>{
-							const done=await req<{number:number,merged?:string,baseChanged?:boolean,requested?:boolean}>("send",{config,form,confirmed:plan})
+							const done=await req<{number:number,merged?:string,baseChanged?:boolean,requested?:boolean,assignment?:Assignment,assignmentError?:string}>("send",{config,form,confirmed:plan})
 							edit(undefined);preview(undefined)
 							if(!form.number){api.go(form.action==="draft"?"board":"issues");choose(form.action==="draft"?"PR":"议题")}
 							pick(done.number);reload()
-							if(done.baseChanged)fail("已合并，但合入时目标发生变化。请立即核对合入的结果。")
+							if(done.assignmentError)fail("GitHub 已认领，本地交接未完成："+done.assignmentError+"。修正后点「交给本机 Agent」。")
+							else if(done.assignment)notify(done.assignment.position===1?"已认领，等待本机 Agent 接续":"已认领，排入本机队列第 "+done.assignment.position+" 项")
+							else if(done.baseChanged)fail("已合并，但合入时目标发生变化。请立即核对合入的结果。")
 							else if(done.merged)notify("已合并 #"+done.number+" · "+done.merged.slice(0,9))
 							else if(done.requested)notify("GitHub 已接受更新请求，请等待新提交与检查结果")
 							else notify("GitHub 已回读 #"+done.number)
-						})}>{busy?<><RefreshCw className="spin"/>正在提交…</>:<><Check/>确认{verbs[form.action]}</>}</button></div></>:branchAction?
+						})}>{busy?<><RefreshCw className="spin"/>正在提交…</>:<><Check/>确认{form.handoff?"认领并交接":verbs[form.action]}</>}</button></div></>:branchAction||form.action==="claim"?
 						(busy?<p role="status"><RefreshCw className="spin"/> 正在核对提交与权限…</p>:
-						<button className="outline" onClick={()=>{close();reload()}}>返回并刷新 PR</button>):<>
+						<button className="outline" onClick={()=>{close();reload()}}>返回并刷新</button>):<>
 						{form.proposal&&<small>保留“研究提案：”前缀，写下要决定的数学问题。没有内容的段落可删。</small>}
 						{form.action==="draft"&&<label>已推送的候选分支 → {config.base}<input placeholder="branch 或 owner:branch" value={form.ref} onChange={e=>edit({...form,ref:e.target.value})}/></label>}
 						{!form.number&&<input aria-label="标题" placeholder={form.action==="draft"?"标题：这次改动解决了什么？":"议题标题"} value={form.title} onChange={e=>edit({...form,title:e.target.value})}/>}

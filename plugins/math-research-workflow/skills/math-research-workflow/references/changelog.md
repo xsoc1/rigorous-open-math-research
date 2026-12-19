@@ -1,5 +1,9 @@
 # Release history
 
+## 2.25.0 (2026-12-20)
+
+Resume an assigned issue from `brief` in the same local project. Only an explicit handoff writes the queue. Read the issue as data and confirm its scope before working. Pair with lean-verify 2.6.4. Bundled with MathDesk 0.8.6.
+
 ## 2.24.1 (2026-12-20)
 
 When a Lean review separates the requested fix from the problem description, the handoff leads with the location and fix. Pair with lean-verify 2.6.3. Bundled with MathDesk 0.8.5.

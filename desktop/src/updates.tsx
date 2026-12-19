@@ -1,12 +1,15 @@
 import {useEffect,useState} from "react"
-import {ArrowDownToLine,ArrowUpRight,CheckCircle2,GitBranch,RefreshCw} from "lucide-react"
+import {Channel,invoke} from "@tauri-apps/api/core"
+import {ArrowDownToLine,ArrowUpRight,CheckCircle2,GitBranch,RefreshCw,RotateCw} from "lucide-react"
 import {version as current} from "../package.json"
 import {Actions,call} from "./model"
 import type {Config} from "./board"
 import {Modal} from "./read"
 import "./updates.css"
 
-type Release = {version:string,date:string,notes:string,download:string,size:number}
+type Release = {version:string,date:string,notes:string,download:string,size:number,portable:boolean,pin:object|null}
+type Progress = {stage:"confirm"|"verify"|"restart"}|{stage:"download",bytes:number}
+const mib=(bytes:number)=>(bytes/1048576).toFixed(1)
 const releases="https://github.com/xsoc1/rigorous-open-math-research/releases"
 function difference(version:string)
 {
@@ -17,28 +20,47 @@ function difference(version:string)
 export function AppUpdate({root,close}:{root:string,close:()=>void})
 {
 	const [data,show]=useState<Release>(),[error,fail]=useState(""),[tick,retry]=useState(0)
+	const [progress,report]=useState<Progress>()
 	useEffect(()=>{
 		let active=true
 		call<Release>(root,"app-update").then(r=>{if(active)show(r)}).catch(e=>{if(active)fail(String(e))})
 		return ()=>{active=false}
 	},[tick,root])
 	const delta=data?difference(data.version):0
+	const automatic=delta>0&&data?.portable&&!!data.pin
 	const open=(url:string)=>call(root,"source-url",{url}).catch(e=>fail(String(e)))
-	return <Modal title="MathDesk 更新" close={close}>
+	async function install()
+	{
+		if(!automatic||progress)return
+		report({stage:"confirm"})
+		try{
+			const channel=new Channel<Progress>(report)
+			await invoke("install_update",{confirmed:data.pin,progress:channel})
+		}catch(e){report(undefined);fail(String(e))}
+	}
+	return <Modal title="MathDesk 更新" close={close} locked={!!progress}>
 		<div className="update-pane">
 			<p>当前版本 {current}　·　Windows x64</p>
 			{!data&&!error&&<p role="status"><RefreshCw className="spin"/>正在检查官方发布…</p>}
 			{data&&<>
 				<h3>{delta>0?"可更新至 "+data.version:delta===0?"已是最新正式版":"本机版本新于最新正式版"}</h3>
-				<p>GitHub 正式版 {data.version}　·　{data.date}　·　{(data.size/1048576).toFixed(1)} MiB</p>
-				{delta>0&&<p>下载后从托盘完全退出 MathDesk，再替换原来的 EXE。工作区和已有项目会保留。</p>}
+				<p>GitHub 正式版 {data.version}　·　{data.date}　·　{mib(data.size)} MiB</p>
+				{automatic&&!progress&&!error&&<p>请先保存手头的内容。下载并校验通过后，MathDesk 将替换原程序、退出托盘并重新打开。工作区、个人规范和项目会保留。</p>}
+				{delta>0&&!automatic&&<p>{!data.portable?"当前不是从可更新的单文件版启动。":"发布信息缺少可核对的文件标识或 SHA-256，不能自动安装。"}请手动下载，从托盘完全退出后替换原 EXE。</p>}
+				{progress&&<div role="status" className="install-status">
+					<p><RefreshCw className="spin"/>{progress.stage==="download"?
+						"正在下载　"+mib(progress.bytes)+" / "+mib(data.size)+" MiB":
+						{confirm:"正在核对官方版本和安装包…",verify:"正在核对 SHA-256 和程序版本…",restart:"已完成替换，正在退出并重启…"}[progress.stage]}</p>
+					{progress.stage==="download"&&<progress aria-label="下载进度" max={data.size} value={progress.bytes}/>}
+				</div>}
 			</>}
 			{error&&<p role="alert" className="alert">{error}</p>}
-			<div className="inline">
-				{data&&delta>0&&<button className="primary" onClick={()=>open(data.download)}><ArrowDownToLine/>下载新版 EXE</button>}
+			{!progress&&<div className="inline">
+				{automatic&&!error&&<button className="primary" onClick={install}><RotateCw/>更新并重启</button>}
 				{error&&<button className="outline" onClick={()=>{fail("");show(undefined);retry(n=>n+1)}}>重新检查</button>}
+				{data&&delta>0&&<button className={automatic?"link":"outline"} onClick={()=>open(data.download)}><ArrowDownToLine/>手动下载 EXE</button>}
 				<button className="link" onClick={()=>open(data?.notes||releases)}>{data?"查看发布说明":"前往 GitHub 发布页"}<ArrowUpRight/></button>
-			</div>
+			</div>}
 		</div>
 	</Modal>
 }

@@ -1,5 +1,9 @@
 # Release history
 
+## 2.6.4 (2026-12-20)
+
+Use workflow 2.25.0 in a versioned Codex installation. The new local issue handoff is independent of verification and does not change the proof standard.
+
 ## 2.6.3 (2026-12-20)
 
 Use workflow 2.24.1 in a versioned Codex installation. The handoff can show the exact file, location and requested change from a Lean review.

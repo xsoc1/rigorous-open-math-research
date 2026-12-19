@@ -1,0 +1,14 @@
+.invitation,.invite-receipt{display:grid;gap:10px;min-width:0;line-height:1.55}
+.invitation:has(fieldset){padding:16px 18px;background:var(--paper);border:1px solid var(--rule);border-radius:10px}
+.invite-line,.invite-receipt{display:flex;align-items:center;gap:10px 14px;flex-wrap:wrap}
+.invite-line strong,.invite-receipt span,.invite-person{display:inline-flex;gap:7px;align-items:center}
+.invite-line strong+.link{margin-left:auto}
+.invitation small{font-size:14px;color:var(--muted)}
+.invitation fieldset{border:none;min-width:0;display:flex;flex-wrap:wrap;gap:6px 16px;margin:0;padding:0}
+.invitation legend{padding:0;margin:2px 0 6px;font-weight:550}
+.invitation .invite-person{cursor:pointer;min-height:30px;overflow-wrap:anywhere}
+.invitation summary{cursor:pointer;color:var(--accent);font-size:14px;font-weight:550}
+.invitation .md{max-height:240px;overflow:auto}
+.invitation .invite-person input{margin:0;flex:none;accent-color:var(--accent)}
+.invite-receipt{color:#276957}
+.invitation svg,.invite-receipt svg{width:17px;height:17px}

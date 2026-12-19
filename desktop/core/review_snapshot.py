@@ -1,0 +1,139 @@
+"""Read the submitted Git objects, not this machine's working versions."""
+from pathlib import Path
+import re
+import tempfile
+
+import agent_review as review
+from agent_review import ensure
+import github_board as board
+import integration
+import project_modules as modules
+import review_queue as queue
+import versions
+
+
+class Originals:
+	"""Load local objects in a bounded batch if the GitHub commit is already here."""
+	def __init__(self, Root, Config, Revs):
+		self.root,self.config = Root,Config
+		self.trees,self.here = {},set()
+		for Rev in set(Revs):
+			self.trees[Rev],Here = integration.tree(Root,Config,Rev)
+			if(Here):
+				self.here.add(Rev)
+
+	def read(self, Queries):
+		Remote,Local = [],{}
+		for Rev,Name in Queries:
+			ensure(review.safe_name(Name) in self.trees[Rev],"GitHub 缺少送审原件："+Name)
+			Mode,Oid = self.trees[Rev][Name]
+			ensure(Mode in ("100644","100755"),"只核对普通文件："+Name)
+			if(Rev in self.here):
+				Local[Rev,Name] = Oid
+			else:
+				Remote.append((Rev,Name))
+		Files = queue.blobs(self.config,Remote) if Remote else {}
+		if(Local):
+			Bodies = self.batch(list(dict.fromkeys(Local.values())))
+			Files.update({Key:Bodies[Oid] for Key,Oid in Local.items()})
+		ensure(sum(map(len,Files.values()))<=8_000_000,"原件超过预览限额，请在本地核对")
+		return Files
+
+	def batch(self, Oids):
+		ensure(len(Oids)<=480 and all(re.fullmatch("[0-9a-f]{40}",O) for O in Oids),"原件过多或对象编号无效")
+		Ids = ("\n".join(Oids)+"\n").encode()
+		def run(Mode):
+			return versions.git_bytes(self.root,"--no-replace-objects","cat-file",Mode,Input=Ids)
+		Headers = run("--batch-check").splitlines()
+		ensure(len(Headers)==len(Oids),"本地提交缺少原件")
+		Sizes = []
+		for Oid,Header in zip(Oids,Headers):
+			Parts = Header.split()
+			ensure(len(Parts)==3 and Parts[:2]==[Oid.encode(),b"blob"],"提交对象不是普通文件")
+			Sizes.append(int(Parts[2]))
+		ensure(max(Sizes)<=2_000_000 and sum(Sizes)<=8_000_000,"原件超过预览限额，请在本地核对")
+		Raw = run("--batch")
+		Pos,Out = 0,{}
+		for Oid,Header,Size in zip(Oids,Headers,Sizes):
+			ensure(Raw.startswith(Header+b"\n",Pos),"读取提交对象时版本不一致")
+			Pos += len(Header)+1
+			Body = Raw[Pos:Pos+Size]
+			ensure(len(Body)==Size and b"\0" not in Body,"无法预览二进制或不完整的原件")
+			Body.decode("utf8")
+			Out[Oid] = Body
+			Pos += Size+1
+		return Out
+
+
+def status(Root, Config, Request):
+	"""Read the evidence for this PR head even if today's local main is different."""
+	import claim_changes as delta
+	Number = Request["number"]
+	ensure(type(Number)==int and Number>0,"请选择 PR")
+	Item = board.verify(Config,"item:pullRequest(number:"+str(Number)+"){__typename state "+board.PINS+"}")["item"]
+	ensure(Item,"找不到此 PR")
+	Item = board.live_item(Item)
+	Head,Base = Item["headRefOid"],Item["baseRefOid"]
+	ensure((Head,Base)==(Request["head"],Request["base"]),"PR 已变化，请刷新")
+	ensure(all(re.fullmatch("[0-9a-f]{40}",V) for V in (Head,Base)),"提交编号无效")
+	if((Root/".git").exists()):
+		try:
+			Old = integration.git(Root,"merge-base",Base,Head).strip()
+		except ValueError:
+			Old = ""
+	else:
+		Old = ""
+	if(not Old):
+		Old = board.gh.api("repos/"+Config["repo"]+"/compare/"+Base+"..."+Head+"?per_page=1")["merge_base_commit"]["sha"]
+	Reader = Originals(Root,Config,[Old,Head])
+	Trees = Reader.trees
+	if(not any("state/claims.json" in T or modules.MARKER in T for T in Trees.values())):
+		return []
+	Book = {}
+	Index,Before,Data = queue.index(Config,dict(head=Head,base=Old),Trees,Book,Reader=Reader)
+	Paths = integration.changed(Trees[Old],Trees[Head])
+	Rows = delta.compare(Before,Index,Paths,delta.source_changes(Book[Old],Book[Head],Paths))
+	Selected = [C["id"] for C in Rows if C["changed"] and C["id"] in Index
+		and Index[C["id"]]["kind"] in review.review_evidence.DELIVERABLE]
+	Results = checks(Reader,Head,Index,Data,Selected) if Selected else []
+	for C in Rows:
+		Key = C["id"]
+		if(C["changed"] and Key in Before and Before[Key]["kind"] in review.review_evidence.DELIVERABLE
+			and Key not in Selected):
+			Label = "已移除" if C["removed"] else "已撤回" if Index[Key]["kind"]=="withdrawn" else "已改为非交付材料"
+			Results.append(dict(id=Key,title=C["title"],issues=[],check=dict(code="withdrawn",tier="unavailable",tierLabel=Label)))
+	return Results
+
+
+def checks(Reader, Head, Index, Data, Selected):
+	# Include original reports for verification. Never put them in the independent reviewer's packet.
+	Pending,Seen,Names = list(Selected),set(),set()
+	while Pending:
+		Key = Pending.pop()
+		if(Key in Seen or Key not in Index):
+			continue
+		Seen.add(Key)
+		Pending.extend(Index[Key]["needs"])
+		for F in Index[Key]["files"]:
+			Name = review.attachment(F["path"])
+			if(Name in Reader.trees[Head]):
+				Names.add(Name)
+	Files = {Name:Raw for (Rev,Name),Raw in Data.items() if Rev==Head}
+	Files.update({K[1]:V for K,V in Reader.read([(Head,N) for N in sorted(Names) if N not in Files]).items()})
+	with tempfile.TemporaryDirectory() as Temp:
+		Folder = Path(Temp)
+		for Name,Raw in Files.items():
+			Target = review.local(Folder,Name)
+			Target.parent.mkdir(exist_ok=True,parents=True)
+			review.fresh_file(Target,Raw)
+		Rows = review.results.checked_rows(Folder,review.claims(Folder),Selected)
+	Result = []
+	for R in Rows:
+		if(R["id"] not in Selected):
+			continue
+		Info = R["check"]
+		Problems = list(dict.fromkeys(R["issues"]+Info["appendix"]["missing"]))
+		if(Problems or Info["code"] in ("stale","withdrawn")):
+			Info.update(tier="unavailable",tierLabel="未能核对",natural=False)
+		Result.append(dict(id=R["id"],title=R["title"],issues=Problems,check=Info))
+	return Result

@@ -78,6 +78,10 @@ jobs:
         run: python -X utf8 tests/test_project_start.py
       - name: Test the public archive and its offline fallback
         run: python -X utf8 -m unittest discover -s desktop/tests -p "test_public_digest.py"
+      - name: Test PR evidence, local assignments and portable updates
+        run: |
+          python -X utf8 -m unittest discover -s desktop/tests -p "test_review_handoff.py"
+          python -X utf8 -m unittest discover -s desktop/tests -p "test_software_update.py"
       - name: Test host-independent research handoffs
         run: python -X utf8 tests/test_math_harness.py
       - name: Exercise optional stdio transport

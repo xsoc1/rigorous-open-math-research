@@ -10,7 +10,7 @@ import library
 import research_state
 
 
-def git(Root, *Args):
+def git_bytes(Root, *Args, Input=None):
 	Exe = shutil.which("git.exe") or shutil.which("git")
 	if(not Exe):
 		raise ValueError("未找到 Git. 请安装 Git 后再使用版本功能.")
@@ -20,10 +20,14 @@ def git(Root, *Args):
 		raise ValueError("此目录不是 Git 仓库根目录")
 	Proc = subprocess.run([Exe, "--literal-pathspecs", "-c", "core.fsmonitor=false", "-c","core.quotePath=false",
 		"-c", "core.longpaths=true", "-c", "color.ui=false", *Args], cwd=Root, env=Env,
-		capture_output=True, timeout=45, **research_state.hidden_child_options())
+		input=Input, capture_output=True, timeout=45, **research_state.hidden_child_options())
 	if(Proc.returncode):
 		raise ValueError(Proc.stderr.decode("utf-8","replace")[:700] or "Git 操作未完成")
-	return Proc.stdout.decode("utf-8", "replace")
+	return Proc.stdout
+
+
+def git(Root, *Args):
+	return git_bytes(Root,*Args).decode("utf-8", "replace")
 
 
 def project_file(Root, Name):

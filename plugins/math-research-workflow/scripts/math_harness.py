@@ -11,6 +11,7 @@ import re
 import sqlite3
 import sys
 
+import issue_assignments
 import lean_step
 import public_delivery
 import reading_materials
@@ -223,6 +224,12 @@ def history(Root, Limit=10, Before=None, Capture=None):
 def brief(Root, Count=1, Capture=None, *, Claim=None):
 	Report = history(Root, Count, Capture=Capture)
 	Pages, Warnings = {}, []
+	try:
+		Tasks = issue_assignments.brief(Root)
+		if(Tasks):
+			Report["assignments"] = Tasks
+	except (OSError,ValueError,TypeError,AttributeError,KeyError) as Error:
+		Warnings.append("Could not read the local assignment: "+str(Error))
 	try:
 		if(any(local(Root,K).is_file() for K in ("state/research.json","docs/living-survey.md",".research-state/intake.json","research/modules.json"))):
 			import research_notes, intake

@@ -92,13 +92,18 @@ if($LASTEXITCODE){throw "Failed to collect third party notices"}
 $Target="$Out.exe"
 if(Test-Path -LiteralPath $Target){throw "Refusing to replace $Target"}
 $Payload=if($NoZip){"$Out.payload.zip"}else{"$Out.zip"}
-[IO.Compression.ZipFile]::CreateFromDirectory($Out,$Payload,[IO.Compression.CompressionLevel]::Optimal,$false)
 $Compiler="$env:WINDIR/Microsoft.NET/Framework64/v4.0.30319/csc.exe"
+$Manifest=Join-Path $PSScriptRoot 'Launcher.manifest'
+# The updater runs only on request, from the unpacked bundle rather than the EXE it replaces.
+$Updater=Join-Path $PSScriptRoot 'Updater.cs'
+$Helper=Join-Path $Out 'MathDesk.Update.exe'
+& $Compiler /nologo /target:exe /platform:x64 /optimize+ /codepage:65001 "/win32manifest:$Manifest" "/out:$Helper" /r:System.IO.Compression.dll /r:System.Windows.Forms.dll $Updater
+if($LASTEXITCODE){throw "Failed to build the portable updater"}
+[IO.Compression.ZipFile]::CreateFromDirectory($Out,$Payload,[IO.Compression.CompressionLevel]::Optimal,$false)
 $Target=[IO.Path]::GetFullPath($Target)
 $Payload=[IO.Path]::GetFullPath($Payload)
 $Icon=Join-Path $PSScriptRoot 'src-tauri/icons/icon.ico'
 $Source=Join-Path $PSScriptRoot 'Launcher.cs'
-$Manifest=Join-Path $PSScriptRoot 'Launcher.manifest'
 & $Compiler /nologo /target:winexe /platform:x64 /optimize+ /codepage:65001 "/win32icon:$Icon" "/win32manifest:$Manifest" "/out:$Target" "/resource:$Payload,desk.zip" /r:System.IO.Compression.dll /r:System.IO.Compression.FileSystem.dll /r:System.Windows.Forms.dll $Source
 if($LASTEXITCODE){throw "Failed to build the single file launcher"}
 Get-Item -LiteralPath $Target | Select-Object FullName,Length

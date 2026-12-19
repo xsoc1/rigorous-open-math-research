@@ -6,6 +6,8 @@
 .update-pane h3{font-size:20px;margin:24px 0 12px}
 .update-pane p svg,.update-pane h3 svg{margin-right:8px;vertical-align:middle;color:var(--accent)}
 .update-pane .inline{margin-top:26px;gap:15px}
+.install-status{margin:22px 0 4px;color:var(--accent);font-variant-numeric:tabular-nums}
+.install-status progress{width:100%;height:9px;accent-color:var(--accent)}
 .revision-pair{display:grid;grid-template-columns:max-content minmax(0,1fr);gap:10px 20px;background:var(--paper);border-radius:9px;padding:16px 18px;font-size:15px;overflow-wrap:anywhere}
 .revision-pair dt{color:var(--muted)}
 .revision-pair dd{margin:0}

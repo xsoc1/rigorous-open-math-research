@@ -69,7 +69,7 @@ def blobs(Config, Queries):
 	return Files
 
 
-def index(Config, Pr, Trees=None, Sources=None, *, CandidateOnly=False):
+def index(Config, Pr, Trees=None, Sources=None, *, CandidateOnly=False, Reader=None):
 	Name = "state/claims.json"
 	Head,Base = Pr["head"],Pr["base"]
 	Revisions = (Head,) if CandidateOnly else (Head,Base)
@@ -84,7 +84,7 @@ def index(Config, Pr, Trees=None, Sources=None, *, CandidateOnly=False):
 					Mode,Oid = Trees[Rev][N]
 					ensure(Mode in ("100644","100755"),"索引必须是普通文件")
 					Refs[Rev,N] = First.setdefault(Oid,(Rev,N))
-		Originals = blobs(Config,list(First.values()))
+		Originals = Reader.read(list(First.values())) if Reader else blobs(Config,list(First.values()))
 		ensure(Originals.keys()==set(First.values()),"远端命题清单不完整")
 		Files = {Key:Originals[R] for Key,R in Refs.items()}
 	ensure(any(N in (Name,modules.MARKER) for Rev,N in Files),"此 PR 没有命题清单，仍可阅读变更和讨论")
@@ -177,10 +177,10 @@ def proof_versions(Packet):
 	return Versions
 
 
-def packet(Config, Pr, Selection, Goal, Previous=None):
-	# The base pins the review, but only the candidate can supply its evidence.
-	Index,_,Data = index(Config,Pr,CandidateOnly=True)
-	Head = Pr["head"]
+def packet(Config, Pr, Selection, Goal, Previous=None, *, Revision=None, Reader=None):
+	# A published mainline proof has no PR. Keep the packet identical to a local review.
+	Head = Pr["head"] if Pr else Revision
+	Index,_,Data = index(Config,Pr or dict(head=Head,base=Head),Reader.trees if Reader else None,CandidateOnly=True,Reader=Reader)
 	with tempfile.TemporaryDirectory() as Tmp:
 		Root = Path(Tmp)
 		def save(Name,Raw):
@@ -207,7 +207,8 @@ def packet(Config, Pr, Selection, Goal, Previous=None):
 		for Name in Names:
 			review.local(Root,Name)
 			ensure(not any(P.startswith(".") for P in Name.split("/")),"隐藏文件不进入审阅包")
-		Originals = blobs(Config,[(Head,Name) for Name in sorted(Names)])
+		Queries = [(Head,Name) for Name in sorted(Names)]
+		Originals = Reader.read(Queries) if Reader else blobs(Config,Queries)
 		for Name in Names:
 			ensure((Head,Name) in Originals,"缺少证明原件: "+Name)
 			save(Name,Originals[Head,Name])

@@ -11,7 +11,7 @@ import {Proposition} from "./links"
 import {delimiters,markdown_path} from "./statement"
 import type {Root} from "mdast"
 
-export function Modal({children,title,close,wide=false}:{children:ReactNode,title:string,close:()=>void,wide?:boolean})
+export function Modal({children,title,close,wide=false,locked=false}:{children:ReactNode,title:string,close:()=>void,wide?:boolean,locked?:boolean})
 {
 	const ref=useRef<HTMLDialogElement>(null)
 	useEffect(()=>{
@@ -19,8 +19,8 @@ export function Modal({children,title,close,wide=false}:{children:ReactNode,titl
 		el.showModal()
 		return ()=>el.close()
 	},[])
-	return <dialog ref={ref} className={wide?"wide":""} aria-label={title} onCancel={e=>{e.preventDefault();e.stopPropagation();close()}} aria-modal="true">
-		<div className="bar sticky"><h2>{title}</h2><button type="button" aria-label="关闭" onClick={close}><X/></button></div>
+	return <dialog ref={ref} className={wide?"wide":""} aria-label={title} onCancel={e=>{e.preventDefault();e.stopPropagation();if(!locked)close()}} aria-modal="true">
+		<div className="bar sticky"><h2>{title}</h2><button type="button" aria-label="关闭" disabled={locked} onClick={close}><X/></button></div>
 		{children}
 	</dialog>
 }

@@ -55,3 +55,6 @@
 .gb-diff pre{overflow:auto;max-height:48vh;white-space:pre-wrap}
 .gb-diff summary{padding:12px 0}
 .gb-claim .math-change .link{padding:4px 0}
+.gb-handoff{display:flex;flex-wrap:wrap;gap:4px 12px;align-items:center;background:var(--paper);padding:12px 14px;border-radius:8px;margin-block:10px}
+.gb-handoff small{font-size:14px;color:var(--muted)}
+.gb-handoff .link{margin-left:auto}
