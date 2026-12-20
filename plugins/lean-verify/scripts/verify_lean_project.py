@@ -16,7 +16,7 @@ from pathlib import Path
 
 from lean_runtime import _ArtifactBindingWindow, LeanRuntime, aggregate_results, bound_input_changes, full_output, hash_json, host_path, mask_lean_source, now_iso, result_status, run, scan_file, sha256_file, snapshot_exclusions, source_snapshot, tool_path, write_json
 from lake_build_guard import acquire, release
-from lean_evidence import TOOL_NAMES, bind_receipt
+from lean_evidence import TOOL_NAMES, artifact_files, bind_receipt
 
 ALLOWED_AXIOMS = frozenset(("propext", "Classical.choice", "Quot.sound"))
 SCRIPT_DIR = Path(__file__).resolve().parent
@@ -550,6 +550,94 @@ def source_imports(Result, Root):
 	return Imports, Sources
 
 
+class BatchBuild:
+	"""Only successful compiler jobs from this verify call, never proof verdicts."""
+	def __init__(self):
+		self.Epoch = None
+		self.Jobs = {}
+		self.Imports = {}
+		self.External = set()
+		self.Start = time.time_ns()
+		self.Changed = False
+
+	def attach(self, Runtime, Initial, Tools):
+		Epoch = (Runtime.Root, Initial, Tools, Runtime.environment(), Runtime.Command, Runtime.command_env()["LEAN_PATH"])
+		if(self.Epoch is None):
+			self.Epoch = Epoch
+		if(Epoch != self.Epoch):
+			self.Changed = True
+		if(not self.Changed):
+			Runtime.BatchBuild = self
+
+	def observe(self, Target, Library):
+		# Normalize only the per-root output prefix. Switching between a local
+		# module and an external module with the same name must never pass.
+		for Item in Target["imported_modules"]:
+			Name = Item["module"]
+			Artifact = host_path(Item["olean"])
+			if(Artifact.is_relative_to(Library)):
+				PathId = ("local", Artifact.relative_to(Library))
+			else:
+				self.External.add(Name)
+				PathId = ("external", Artifact)
+			Parts = []
+			for File, Suffix in zip(artifact_files(Artifact), ("", ".server", ".private", ".ir")):
+				Record = Target["import_artifacts"].get(Name + Suffix)
+				if(Record is not None):
+					Parts.append(Record["sha256"])
+				elif(Suffix==".ir" or Name in (Target["module"], "LeanVerifyProbe")):
+					Parts.append(sha256_file(File) if File.is_file() else None)
+				else:
+					Parts.append(None)
+			Binding = PathId, tuple(Parts)
+			if(self.Imports.setdefault(Name, Binding) != Binding):
+				self.Changed = True
+				Target["imports_changed_during_check"].append(Name)
+
+	def publish(self, Manifest, Digest):
+		if(self.Changed or not Manifest["exact_root_passed"]):
+			return
+		# Retain only the real jobs and their output identities, not the expression graphs.
+		Evidence = Manifest["evidence"]
+		for Job in Manifest["build"]["commands"]:
+			if(Job["kind"] in ("target", "inspector_compile") and "materialized" not in Job):
+				self.Jobs[Job.get("file"), Job["library_inputs_sha256"]] = Job, Evidence["compiled_artifacts"], Digest
+
+	def copy(self, Key, Destination):
+		Job, Artifacts, Digest = self.Jobs[Key]
+		for Original, Local in zip(artifact_files(Job["olean"]), artifact_files(Destination)):
+			Expected = Artifacts.get(str(Original))
+			if(Local.exists() or Local.is_symlink() or (Expected is None and Original.exists())):
+				raise ValueError("unexpected batch artifact: " + str(Local))
+			if(Expected is not None):
+				shutil.copyfile(Original, Local)
+				if(sha256_file(Local) != Expected):
+					raise ValueError("batch compiler output changed: " + str(Original))
+		# Preserve the original paths, command, job ID and logs. This is not another execution.
+		return dict(Job, materialized=str(Destination), producer_manifest_sha256=Digest)
+
+
+def compile_object(Runtime, Base, Source, Olean, Library, Timeout, Name=None):
+	Batch = getattr(Runtime, "BatchBuild", None)
+	if(Batch and Name and ".".join(Path(Name).with_suffix("").parts) in Batch.External):
+		Batch.Changed = True
+	# Imports of external bridges can resolve differently as local modules
+	# become visible. Match the compiler's whole private library at this step,
+	# not just the list of modules loaded by the final declaration inspector.
+	if(Batch):
+		View = hash_json({P.relative_to(Library).as_posix():sha256_file(P)
+			for P in Library.rglob("*") if P.is_file()})
+		if(not Batch.Changed and (Name, View) in Batch.Jobs):
+			return Batch.copy((Name, View), Olean)
+	Result = Runtime.execute(["-R", tool_path(Base, Runtime.Command), "-o", tool_path(Olean, Runtime.Command), tool_path(Source, Runtime.Command)], Timeout, [Library])
+	if(Batch):
+		Result["library_inputs_sha256"] = View
+	Result.update(kind="inspector_compile" if Name is None else "target", olean=str(Olean))
+	if(Name is not None):
+		Result["file"] = Name
+	return Result
+
+
 def compile_local_tree(Runtime, FilePath, WorkDir, Timeout):
 	return _compile_local_sources(Runtime, [FilePath], WorkDir, Timeout, None, None)
 
@@ -877,8 +965,7 @@ def _compile_local_sources(Runtime, FilePaths, WorkDir, Timeout, EpochGuard, Inp
 			Olean.parent.mkdir(parents=True, exist_ok=True)
 			if(Forest and any(Part.exists() for Part in [Olean, Path(str(Olean) + ".server"), Path(str(Olean) + ".private"), Olean.with_suffix(".ir")])):
 				return failed(Source, "expected forest output already exists before this compilation")
-			Command = Runtime.execute(["-R", tool_path(Runtime.Root, Runtime.Command), "-o", tool_path(Olean, Runtime.Command), tool_path(Source, Runtime.Command)], Timeout, [Library])
-			Command.update(kind="target", file=str(Relative), olean=str(Olean))
+			Command = compile_object(Runtime, Runtime.Root, Source, Olean, Library, Timeout, str(Relative))
 			Commands.append(Command)
 			Passed = result_status(Command) == "passed" and Olean.is_file()
 			if(result_status(Command) == "passed" and not Olean.is_file()):
@@ -1027,7 +1114,8 @@ def inspection_source(Contract, ModuleName, OutputName):
 
 def extract_target(Runtime, Contract, WorkDir, Timeout):
 	FilePath = (Runtime.Root / Contract["file"]).resolve()
-	StartedNs = time.time_ns()
+	Batch = getattr(Runtime, "BatchBuild", None)
+	StartedNs = Batch.Start if Batch else time.time_ns()
 	Library, Commands = compile_local_tree(Runtime, FilePath, WorkDir, Timeout)
 	if(aggregate_results(Commands)["status"] != "passed"):
 		return {"status": "unavailable", "reason": "target compilation incomplete", "commands": Commands}
@@ -1038,8 +1126,7 @@ def extract_target(Runtime, Contract, WorkDir, Timeout):
 	ProbeSource.write_text(PROBE_TEMPLATE.read_text(encoding="utf-8").expandtabs(2), encoding="utf-8")
 	ProbeOlean = Library / "LeanVerifyProbe.olean"
 	# Keep the project cwd for elan's toolchain pin and Lake configuration.
-	Probe = Runtime.execute(["-R", tool_path(WorkDir, Runtime.Command), "-o", tool_path(ProbeOlean, Runtime.Command), tool_path(ProbeSource, Runtime.Command)], Timeout, [Library])
-	Probe.update(kind="inspector_compile", olean=str(ProbeOlean))
+	Probe = compile_object(Runtime, WorkDir, ProbeSource, ProbeOlean, Library, Timeout)
 	Commands.append(Probe)
 	if(result_status(Probe) != "passed" or not ProbeOlean.is_file()):
 		return {"status": "unavailable", "reason": "inspector unsupported by this Lean environment", "commands": Commands}
@@ -1058,6 +1145,8 @@ def extract_target(Runtime, Contract, WorkDir, Timeout):
 	Target["missing_artifacts"] = Missing
 	# Local imports were freshly compiled from the snapshotted sources. External imports must predate this run.
 	Target["imports_changed_during_check"] = [Name for Name, Item in Artifacts.items() if Item["mtime_ns"] > StartedNs and not Path(Item["path"]).is_relative_to(Library)]
+	if(Batch):
+		Batch.observe(Target, Library)
 	Target.update(derive_target(Target, Runtime.environment(), Contract))
 	return Target
 
@@ -1158,6 +1247,10 @@ def root_result(Target, MachinePassed, Fresh):
 	return {"status": "closed", "exact_root_passed": True, "declaration_closed": True, "scope": "expected Lean type in the recorded environment; semantic review is separate"}
 
 
+def manifest_bytes(Manifest):
+	return (json.dumps(Manifest, ensure_ascii=False, separators=(",", ":")) + "\n").encode("utf-8")
+
+
 def verify_project(Arguments):
 	Root = Path(Arguments.project).resolve()
 	Output = Path(Arguments.output).resolve() if Arguments.output else Root
@@ -1222,6 +1315,9 @@ def verify_project(Arguments):
 	if(Contract):
 		Contract["file"] = str((Root / Contract["file"]).resolve().relative_to(Root))
 	write_json(RunDir / "input-snapshot.json", {"run_id": RunId, "inputs": Initial, "tool_hashes": ToolHashes, "contract": Contract})
+	Batch = getattr(Arguments, "batch_build", None)
+	if(Batch):
+		Batch.attach(Runtime, Initial, ToolHashes)
 	Guard = None
 	Commands = []
 	try:
@@ -1274,8 +1370,14 @@ def verify_project(Arguments):
 		"evidence": {"status": "current" if Fresh else "stale", "run_directory": str(RunDir), "input_sha256": hash_json(Initial), "snapshot_exclusions": [str(Item) for Item in Exclusions], "changed_inputs": Changed, "changed_imports": ArtifactChanges, "changed_tools": ChangedTools, "tool_hashes": ToolHashes, "contract": Contract, "contract_sha256": hash_json(Contract), "checker": "Lean compiler and Lean collectAxioms; no independent second kernel"},
 	}
 	bind_receipt(Manifest)
-	write_json(RunDir / "run-manifest.json", Manifest)
-	write_json(Output / "run-manifest.json", Manifest)
+	# Machine-only receipts can be hundreds of MB. Encode once, preserving the v2 object.
+	Raw = manifest_bytes(Manifest)
+	(RunDir / "run-manifest.json").write_bytes(Raw)
+	Temporary = Output / (RunId + ".tmp")
+	Temporary.write_bytes(Raw)
+	os.replace(Temporary, Output / "run-manifest.json")
+	if(Batch):
+		Batch.publish(Manifest, hashlib.sha256(Raw).hexdigest())
 	return Manifest, Output / "run-manifest.json"
 
 

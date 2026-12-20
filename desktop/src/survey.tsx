@@ -59,7 +59,7 @@ export function ProgressNotes({api}:{api:Actions}){
 
 export function CheckQueue({api}:{api:Actions}){
 	const {lean,research}=api.data
-	const now=lean?.desk_now,back=lean?.review_return,chain=now?.chain
+	const now=lean?.desk_now,back=lean?.review_return,chain=now?.chain,current=lean?.current
 	const totals=chain&&[chain.strict&&chain.strict+" 项严格核验",chain.external&&chain.external+" 项依赖外引",
 		chain.needs_check&&chain.needs_check+" 项待核对"].filter(Boolean).join("，")
 	return <>
@@ -82,7 +82,14 @@ export function CheckQueue({api}:{api:Actions}){
 			{!!now.omitted&&<small>另有 {now.omitted} 项已计入汇总，未在此展开。</small>}
 		</details>}
 		{!!research?.affected.length&&<div className="gap">所用来源有争议，暂停引用以下结果，待复核原文和下游论证。<Attached api={api} ids={research.affected}/></div>}
-		{lean?.current&&<div className="paper-row">{lean.current.status==="checking"?"待核对原运行":"正在核对"}　<Claim api={api} id={lean.current.claim}/></div>}
+		{current&&<div className="paper-row">
+			{current.status==="planned"?"已列出核验目标":current.status==="checking"?"等待核验结果":"核验未完成"}　<Claim api={api} id={current.claim}/>
+			{!!current.attention?.length&&<details className="citation-notice">
+				<summary>正文中值得对照的表述 · {current.attention.length} 处</summary>
+				{current.attention.map((f,i)=><p key={i}>第 {f.line} 行 · {f.question}</p>)}
+				{current.proof&&<button className="link" onClick={()=>api.open(current.proof!)}>阅读原稿</button>}
+			</details>}
+		</div>}
 		{lean?.suspended?.map(s=><div className="open-question" key={s.claim}>
 			<small>暂缓 · {s.kind==="math"?"数学缺口":"工具受阻"}</small>　<Claim api={api} id={s.claim}/>
 			<Markdown text={s.reason+"　**恢复条件**　"+s.until}/></div>)}

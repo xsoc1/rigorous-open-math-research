@@ -10,7 +10,7 @@ import {CitationNotice} from "./impact"
 type PR={repo:string,head:string,base:string,number:number,visibility:string,draft:boolean}
 export type ReviewSeed={pr:PR,selected:string[],goal:string,packet:string,raw:string}
 type Task={packet:string,selected:string[],pr:PR|null,titles:string[],goal:string}
-type Packet=Task & {linkOnly?:Record<string,string>,inputs:string[],size:number,needs:number,authors:boolean}
+type Packet=Task & {attention?:{path:string,line:number,question:string}[],linkOnly?:Record<string,string>,inputs:string[],size:number,needs:number,authors:boolean}
 type TaskRow=Task & {count:number,created:number}
 type Choice={packet?:string,reportId?:string}
 type RecordPage={rows:TaskRow[],past?:Past,error?:string}
@@ -198,6 +198,10 @@ export function Collab({api,seed,revision}:{api:Actions,seed?:ReviewSeed,revisio
 				{packet&&<details className="co-files"><summary>随附 {packet.needs} 项前提 · {packet.inputs.length} 份原件 · {Math.ceil(packet.size/1024)} KB</summary>
 					{packet.inputs.map(p=><div key={p}>{p}</div>)}</details>}
 				<CitationNotice sources={packet?.linkOnly}/>
+				{!!packet?.attention?.length&&<details className="citation-notice">
+					<summary>送审前请核对 {packet.attention.length} 处原文</summary>
+					{packet.attention.map((f,i)=><p key={i}>{f.question} <button className="link" title={f.path} onClick={()=>api.open(f.path)}>{f.path.split("/").pop()} · L{f.line}</button></p>)}
+				</details>}
 				{url&&!pr&&<small>先读取 PR 版本，或清空链接改为本地送审。</small>}
 				<Invite api={api} selected={selected} goal={goal} packet={packet?.packet} pr={pr} disabled={busy||!packet||!!pr?.draft} lock={wait}/>
 				<div className="co-offline">离线送审</div>

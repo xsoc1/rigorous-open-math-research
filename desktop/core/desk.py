@@ -209,7 +209,15 @@ def handle(Request, Cache):
 		Name = Request["path"]
 		Pathname = library.checked(Root, Name)
 		Info = Pathname.stat()
-		Body = library.read(Root, Name)
+		Body = library.read(Root, Name, Expected=Request.get("proofDigest"))
+		if("proofLine" in Request):
+			Line = int(Request["proofLine"])
+			if(Line<1 or Line>1+Body.count("\n")):
+				raise ValueError("证明定位超出原文范围")
+			Offset = 0
+			for _ in range(Line-1):
+				Offset = Body.index("\n",Offset)+1
+			return dict(path=Name, text=Body[Offset:Offset+64000], total=len(Body), offset=Offset, stamp=str(Info.st_mtime_ns))
 		Offset = int(Request.get("offset",0))
 		return dict(path=Name, text=Body[Offset:Offset+64000], total=len(Body), stamp=str(Info.st_mtime_ns))
 	if(Op=="reveal"):

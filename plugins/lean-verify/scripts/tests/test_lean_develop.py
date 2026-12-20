@@ -17,7 +17,7 @@ from unittest.mock import patch
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 from lean_develop import DEVELOP_TOOLS, DevelopSession, declarations_in_file, development_layout, feedback_passed, load_targets, make_parser, project_file, search_sources, serve, start_verification, tool_hashes, verification_status, verify_targets, workflow_module
 from lean_evidence import TOOL_NAMES
-from verify_lean_project import derive_target, validate_type_representation
+from verify_lean_project import derive_target, manifest_bytes, validate_type_representation
 from lean_runtime import LeanRuntime, background_options, bound_input_changes, full_output, hash_bytes, hash_json, run, sha256_file, source_snapshot, write_json
 from lean_feedback import ProtocolFailure
 
@@ -315,11 +315,43 @@ class DevelopControls(unittest.TestCase):
 			Contract = json.loads(Path(Args.contract).read_bytes())
 			Manifest = {"exact_root_passed": True, "machine": {"status": "passed"}, "root_closure": {"exact_root_passed": True}, "semantic": {"status": "not_supplied"}, "evidence": {"contract": Contract}}
 			PathValue = self.Output / (Contract["declaration"] + ".json")
-			write_json(PathValue, Manifest)
+			PathValue.write_bytes(manifest_bytes(Manifest))
 			return Manifest, PathValue
 		def recheck_fixture(PathValue):
 			return {"exact_root_passed": True, "manifest_sha256": sha256_file(PathValue)}
 		return Targets, Arguments, verify_fixture, recheck_fixture
+
+	def test_batch_inventory_and_digest_use_the_same_manifest_bytes(self):
+		from lean_develop import batch_evidence_snapshot
+		Pointer = self.Output / "published.json"
+		self.Output.mkdir(exist_ok=True)
+		A, B = self.Output/"A", self.Output/"B"
+		A.write_bytes(b"first")
+		B.write_bytes(b"second")
+		First, Second = [manifest_bytes({"target":{"extraction_file":str(P)}}) for P in (A,B)]
+		Pointer.write_bytes(First)
+		Read = Path.read_bytes
+		def switch(PathName):
+			Raw = Read(PathName)
+			if(PathName==Pointer):
+				Pointer.write_bytes(Second)
+			return Raw
+		with patch.object(Path,"read_bytes",switch):
+			Initial = batch_evidence_snapshot([{"manifest":str(Pointer)}])
+		self.assertEqual(Initial,{str(Pointer):hash_bytes(First),str(A):hash_bytes(b"first")})
+		self.assertNotEqual(Initial,batch_evidence_snapshot([{"manifest":str(Pointer)}]))
+
+	def test_batch_detects_replacement_before_initial_evidence_snapshot(self):
+		_, Arguments, Verify, Recheck = self.positive_batch_fixture()
+		def swapped(Args):
+			Manifest, PathValue = Verify(Args)
+			PathValue.write_bytes(manifest_bytes(dict(Manifest,run_id="other")))
+			return Manifest, PathValue
+		with patch("lean_develop.LeanRuntime.environment", return_value={"sha256":"fixture"}), \
+			patch("lean_develop.verify_project", side_effect=swapped), patch("lean_develop.recheck_manifest", side_effect=Recheck):
+			Result = verify_targets(Arguments)
+		self.assertFalse(Result["exact_root_passed"])
+		self.assertIn("published_manifest",Result["batch"]["changed"])
 
 	def test_compiler_manifest_is_released_before_terminal_manifest_reads(self):
 		# Synthetic compiler output checks lifetime, not Lean or memory limits.

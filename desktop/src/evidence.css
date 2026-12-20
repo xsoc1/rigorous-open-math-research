@@ -26,3 +26,13 @@
 .checklist .tier{font-size:13px}
 .checklist .appendix-link{font-size:13px;gap:4px;white-space:nowrap}
 .lean-detail{font-weight:400;font-size:14px;color:var(--muted)}
+
+.proof-list{margin-top:16px;border-top:1px solid var(--rule);border-bottom:1px solid var(--rule)}
+.proof-list>summary{font-size:16px;font-weight:600;padding:12px 0}
+.proof-step{padding:12px 0;border-top:1px solid var(--rule)}
+.proof-step .bar{justify-content:space-between;flex-wrap:wrap;gap:8px;font-size:14px;color:var(--muted)}
+.proof-step:first-of-type .bar strong{color:var(--ink)}
+.proof-step .link svg{width:15px;height:15px}
+.proof-step small{color:var(--muted)}
+.proof-section{padding-top:16px;overflow-wrap:anywhere}
+.proof-section pre{white-space:pre-wrap}

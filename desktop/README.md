@@ -1,6 +1,6 @@
-# MathDesk 0.8.6 · Windows 数学研究台
+# MathDesk 0.8.7 · Windows 数学研究台
 
-**[下载 MathDesk 0.8.6 · Windows x64](https://github.com/xsoc1/rigorous-open-math-research/releases/download/mathdesk-v0.8.6/MathDesk.exe)** · [0.8.6 版本说明](https://github.com/xsoc1/rigorous-open-math-research/releases/tag/mathdesk-v0.8.6) · 仅供个人研究学习使用.
+**[下载 MathDesk 0.8.7 · Windows x64](https://github.com/xsoc1/rigorous-open-math-research/releases/download/mathdesk-v0.8.7/MathDesk.exe)** · [0.8.7 版本说明](https://github.com/xsoc1/rigorous-open-math-research/releases/tag/mathdesk-v0.8.7) · 仅供个人研究学习使用.
 
 直接运行这一个文件, 即可离线阅读内置示例或打开已有项目. 从 0.8.5 或更早版本升级时, 先右键托盘图标选 **退出 MathDesk**, 再用下载的 EXE 替换原文件. 从 0.8.6 起, 可在软件内更新到后续正式版.
 
@@ -174,6 +174,12 @@
 在 `state/overview.md` 用 `## 研究目标` 写出对象、量词和待证命题, 再用 `## 数学背景` 解释已知依据及未解的一步. 支持行内与独立公式、相对链接. 英文标题为 `## Research goal` 和 `## Background`. 见[数学写作约定](../plugins/math-research-workflow/skills/math-research-workflow/references/mathematical-writing.md). 新建项目可直接填写. 旧项目优先读上述文件, 其次读 README 的同名章节, 再取明确登记的 Q1 问题. 切换命题不改变项目目标. 如需指定总览首先展示的命题, 在首个标题前单独写一行 `<!-- focus: T -->`, 将 T 替换为清单已有编号. 进展按专题写在接续页, 不追加到数学背景.
 
 在研究地图下方点选复核层次, 可筛选结论、引理、方法和反例. 目录和交付表显示整项的最高已有依据: **未外部复核**、**已自然语言复核**、**已 Lean 复核**. 问题和地图不分级. 点“复核附录”可分开阅读审阅意见、适用限制、证明所引文献与位置、逐条声明的公理闭包以及外部数学公理的出处. 复核附录也写入研究稿. 研究综述复用项目快照, 切页先显示篇首; 刷新可重读磁盘, 打印包含全部正文与附录.
+
+## 从一项声明跳到证明
+
+在交付核对或研究贡献中打开 **复核附录 → 核验对照**. 若本版已封存完整陈述和定位, 可以逐条读同稿中有对应依据的结论, 点击“阅读证明”回到原文. 本机文件变动后请先刷新. PR 中的链接只指向当时的提交. 一份稿件可以包含多个声明, 它们不额外计入独立成果数.
+
+送审预览会提示只给出网址、定义残缺或可能依赖隐含约定的材料. 它只指出需要核对的位置, 不判断证明是否成立.
 
 ## 怎样给一条命题附上复核依据
 

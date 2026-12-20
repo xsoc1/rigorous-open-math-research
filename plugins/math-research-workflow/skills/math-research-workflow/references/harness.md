@@ -167,6 +167,11 @@ Lean 编辑器或 `lean_develop.py trial` 快速试错. 值得保留的引理、
 python scripts/math_harness.py lean --project P --claim leftZero --targets targets.json --proof notes/add.md --output evidence
 ```
 
+- 随正文返回的 `attention` 只列值得对照的行. 同批复用编译产物, 每个声明分别核验.
+- 退修要补一条引理时, 保留原列表和源目录, 在新目录以新标识单独核验, 指向同一篇证明.
+  `brief --claim ID` 的 `lean.check_inputs` 提示同一证明用过的核验批次, 不表示它们仍然有效.
+  把各次返回的 `batch` 路径放入提交计划的 `batches`, 更新整稿事实和定位. 先用配套
+  `lean_submission.py` 的 `prepare` 对照, 再整篇盲读、比对、封装. 原目标或前提变了, 重查受影响的声明.
 - `--claim` 用稳定的命题标识. 同一份结果有多条断言就列在同一组, 不允许只选
   其中一个过关. `--proof` 可绑定原文版本. 若 Lean 工程在 P 的子目录, 加
   `--lean-project formal`; 目标列表和正文相对 P, 列表中的源码相对 Lean 工程.

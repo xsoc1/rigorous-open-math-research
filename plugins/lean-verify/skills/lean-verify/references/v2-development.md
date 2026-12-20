@@ -13,7 +13,7 @@ module graph. Check every root against the original target, not an easier
 subgoal. A host should check definitional equality and binder structure, not
 reject a type only because Lean factored out an auxiliary proof.
 
-In a versioned Codex cache lean-verify 2.6.4 uses workflow 2.25.0 for atomic saves
+In a versioned Codex cache lean-verify 2.7.0 uses workflow 2.26.0 for atomic saves
 and durable jobs. Install the pair together. Source and DSH layouts continue
 to use the adjacent workflow component.
 
@@ -226,6 +226,13 @@ verification manifests, exact closure, actual machine state and separate
 semantic-review state. A successful implication proves its recorded conditional
 scope. Automatic checks cannot establish every informal semantic match,
 nonempty carrier or satisfiable hypothesis; review those explicitly.
+
+In one multi-root call, a compiler job can supply the same module or probe
+to later roots. Each root gets a private copy with the original job, output
+and producer receipt bound to it. Count distinct compiler job IDs when
+measuring builds. Headers, import resolution, statement inspection, expected
+types, proof dependencies and axiom closure are checked for each root.
+There is no reusable verdict or persistent build cache across calls.
 
 For multiple roots, all final manifest rechecks form one terminal pass. The
 adapter binds common project sources/configuration, the original target-list

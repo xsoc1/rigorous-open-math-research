@@ -89,6 +89,35 @@ explicitly. The seal copies only staged files plus the index and receipt;
 retain the full runs and bundles for rechecking. Every staged file goes
 to the comparison reviewer, including prose and maps.
 
+### Supplement a paper
+
+If a review finds an extra assertion, leave the original sources, target list
+and runs intact. Verify just the new statement and its proof in a separate
+source tree with the unchanged inputs it imports. Give it its own target ID
+and output. For a change to an old statement or its dependencies, recheck
+the affected roots instead. Never splice a new entry into a verified list.
+
+Put the complete set of facts and proof locators in the revised draft.
+Instead of copying each manifest path into `roots`, supply `batches` in
+the plan, for example:
+
+```json
+{"batches":["runs/original/development-result.json","runs/addendum/development-result.json"]}
+```
+
+Keep both batches inside the evidence project `P`, outside the staged
+material. Target IDs must be disjoint, including any explicit `roots`.
+Use the original manifests for individually audited external axioms.
+A batch is an index, not a grant of approval. Review and seal recheck every
+manifest, its original inputs and actual dependencies.
+
+Use `prepare` in place of `readback` to preview the statement-to-proof
+map without starting Lean or creating a packet. A registered project gets
+additional line hints for possible claims or missing context. Treat these
+as questions, not findings. After adding a theorem, send the combined set
+through fresh blind reading and full comparison. Only the new seal covers
+the revised manuscript.
+
 ### Reusing registered results
 
 For a registered goal add `"catalog":"project"` to the plan, the research

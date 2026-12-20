@@ -13,6 +13,7 @@ import research_state as state
 from reading_materials import local
 import result_record as results
 import review_evidence
+import manuscript_checks
 
 SCHEMA = "mathdesk/review-v1"
 VERDICTS = {"APPROVED","CHANGES_REQUIRED","INCOMPLETE"}
@@ -138,6 +139,13 @@ def link_only(References):
 
 def packet_links(Packet):
 	return {K:Title for C in Packet["claims"] for K,Title in link_only(C.get("references",{})).items()}
+
+
+def context_notes(Packet, Files):
+	Sources = {Name:Files[Ref["snapshot"]].decode("utf-8-sig",errors="replace")
+		for Name,Ref in Packet["inputs"].items() if Ref["role"] in ("source","axioms")
+		and Name.lower().endswith((".md",".txt",".lean",".tex"))}
+	return list(manuscript_checks.context_notes(Sources))
 
 
 def identity(Packet):
@@ -479,6 +487,8 @@ def main():
 		Info = dict(packet=identity(P),inputs=len(Files),selected=P["selected"])
 		if(A.mode=="pack" and (Links:=packet_links(P))):
 			Info["link_only"] = Links
+		if(A.mode=="pack" and (Notes:=context_notes(P,Files))):
+			Info["attention"] = Notes
 		return Info
 	P,Files = unpack(read(A.packet,LIMIT+14_000_000))
 	if(A.mode=="mcp"):

@@ -1,5 +1,11 @@
 # Release history
 
+## 2.7.0 (2026-12-20)
+
+Reuse compiler outputs within a batch, with a separate inspection and terminal
+evidence check per declaration. Prepare the paper before review and combine
+unchanged original checks with new supplemental batches. Pair with workflow 2.26.0.
+
 ## 2.6.4 (2026-12-20)
 
 Use workflow 2.25.0 in a versioned Codex installation. The new local issue handoff is independent of verification and does not change the proof standard.

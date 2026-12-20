@@ -26,7 +26,7 @@ from lean_feedback import LOADED_FEEDBACK_CODE_SHA256
 from lean_runtime import workflow_scripts
 from lean_evidence import TOOL_NAMES, recheck_manifest
 from lean_routes import evaluate_routes
-from verify_lean_project import PROBE_TEMPLATE, SCOPED_TYPE_ENCODING, TYPE_REPRESENTATIONS, compile_local_forest, compile_local_tree, make_parser as verifier_parser, requested_type_representation, source_imports, valid_name, validate_type_representation, verify_project
+from verify_lean_project import BatchBuild, PROBE_TEMPLATE, SCOPED_TYPE_ENCODING, TYPE_REPRESENTATIONS, compile_local_forest, compile_local_tree, make_parser as verifier_parser, manifest_bytes, requested_type_representation, source_imports, valid_name, validate_type_representation, verify_project
 
 
 SCRIPT_DIR = Path(__file__).resolve().parent
@@ -746,32 +746,46 @@ def batch_input_snapshot(Runtime, ListPath, Targets):
 	return {"environment_sha256": Environment["sha256"], "bound_files": Files, "sources": Sources, "tool_hashes": tool_hashes()}
 
 
-def batch_evidence_snapshot(Rows, ExtraPaths=()):
-	"""Keep already listed evidence bytes stable across the terminal recheck pass."""
-	Paths = {Path(Name) for Name in ExtraPaths}
-	for Row in Rows:
-		ManifestPath = Path(Row["manifest"])
-		Paths.add(ManifestPath)
-		Manifest = json.loads(ManifestPath.read_bytes())
-		Evidence = Manifest.get("evidence") or {}
-		Target = Manifest.get("target") or {}
-		Paths.update(Path(Name) for Name in Evidence.get("compiled_artifacts") or {})
-		Paths.update(Path(Item["path"]) for Item in (Target.get("import_artifacts") or {}).values())
-		if(Target.get("extraction_file")):
-			Paths.add(Path(Target["extraction_file"]))
-		if(Evidence.get("run_directory")):
-			Directory = Path(Evidence["run_directory"])
-			Paths.update(Directory / Name for Name in ("input-snapshot.json", "run-manifest.json"))
-			Paths.update(Directory / Name for Name in Evidence.get("generated_sources", {}))
-		for Command in (Manifest.get("build") or {}).get("commands", []):
-			Paths.update(Path(Command[Name]) for Name in ("job_record", "stdout_log", "stderr_log") if Command.get(Name))
-	return {str(PathValue): sha256_file(PathValue) if PathValue.is_file() else None for PathValue in sorted(Paths)}
+def evidence_paths(Manifest, Paths):
+	Evidence = Manifest.get("evidence") or {}
+	Target = Manifest.get("target") or {}
+	Paths.update(Path(Name) for Name in Evidence.get("compiled_artifacts") or {})
+	Paths.update(Path(Item["path"]) for Item in (Target.get("import_artifacts") or {}).values())
+	if(Target.get("extraction_file")):
+		Paths.add(Path(Target["extraction_file"]))
+	if(Evidence.get("run_directory")):
+		Directory = Path(Evidence["run_directory"])
+		Paths.update(Directory / Name for Name in ("input-snapshot.json", "run-manifest.json"))
+		Paths.update(Directory / Name for Name in Evidence.get("generated_sources", {}))
+	for Command in (Manifest.get("build") or {}).get("commands", []):
+		Paths.update(Path(Command[Name]) for Name in ("job_record", "stdout_log", "stderr_log") if Command.get(Name))
 
 
-def checked_summary(Id, Contract, Argv):
+def batch_evidence_snapshot(Rows, ExtraPaths=(), *, Paths=None):
+	"""Re-read bytes on both sides. A pinned manifest cannot change its inventory."""
+	Observed = {}
+	if(Paths is None):
+		Paths = set()
+		for Row in Rows:
+			ManifestPath = Path(Row["manifest"])
+			Raw = ManifestPath.read_bytes()
+			Observed[str(ManifestPath)] = hash_bytes(Raw)
+			evidence_paths(json.loads(Raw), Paths)
+	Paths = Paths.union(map(Path, ExtraPaths))
+	for PathValue in sorted(Paths):
+		if(str(PathValue) not in Observed):
+			Observed[str(PathValue)] = sha256_file(PathValue) if PathValue.is_file() else None
+	return Observed
+
+
+def checked_summary(Id, Contract, Argv, Batch, Paths):
 	# Keep the expression graph out of the batch frame, including saved f_locals on Python 3.10.
-	Manifest, File = verify_project(verifier_parser().parse_args(Argv))
-	return dict(id=Id,declaration=Contract["declaration"],manifest=str(File),manifest_sha256=sha256_file(File),
+	Arguments = verifier_parser().parse_args(Argv)
+	Arguments.batch_build = Batch
+	Manifest, File = verify_project(Arguments)
+	Paths.add(File)
+	evidence_paths(Manifest, Paths)
+	return dict(id=Id,declaration=Contract["declaration"],manifest=str(File),manifest_sha256=hash_bytes(manifest_bytes(Manifest)),
 		exact_root_passed=False,machine=Manifest["machine"],root_closure=Manifest["root_closure"],
 		axioms=(Manifest.get("target") or {}).get("axioms"),semantic=Manifest["semantic"])
 
@@ -782,6 +796,8 @@ def verify_targets(Arguments):
 	ListPath = Path(Arguments.targets).resolve()
 	Runtime = LeanRuntime(Root, Output, Arguments.lean, Arguments.lake, Arguments.direct)
 	Initial = batch_input_snapshot(Runtime, ListPath, Targets)
+	Batch = BatchBuild() if len(Targets) > 1 else None
+	Paths = set()
 	Results = []
 	for Id, Contract, Item in Targets:
 		Directory = Output / "targets" / Id
@@ -796,16 +812,20 @@ def verify_targets(Arguments):
 		Audit = Item.get("semantic_audit")
 		if(Audit):
 			Argv += ["--semantic-audit", str((Root / Audit).resolve())]
-		Results.append(checked_summary(Id,Contract,Argv))
+		Results.append(checked_summary(Id, Contract, Argv, Batch, Paths))
 	# Earlier root checks cannot authorize the later combined result. Observe a
 	# common input/version epoch on both sides of one terminal pass over all roots.
 	Before = batch_input_snapshot(Runtime, ListPath, Targets)
-	EvidenceBefore = batch_evidence_snapshot(Results)
+	EvidenceBefore = batch_evidence_snapshot(Results, Paths=Paths)
 	Checks = [recheck_manifest(Item["manifest"]) for Item in Results]
-	EvidenceAfter = batch_evidence_snapshot(Results)
+	EvidenceAfter = batch_evidence_snapshot(Results, Paths=Paths)
 	After = batch_input_snapshot(Runtime, ListPath, Targets)
 	ListCurrent = After["bound_files"].get(str(ListPath)) == ListHash
 	Changed = [Key for Key in Initial if Initial[Key] != Before[Key] or Before[Key] != After[Key]]
+	if(any(EvidenceBefore.get(R["manifest"]) != R["manifest_sha256"] for R in Results)):
+		Changed.append("published_manifest")
+	if(Batch and Batch.Changed):
+		Changed.append("compiler_inputs")
 	if(EvidenceBefore != EvidenceAfter):
 		Changed.append("evidence_bytes")
 	if(Initial["tool_hashes"] != LOADED_TOOL_HASHES):

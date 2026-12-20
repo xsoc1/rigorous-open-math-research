@@ -121,7 +121,7 @@ def dispatch(Root, Request, Cache):
 	if(Op=="preview"):
 		Index = {R["id"]:R for R in review.results.records(review.claims(Root))}
 		return dict(Task,inputs=list(P["inputs"]),size=sum(map(len,Files.values())),needs=len(P["claims"])-len(P["selected"]),
-			linkOnly=review.packet_links(P),
+			linkOnly=review.packet_links(P),attention=review.context_notes(P,Files),
 			authors=all(Index[K].get("author_ids") for K in P["selected"]))
 	ensure(Request["packet"]==Id,"送审内容有变化，请重新预览")
 	Here = Store/Id

@@ -68,6 +68,6 @@ python scripts/verify_lean_project.py --project <lean-project> --build --output 
 
 ## Version
 
-- 2.6.4, paired with math-research-workflow 2.25.0. See the
+- 2.7.0, paired with math-research-workflow 2.26.0. See the
   [Source38 baseline](#local-source38-integration-224) and
   [release history](skills/lean-verify/references/changelog.md).

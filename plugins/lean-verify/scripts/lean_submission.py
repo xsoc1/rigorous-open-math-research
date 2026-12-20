@@ -18,10 +18,9 @@ from verify_lean_project import ALLOWED_AXIOMS
 
 def checked_target(PathName, IsCitation, Trace=None):
 	"""The strict verifier leaves external axioms open even after a submission passes."""
-	Check = recheck_manifest(PathName)
-	Raw = PathName.read_bytes()
-	require(Check.get("manifest_sha256") == hash_bytes(Raw), f"invalid run {PathName}: {Check.get('reasons')}")
-	Run = json.loads(Raw)
+	Run = {}
+	Check = recheck_manifest(PathName, Capture=Run)
+	require(Run and Check.get("manifest_sha256"), f"invalid run {PathName}: {Check.get('reasons')}")
 	Target = Run["target"]
 	Name = Target["declaration"]
 	Extra = set(Target["unexpected_axioms"])
@@ -51,6 +50,7 @@ def checked_target(PathName, IsCitation, Trace=None):
 	Root = Path(Run["project_root"]).resolve()
 	Scope = (Root, Run["evidence"]["input_sha256"], Target["module"], Target["environment_sha256"])
 	Receipt = dict(declaration=Name, manifest_sha256=Check["manifest_sha256"],
+		contract=Run["evidence"].get("contract"),
 		run_id=Run["run_id"], machine_verification_passed=Run["machine_verification_passed"],
 		input_snapshot_sha256=Run["evidence"]["snapshot_sha256"], file=Target["file"],
 		source_sha256=Run["input_hashes"][Target["file"]], environment_sha256=Target["environment_sha256"],
@@ -202,7 +202,41 @@ def link_premises(Project, Plan, Goal, Roots, Trace, Include):
 	return Premises,Authors
 
 
-def prepare_inputs(Project, PlanFile, Review):
+def batch_roots(Project, Plan, Review):
+	"""Resolve complete, disjoint batches. A summary is only a path index."""
+	Explicit = Plan.get("roots", {})
+	Batches = Plan.get("batches", [])
+	require(isinstance(Explicit, dict) and isinstance(Batches, list), "expected a roots object and/or batches array")
+	Roots, Pins = Explicit.copy(), {}
+	for Name in Batches:
+		Summary = Review.read_json(Review.bound_path(Project, Name))
+		require(Summary["batch"]["current"] is True and Summary["exact_root_passed"] is True
+			and Summary["targets"], "incomplete or stale batch: " + Name)
+		ListPath = Review.bound_path(Project, Summary["target_list"])
+		Raw = ListPath.read_bytes()
+		require(hash_bytes(Raw)==Summary["target_list_sha256"],
+			"restore the original list and put supplemental targets in their own file: " + Name)
+		Original = json.loads(Raw,object_pairs_hook=Review.unique_object)["targets"]
+		require([(T["id"],T["declaration"]) for T in Original] == [(T["id"],T["declaration"]) for T in Summary["targets"]],
+			"batch must include every original target with its original identity: " + Name)
+		for Item in Summary["targets"]:
+			Key = Item["id"]
+			require(Item["exact_root_passed"] is True and Key not in Roots, "unchecked or duplicate batch target: " + Key)
+			Roots[Key] = Review.library.relative(Project, Review.bound_path(Project, Item["manifest"]))
+			Pins[Key] = (ListPath, Summary["target_list_sha256"], Item["manifest_sha256"])
+	return Roots, Pins
+
+
+def check_batch_contract(Root, Pin, Key, Contract, Receipt):
+	from lean_develop import load_targets
+	PathName, Digest, ManifestDigest = Pin
+	[(_, Expected, _)], Current = load_targets(Root, PathName, Key)
+	Expected["input_file_hashes"] = {**Expected.get("input_file_hashes",{}), str(PathName):Digest}
+	require(Digest==Current and Receipt["manifest_sha256"]==ManifestDigest and Receipt["exact_root_passed"]
+		and Contract==Expected, "batch target does not match its original contract: "+Key)
+
+
+def prepare_inputs(Project, PlanFile, Review, Preview=False):
 	Lib = Review.library
 	Files = {}
 	def include(Name, Role, Expected=None):
@@ -229,7 +263,10 @@ def prepare_inputs(Project, PlanFile, Review):
 			Stage[Item.relative_to(Folder).as_posix()] = Lib.relative(Project, Item)
 	require(Lib.relative(Project, BriefPath) in Stage.values(), "brief must be a staged file")
 	Brief = json.loads(include(BriefPath, "submitted material"), object_pairs_hook=Review.unique_object)
-	Facts = inventory(Brief, Plan["roots"])
+	Facts = Brief["facts"]
+	Mapping, Pins = batch_roots(Project, Plan, Review)
+	Proposed = {F["id"]:None for F in Facts}
+	inventory(Brief, Proposed if Preview else Mapping)
 	Relative = BriefPath.relative_to(Folder)
 	Base = Path("evidence") if Relative.parts[0] == "evidence" else Path(".")
 	check_material(Brief, Stage, Base)
@@ -239,6 +276,7 @@ def prepare_inputs(Project, PlanFile, Review):
 		if(not Value.strip().startswith("@")):
 			return Value
 		return include(Stage[fragment(Value)], "submitted material").decode("utf-8-sig").strip()
+	LineCounts = {}
 	def proof_anchors(Fact):
 		Body = Fact.get("body","").strip()
 		Locations = dict(Plan.get("proofs",{}).get(Fact["id"],{}))
@@ -248,7 +286,34 @@ def prepare_inputs(Project, PlanFile, Review):
 			Locations[Relative.as_posix()] = "fact:"+Fact["id"]+".body"
 		for Name, Loc in Locations.items():
 			require(Name in Stage and isinstance(Loc,str) and Loc.strip(), "invalid proof anchor: "+Name)
+			if(M:=re.fullmatch(r"L(\d+)(?:[-–]L?(\d+))?", Loc.strip())):
+				if(Name not in LineCounts):
+					LineCounts[Name] = len(include(Stage[Name],"submitted material").splitlines())
+				require(1<=int(M[1])<=int(M[2] or M[1])<=LineCounts[Name], "proof line outside staged text: "+Name+" "+Loc)
 		return dict(proof_files={N:Files[Stage[N]]["sha256"] for N in Locations},proof_locators=Locations)
+	if(Preview):
+		Sheet, Attention, Lines = [], [], {}
+		for Fact in Facts:
+			Key = Fact["id"]
+			Anchors = proof_anchors(Fact)["proof_locators"]
+			Sheet.append(dict(id=Key,statement=reviewed_text(Fact["statement"]),proofs=Anchors,listed=Key in Mapping))
+			for Name, Loc in Anchors.items():
+				Lines.setdefault(Name,[]).append(Loc)
+		for Key, Item in Plan.get("citations",{}).items():
+			for Role in ("confirmation","search"):
+				require(include(Item[Role], Role).strip(), Key + ": empty " + Role)
+		Sources = {Name:include(Name,"definitions").decode("utf-8-sig") for Name in Plan.get("definitions",[])}
+		if("catalog" in Plan):
+			Checks = workflow().manuscript_checks
+			for Name, Locs in Lines.items():
+				Text = include(Stage[Name],"submitted material").decode("utf-8-sig")
+				Attention.extend(dict(path=Name,**Cue) for Cue in Checks.attention(Text, Locs))
+			for Name in Stage:
+				if(Name not in Lines and Name.lower().endswith((".md",".txt"))):
+					Sources[Name] = include(Stage[Name],"submitted material").decode("utf-8-sig")
+			Attention.extend(Checks.context_notes(Sources))
+		return dict(status="DRAFT",statements=Sheet,unlisted=sorted(Proposed.keys()-Mapping.keys()),
+			extra=sorted(Mapping.keys()-Proposed.keys()),attention=Attention)
 	Citations = Plan.get("citations", {})
 	require(isinstance(Citations, dict), "citations must map exact axiom names to records")
 	Formal, Roots, External, Claims = [], {}, {}, []
@@ -256,10 +321,22 @@ def prepare_inputs(Project, PlanFile, Review):
 	Names = set()
 	LeanFiles = set()
 	Trace = {}
+	if(Pins):
+		from lean_develop import batch_evidence_snapshot
+		from lean_runtime import source_snapshot
+		RunPaths = [*Mapping.values(), *(C["manifest"] for C in Citations.values())]
+		Runs = [dict(manifest=str(Review.bound_path(Project, Name))) for Name in RunPaths]
+		Before = batch_evidence_snapshot(Runs)
+		Snapshots = {}
 	def inspect(Manifest, IsCitation, Goal=False):
 		PathName = Review.bound_path(Project, Manifest)
 		Extra = [Trace] if "catalog" in Plan and Goal else []
 		View, Scope, Record, Source, Inputs, RunDir = checked_target(PathName, IsCitation, *Extra)
+		if(Pins):
+			require(Before.get(str(PathName))==Record["manifest_sha256"] and Snapshots.setdefault(Scope[0],Inputs)==Inputs,
+				"inconsistent source or manifest while combining batches")
+			for Name, Digest in Record["contract"].get("input_file_hashes",{}).items():
+				require(Before.setdefault(str(Scope[0]/Name),Digest)==Digest, "inconsistent bound input: "+Name)
 		require(View["declaration"] not in Names, "each submitted item needs its own declaration")
 		Names.add(View["declaration"])
 		Formal.append(View)
@@ -270,7 +347,10 @@ def prepare_inputs(Project, PlanFile, Review):
 
 	for Fact in Facts:
 		Key = Fact["id"]
-		Scope, Row = inspect(Plan["roots"][Key], False, Key==Brief["goal"])
+		Scope, Row = inspect(Mapping[Key], False, Key==Brief["goal"])
+		Contract = Row.pop("contract",None)
+		if(Key in Pins):
+			check_batch_contract(Scope[0], Pins[Key], Key, Contract, Row)
 		Listed = Fact.get("external_axioms", [])
 		require(isinstance(Listed, list) and sorted(Listed) == Row["external_axioms"],
 			f"{Key}: brief must show actual external axioms: {Row['external_axioms']}")
@@ -293,6 +373,7 @@ def prepare_inputs(Project, PlanFile, Review):
 		Search = include(Item["search"], "library lookup evidence")
 		require(Confirmation.strip() and Search.strip() and Confirmation != Search, "separate confirmation and lookup evidence required")
 		Scope, Row = inspect(Item["manifest"], True)
+		Row.pop("contract",None)
 		require(Row["declaration"] == Name and Used[Name] == {Scope}, f"{Name}: citation must be checked in the consuming module and environment")
 		External[Name] = dict(Row, citation=Item["citation"], locator=Item["locator"],
 			confirmation_sha256=Files[Lib.relative(Project,Review.bound_path(Project,Item["confirmation"]))]["sha256"])
@@ -312,7 +393,7 @@ def prepare_inputs(Project, PlanFile, Review):
 		"Check that supplied Lean sources are the actual verified versions, not unrelated snapshot files."))
 	BlindInputs = []
 	for Name in Plan.get("definitions", []):
-		include(Name, "definitions")
+		require(not include(Name, "definitions").rstrip().endswith(b":="), "definition ends at :=; include its body: " + Name)
 		BlindInputs.append(dict(Files[Lib.relative(Project, Lib.inside(Project, Name))], role="definitions"))
 	def sheet(Data, Role):
 		Raw = Lib.json_bytes(Data)
@@ -336,6 +417,9 @@ def prepare_inputs(Project, PlanFile, Review):
 	Summary = dict(roots=Roots, citations=External, status="LEAN_WITH_EXTERNAL_AXIOMS" if External else "LEAN_STRICT")
 	if("catalog" in Plan):
 		Summary["catalog_goal"] = Brief["goal"]
+	if(Pins):
+		require(Before==batch_evidence_snapshot([], Paths={Path(P) for P in Before}) and
+			all(source_snapshot(Root)==Inputs for Root,Inputs in Snapshots.items()),"batch inputs changed during submission")
 	sheet(Summary, "machine coverage and external premises")
 	return Blind, Claims, Files, Stage, Summary, Formal, Folder, Brief.get("lang", "zh")
 
@@ -419,6 +503,8 @@ def run_gate(Args, Review):
 		return receive_comparison(Args,Review)
 	Project = Args.project.resolve()
 	Lib = Review.library
+	if(Args.action=="prepare"):
+		return prepare_inputs(Project, Args.plan, Review, Preview=True)
 	Blind, Claims, Files, Stage, Summary, Formal, StageDir, Lang = prepare_inputs(Project, Args.plan, Review)
 	if(Args.action == "readback"):
 		return Review.create_packet(Project, Blind)
@@ -468,6 +554,7 @@ def main():
 	Parser.add_argument("--plan", required=True, help="project-relative coverage plan")
 	Parser.add_argument("--review-tools", type=Path, required=True, help="trusted manage skill scripts directory")
 	Commands = Parser.add_subparsers(dest="action", required=True)
+	Commands.add_parser("prepare", help="preview statements and proof locations without compiling or authorizing review")
 	Commands.add_parser("readback")
 	Receive = Commands.add_parser("receive",help="retain a comparison and hand its feedback back to the catalog")
 	Receive.add_argument("--bundle",required=True)

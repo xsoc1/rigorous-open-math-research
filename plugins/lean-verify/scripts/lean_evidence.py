@@ -10,7 +10,7 @@ import sys
 import uuid
 from pathlib import Path
 
-from lean_runtime import CONFIGURATION_NAMES, HEADER_PROBE, RUNTIME_BINARY_NAMES, LeanRuntime, bound_input_changes, hash_json, host_path, named_hashes, sha256_file, snapshot_exclusions, source_snapshot, tool_path
+from lean_runtime import CONFIGURATION_NAMES, HEADER_PROBE, RUNTIME_BINARY_NAMES, LeanRuntime, bound_input_changes, hash_bytes, hash_json, host_path, named_hashes, sha256_file, snapshot_exclusions, source_snapshot, tool_path
 
 TOOL_NAMES = ("verify_lean_project.py", "lean_runtime.py", "lean_evidence.py", "LeanVerifyProbe.lean.template", "lake_build_guard.py", "run_manifest.schema.json")
 
@@ -20,15 +20,40 @@ def require(Condition, Message):
 		raise ValueError(Message)
 
 
+def artifact_files(Olean):
+	Base = Path(Olean)
+	return (Base, Path(str(Base) + ".server"), Path(str(Base) + ".private"), Base.with_suffix(".ir"))
+
+
 def compiled_artifacts(Commands):
 	Artifacts = {}
 	for Result in Commands:
-		if(Result.get("olean")):
-			for Suffix in ("", ".server", ".private"):
-				Artifact = Path(Result["olean"] + Suffix)
-				if(Artifact.is_file()):
-					Artifacts[str(Artifact)] = sha256_file(Artifact)
+		for Key in ("olean", "materialized"):
+			if(Result.get(Key)):
+				for Artifact in artifact_files(Result[Key]):
+					if(Artifact.is_file()):
+						Artifacts[str(Artifact)] = sha256_file(Artifact)
 	return Artifacts
+
+
+def verify_materialization(Result, Relative, RunDir, Artifacts, Snapshot, Checked):
+	"""Tie each private copy to a real compiler job under a sibling root of this batch."""
+	Source = Path(Result["olean"])
+	Copy = RunDir / "lib" / Relative.with_suffix(".olean")
+	Producer = Source.parents[len(Relative.parts)]
+	require(Producer.parent.name == "lean-verification-runs" and Producer.parents[2] == RunDir.parents[2]
+		and Producer != RunDir and Producer.resolve() == Producer and Source == Producer / "lib" / Relative.with_suffix(".olean")
+		and Path(Result["materialized"]) == Copy and Copy.resolve() == Copy, "invalid batch copy location")
+	require(Path(Result["job_record"]).parent == Producer / "logs", "batch producer job mismatch")
+	if(Producer not in Checked):
+		Original = json.loads((Producer / "input-snapshot.json").read_bytes())
+		require(Original["run_id"] == Producer.name and Original["inputs"] == Snapshot["inputs"]
+			and Original["tool_hashes"] == Snapshot["tool_hashes"], "batch producer snapshot mismatch")
+		Checked[Producer] = sha256_file(Producer / "run-manifest.json")
+	require(Checked[Producer] == Result["producer_manifest_sha256"], "batch producer manifest changed")
+	for A, B in zip(artifact_files(Source), artifact_files(Copy)):
+		require(Artifacts.get(str(A)) == Artifacts.get(str(B)), "batch artifact mismatch: " + str(B))
+	return Producer
 
 
 def payload_digest(Manifest):
@@ -68,11 +93,12 @@ def current_module_resolution(Root, RunDir, Environment, Modules):
 	return ["module_resolution:" + Module["module"] for Module, Resolved in zip(Modules, Paths) if Resolved != host_path(Module["olean"]).resolve()]
 
 
-def recheck_manifest(ManifestPath):
+def recheck_manifest(ManifestPath, *, Capture=None):
 	ManifestPath = Path(ManifestPath).resolve()
 	Reasons = []
 	try:
-		Manifest = json.loads(ManifestPath.read_text(encoding="utf-8"))
+		Raw = ManifestPath.read_bytes()
+		Manifest = json.loads(Raw)
 		require(isinstance(Manifest, dict), "manifest must be an object")
 		if(Manifest.get("schema_version") != 2 or Manifest.get("report_sha256") != payload_digest(Manifest)):
 			raise ValueError("missing or invalid v2 receipt; replay is required for older reports")
@@ -180,6 +206,7 @@ def recheck_manifest(ManifestPath):
 			for Source, Artifact in zip(Sources, Resolved):
 				if(Source is not None):
 					require(Artifact == (RunDir / "lib" / Source.relative_to(Root)).with_suffix(".olean"), "local source did not bind its fresh artifact")
+		Checked, Visible = {}, {}
 		for Result in Build["commands"]:
 			if(Result.get("status") != "passed" or Result.get("exit_code") != 0 or not Result.get("command")):
 				Reasons.append("incomplete_execution")
@@ -188,8 +215,18 @@ def recheck_manifest(ManifestPath):
 				require(Key in Job and Job[Key] == Result[Key], "execution job binding mismatch: " + Key)
 			if(Result.get("kind") in ("target", "inspector_compile")):
 				Relative = Path(Result["file"]) if Result["kind"] == "target" else Path("LeanVerifyProbe.lean")
-				ExpectedOlean = (RunDir / "lib" / Relative).with_suffix(".olean")
-				Source = Root / Relative if Result["kind"] == "target" else RunDir / Relative
+				Producer = RunDir
+				if("materialized" in Result or "library_inputs_sha256" in Result):
+					require(Result.get("library_inputs_sha256")==hash_json(Visible), "compiler library view mismatch")
+				for Part in artifact_files((RunDir / "lib" / Relative).with_suffix(".olean")):
+					if(str(Part) in Artifacts):
+						Visible[Part.relative_to(RunDir / "lib").as_posix()] = Artifacts[str(Part)]
+				if("materialized" in Result):
+					Producer = verify_materialization(Result, Relative, RunDir, Artifacts, Snapshot, Checked)
+					if(Result["kind"] == "inspector_compile"):
+						require((Producer / Relative).read_bytes() == (RunDir / Relative).read_bytes(), "batch probe source changed")
+				ExpectedOlean = (Producer / "lib" / Relative).with_suffix(".olean")
+				Source = Root / Relative if Result["kind"] == "target" else Producer / Relative
 				require(str(ExpectedOlean) in Artifacts and Result.get("olean") == str(ExpectedOlean), "compiled source binding mismatch")
 				require(host_path(Result["command"][-1]).resolve() == Source and host_path(Result["command"][-2]).resolve() == ExpectedOlean and Result["command"][-3] == "-o", "compile command binding mismatch")
 			elif(Result.get("kind") == "declaration_inspection"):
@@ -211,11 +248,15 @@ def recheck_manifest(ManifestPath):
 		require(Derived == Manifest["root_closure"], "root closure binding mismatch")
 		if(not Derived["exact_root_passed"] or Manifest.get("exact_root_passed") is not True):
 			Reasons.append("root_not_closed")
-		require(json.loads((RunDir / "run-manifest.json").read_text(encoding="utf-8")) == Manifest, "immutable run manifest mismatch")
+		require((RunDir / "run-manifest.json").read_bytes() == Raw, "immutable run manifest mismatch")
 		if(not Reasons):
 			Reasons.extend(current_module_resolution(Root, RunDir, Environment, Target["imported_modules"]))
 		Current = not Reasons
-		return {"status": "current" if Current else "stale", "snapshot_current": Current, "exact_root_passed": Current, "declaration": Target["declaration"], "semantic_sha256": Target["semantic_sha256"], "manifest_sha256": sha256_file(ManifestPath), "reasons": Reasons, "scope": "saved evidence and current Lean module resolution checked; no new kernel proof replay"}
+		Digest = hash_bytes(Raw)
+		require(sha256_file(ManifestPath) == Digest, "manifest changed during recheck")
+		if(Capture is not None):
+			Capture.update(Manifest)
+		return {"status": "current" if Current else "stale", "snapshot_current": Current, "exact_root_passed": Current, "declaration": Target["declaration"], "semantic_sha256": Target["semantic_sha256"], "manifest_sha256": Digest, "reasons": Reasons, "scope": "saved evidence and current Lean module resolution checked; no new kernel proof replay"}
 	except (OSError, ValueError, KeyError, TypeError, AttributeError, IndexError) as Failure:
 		return {"status": "invalid", "snapshot_current": False, "exact_root_passed": False, "reasons": [str(Failure)]}
 

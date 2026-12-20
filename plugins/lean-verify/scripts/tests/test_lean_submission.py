@@ -53,6 +53,41 @@ class SubmissionTests(unittest.TestCase):
 		with self.assertRaises(ValueError):
 			self.prepare()
 
+	def test_batch_index_cannot_relabel_or_omit_a_different_expected_type(self):
+		ListPath = self.Root/"targets.json"
+		Items = [dict(id=Id, declaration="t",file="Main.lean",expected_type=Ty) for Id,Ty in (("ok","True"),("bad","False"))]
+		ListPath.write_text(json.dumps(dict(targets=Items)))
+		Digest = gate.hash_bytes(ListPath.read_bytes())
+		Records = [dict(id=Id,declaration="t",manifest="result",manifest_sha256="receipt",exact_root_passed=True) for Id in ("ok","bad")]
+		Summary = dict(targets=Records,batch=dict(current=True),exact_root_passed=True,target_list=str(ListPath),target_list_sha256=Digest)
+		Name = self.Root/"summary"
+		Plan = dict(batches=["summary"])
+		Name.write_text(json.dumps(Summary))
+		_, Pins = gate.batch_roots(self.Root,Plan,review)
+		T = dict(file="Main.lean",declaration="t",expected_type="True",universes=[],input_file_hashes={str(ListPath):Digest})
+		gate.check_batch_contract(self.Root,Pins["ok"],"ok",T,Records[0])
+		with self.assertRaisesRegex(ValueError,"original contract"):
+			gate.check_batch_contract(self.Root,Pins["bad"],"bad",T,Records[0])
+		for Invalid in (dict(Plan,roots=[["T","result"]]),dict(Plan,batches=["summary","summary"])):
+			with self.assertRaises(ValueError):
+				gate.batch_roots(self.Root,Invalid,review)
+		Name.write_text(json.dumps(dict(Summary,targets=Records[1:])))
+		with self.assertRaisesRegex(ValueError,"every original target"):
+			gate.batch_roots(self.Root,Plan,review)
+
+	def test_preview_never_compiles_and_exposes_unlisted_facts(self):
+		self.Plan.pop("roots")
+		self.Fact["body"]="@proof.md"
+		(self.Root/"stage/proof.md").write_text("Proof.")
+		(self.Root/"plan").write_text(json.dumps(self.Plan))
+		(self.Root/"stage/brief.json").write_text(json.dumps(self.Brief))
+		Preview = gate.prepare_inputs(self.Root,"plan",review,Preview=True)
+		self.assertEqual(Preview["status"],"DRAFT")
+		self.assertEqual(Preview["unlisted"],["T"])
+		self.assertEqual(Preview["statements"][0]["proofs"],{"proof.md":"L1"})
+		with self.assertRaises(ValueError):
+			self.prepare()
+
 	def test_missing_fragments_and_unstaged_evidence(self):
 		for Fields in (dict(body="@missing.tex"), dict(evidence=["../source"])):
 			with self.assertRaises(ValueError):
@@ -73,7 +108,10 @@ class SubmissionTests(unittest.TestCase):
 		Manifest.write_bytes(Raw)
 		Check = dict(manifest_sha256=gate.hash_bytes(Raw), exact_root_passed=not Extra,
 			reasons=["root_not_closed"] if Extra else [])
-		with patch.object(gate, "recheck_manifest", return_value=Check), \
+		def checked(PathName, *, Capture):
+			Capture.update(json.loads(PathName.read_bytes()))
+			return Check
+		with patch.object(gate, "recheck_manifest", side_effect=checked), \
 			patch.object(gate, "current_module_resolution", return_value=["stale"] if Stale else []):
 			return gate.checked_target(Manifest, False)[2]
 
@@ -124,6 +162,9 @@ class SubmissionTests(unittest.TestCase):
 			self.assertEqual(Summary["roots"]["T"]["proof_files"],{"proof.md":gate.hash_bytes(b"Exact proof")})
 			self.assertEqual(Summary["citations"]["Ext"]["confirmation_sha256"],gate.hash_bytes(b"source"))
 			self.assertEqual(Summary["roots"]["T"]["proof_locators"],{"proof.md":"L1"})
+			self.Plan["proofs"] = {"T":{"proof.md":"L2"}}
+			with self.assertRaisesRegex(ValueError,"outside staged text"):
+				self.prepare()
 			self.Plan["proofs"] = {"T":{"outside.md":"§1"}}
 			with self.assertRaises(ValueError):
 				self.prepare()

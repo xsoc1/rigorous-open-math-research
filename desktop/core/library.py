@@ -34,11 +34,13 @@ def checked(Root, Name):
 	return Item
 
 
-def read(Root, Name, Limit=8_000_000):
+def read(Root, Name, Limit=8_000_000, Expected=None):
 	Item = checked(Root, Name)
 	if(not Item.is_file() or Item.stat().st_size > Limit):
 		raise ValueError("原件缺失或超过读取上限: " + Name)
 	Body = Item.read_bytes()
+	if(Expected is not None and harness.state.digest(Body)!=Expected):
+		raise ValueError("证明原件已变化，请先刷新复核附录")
 	return Body.decode("utf-16" if Body.startswith((b"\xff\xfe",b"\xfe\xff")) else "utf-8-sig")
 
 

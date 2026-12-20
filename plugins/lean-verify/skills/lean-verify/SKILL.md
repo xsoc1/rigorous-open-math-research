@@ -23,8 +23,8 @@ bound or a different proof may share the title. Timeouts and open leaves
 remain unresolved. Preserve failed runs.
 
 **Before submitting mathematics**, follow [submission](references/v2-submission.md).
-Map every asserted result to a checked theorem, including supporting lemmas,
-negative answers and finite claims. Use proved library declarations first.
+Use `prepare` to map assertions to checked theorems, including lemmas, negative
+and finite claims. Supplement separately; review the whole. Prefer library proofs.
 Only an independently confirmed external result with no callable library
 equivalent may be a named axiom. Never axiomatize our work or a missing bridge.
 

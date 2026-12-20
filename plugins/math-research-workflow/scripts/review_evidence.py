@@ -158,6 +158,38 @@ def natural(Row, File, Body, Proofs, Out, Sources):
 	return {P for P in Paths if not any(F["path"]==P and "替换范围" in F["locator"] for F in Row["files"])}
 
 
+def proof_sheet(Row, Packet, Reports):
+	"""Show the exact statements from this manuscript, not independent grades for other claims."""
+	if(Row["formal"]["coverage"]!="full"):
+		return []
+	Proofs = {F["sha256"]:F["path"] for F in Row["files"] if F["role"]=="proof" and F["state"]=="same"}
+	Lean = {F["sha256"] for F in Row["files"] if F["role"]=="lean" and F["state"]=="same"}
+	Votes = {K:{V["id"] for V in R["claim_results"] if V["verdict"]=="APPROVED"} for K,R in Reports.items()}
+	Decls = {D["declaration"]:(str(I),D) for I,D in enumerate(Packet["declarations"],1)}
+	Rows = []
+	for Key, Root in Packet["roots"].items():
+		Name = Root.get("declaration")
+		if(Name not in Decls or not isinstance(Root.get("statement"),str) or not Root["statement"].strip()
+			or "fact:"+Key not in Votes["review"] or "coverage" not in Votes["review"]):
+			continue
+		I, D = Decls[Name]
+		External = Root.get("external_axioms",[])
+		Source = Root.get("source_sha256")
+		if(I not in Votes["readback"] or D["kind"]!="theorem" or not D.get("actual_type")
+			or Root.get("machine_verification_passed") is not True or Root.get("exact_root_passed") is not (not External)
+			or any(not D.get(F) or D[F]!=Root.get(F) for F in ("semantic_sha256","environment_sha256"))
+			or set(D["axioms"])-STANDARD.keys()!=set(External)
+			or any("citation:"+A not in Votes["review"] or A not in Packet.get("citations",{}) for A in External)
+			or Source not in Lean or Packet["files"].get(Root.get("file"))!=Source):
+			continue
+		for Name, Loc in Root.get("proof_locators",{}).items():
+			Digest = Root.get("proof_files",{}).get(Name)
+			if(Digest in Proofs and Packet["files"].get(Name)==Digest and isinstance(Loc,str) and Loc.strip()):
+				Rows.append(dict(statement=Root["statement"],locator=Loc,path=Proofs[Digest],digest=Digest,
+					current=Key==Row["formal"]["root"],external=External))
+	return sorted(Rows,key=lambda R:(not R["current"],R["path"],int(M[1]) if (M:=re.match(r"L([1-9]\d{0,8})\b",R["locator"])) else 0))
+
+
 def formal(Row, Packet, File, Out, Read):
 	Spec = Row.get("formal")
 	if(Spec and File["path"].endswith("LEAN.json")):
@@ -165,12 +197,16 @@ def formal(Row, Packet, File, Out, Read):
 		Decl = next(D for D in Packet["declarations"] if D["declaration"]==Root["declaration"])
 		Names = Decl["axioms"]
 		Refs = Packet.get("citations",{})
+		Reports = {}
 		for Role,Title in (("readback","类型盲读"),("review","独立比对")):
 			Record = next(F for F in Row["files"] if F["role"]==Role and Path(F["path"]).parent.name.startswith(Packet[Role]+"-"))
-			Review = json.loads(Read(Record))
+			Reports[Role] = Review = json.loads(Read(Record))
 			Reason = Review["readback"] if Role=="readback" else "\n\n".join(
 				I.get("reason","") for I in Review["claim_results"] if I["id"] in {"fact:"+Spec["root"],"premises:"+Spec["root"],"coverage"} or I["id"] in {"citation:"+N for N in Names})
 			Out["reports"].append(reference(Title,Spec["declaration"],Record["path"],Detail=Reason))
+		Sheet = proof_sheet(Row, Packet, Reports)
+		if(Sheet):
+			Out["coverage"] = Sheet
 	elif(not Spec and Packet.get("ok") is True and Packet.get("exit")==0 and Packet.get("name")
 		and File.get("locator")==Packet["name"] and any(F["role"]=="lean" and F["locator"]==Packet["name"] for F in Row["files"])):
 		if((Row.get("binding") or {}).get("version")==2 and not any(
@@ -297,6 +333,10 @@ def appendix(Info):
 		Lines.append("复核仅作局部或历史依据。")
 	if(A["local"]):
 		Lines.append("以下是作者的本机编译记录，未经独立 Lean 复核。")
+	if(A.get("coverage")):
+		Lines.append("#### 同稿核验对照")
+		for Step in A["coverage"]:
+			Lines.append("- "+Step["statement"]+" · "+Step["path"]+" "+Step["locator"])
 	for R in A["reviews"]+A["reports"]+A["sources"]:
 		Lines.append(" · ".join(V for V in [R["source"],R["title"],R["locator"],R["url"],R["path"],R["detail"]] if V))
 	Lines.extend(A["limits"])

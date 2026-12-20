@@ -1,8 +1,9 @@
 import {useState} from "react"
 import {createPortal} from "react-dom"
 import {ArrowUpRight, BookOpen, ChevronRight} from "lucide-react"
-import {Actions,Claim,Citation,call} from "./model"
+import {Actions,Claim,Citation,ProofEntry,call} from "./model"
 import {Markdown,Modal} from "./read"
+import {markdown_path} from "./statement"
 import "./evidence.css"
 
 type Evidence=Pick<Claim,"title"|"check"|"id">
@@ -36,6 +37,49 @@ function Record({item}:{item:Citation}){
 	</details>
 }
 
+function ProofList({api,row,revision}:Details){
+	const entries=row.check?.appendix?.coverage
+	const [expanded,show]=useState(false)
+	const [page,read]=useState<{text:string,path:string,locator:string,total:number,offset:number}>()
+	const [busy,setBusy]=useState(false)
+	const [error,fail]=useState("")
+	if(!entries?.length||row.check?.tier!=="lean")return null
+
+	async function open(item:ProofEntry){
+		const {path,locator,digest}=item
+		const line=/^L([1-9]\d*)\b/.exec(locator)?.[1]
+		setBusy(true);fail("")
+		try{
+			if(revision){
+				const url="https://github.com/"+revision.repo+"/blob/"+revision.head+"/"+path.split("/").map(encodeURIComponent).join("/")
+				await call(api.root,"source-url",{url:url+(line?"?plain=1#L"+line:"")})
+			}else{
+				const source=await call<{text:string,offset:number,total:number}>(api.root,"read",{path,proofDigest:digest,proofLine:Number(line||1)})
+				read({...source,path,locator})
+			}
+		}catch(e){fail(String(e))}
+		finally{setBusy(false)}
+	}
+	return <details className="proof-list" onToggle={e=>show(e.currentTarget.open)}>
+		<summary>核验对照 · 同稿 {entries.length} 项声明</summary>
+		{expanded&&entries.map((item,i)=><div className="proof-step" key={i}>
+			<div className="bar">
+				<strong>{item.current?"本命题":"同稿结论"}</strong>
+				<button disabled={busy} className="link" onClick={()=>open(item)}>{revision?"在 GitHub 查看":"阅读证明"} · {item.locator}{revision&&<ArrowUpRight/>}</button>
+			</div>
+			<Markdown text={item.statement}/>
+			{!!item.external.length&&<small>依赖外部公理：{item.external.join("、")}</small>}
+		</div>)}
+		{error&&<p className="bad" role="alert">{error}</p>}
+		{page&&createPortal(<Modal wide title={"证明 · "+page.locator} close={()=>read(undefined)}>
+			<div className="proof-section">
+				{markdown_path(page.path)?<Markdown text={page.text} path={page.path}/>:<pre>{page.text}</pre>}
+				{page.total-page.offset>64000&&<p>本段已达显示上限，完整证明见项目材料。</p>}
+			</div>
+		</Modal>,document.body)}
+	</details>
+}
+
 function Appendix({row,api,revision}:Details){
 	const info=row.check!,a=info.appendix!
 	const external=Object.entries(a.axioms)
@@ -46,6 +90,7 @@ function Appendix({row,api,revision}:Details){
 		<div className="review-line"><Tier row={row}/>{info.natural&&info.tier==="lean"&&<span>已自然语言复核</span>}</div>
 		{expired&&<p className="bad">原件、前提或复核依据需要重新核对，不能沿用旧结论。</p>}
 		{info.scope&&<Markdown text={info.scope}/>}
+		<ProofList row={row} api={api} revision={revision}/>
 		<h4>复核依据</h4>
 		{!a.reviews.length&&!a.reports.length&&<p>尚无与本版命题对应的独立复核结论。</p>}
 		{!!a.reviews.length&&!info.natural&&!expired&&<p>下列意见只覆盖部分论证，尚不能确认整项通过。</p>}

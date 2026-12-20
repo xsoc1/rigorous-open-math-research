@@ -114,6 +114,12 @@ def brief(Root, Entries=(), *, Claim=None, Main=(), Checked=None):
 	if(Data.get("current")):
 		Current = Data["current"]
 		Report["current"] = {K:Current[K] for K in ("claim","targets","proof","lean_project","count","run","status") if K in Current}
+		if(Current.get("attention") and Current.get("proof") and
+			state.file_hash(local(Root,Current["proof"]))==Current.get("proof_sha256")):
+			from manuscript_checks import CHECKS
+			Questions = {Q for _,Q in CHECKS}
+			Report["current"]["attention"] = [N for N in Current["attention"] if isinstance(N,dict)
+				and type(N.get("line")) is int and N["line"]>0 and N.get("question") in Questions][:8]
 	Rows = manifest_rows(Root,"state/claims.json",1_000_000,"mathdesk/claims-v1","claims")
 	Uses = Counter(P for Row in Rows for P in Row.get("needs",[]))
 	Busy = {*Paused,(Data.get("current") or {}).get("claim")}
@@ -143,6 +149,11 @@ def brief(Root, Entries=(), *, Claim=None, Main=(), Checked=None):
 	if(not Focus):
 		Focus = next((R["id"] for R in Rows if R.get("formal") and R["id"] in Ids),None)
 	if(Focus):
+		Proofs = {F["path"] for Row in Rows if Row["id"]==Focus for F in Row.get("files",[]) if F["role"]=="proof"}
+		Batches = [dict(claim=K,count=G["count"],batch=G["batch"]) for K,G in Data["checked"].items()
+			if G.get("batch") and G.get("proof") in Proofs]
+		if(Batches and Checked is None):
+			Report["check_inputs"] = Batches
 		if(Focus not in [R["id"] for R in Rows]):
 			raise ValueError("unknown claim: "+Focus)
 		Report["desk_now"] = desk_now(Root,Rows,Focus,Checked)
@@ -197,7 +208,7 @@ def switch(Root, Args, Claim):
 def verifier():
 	Plugins = Path(__file__).resolve().parents[2]
 	if(Plugins.name=="math-research-workflow"):
-		return Plugins.parent / "lean-verify/2.6.4/scripts/lean_develop.py"
+		return Plugins.parent / "lean-verify/2.7.0/scripts/lean_develop.py"
 	return Plugins / "lean-verify/scripts/lean_develop.py"
 
 
@@ -231,6 +242,12 @@ def run(Root, Args):
 		if(not Proof.is_file()):
 			raise ValueError("missing proof text")
 		Goal.update(proof=Args.proof,proof_sha256=state.file_hash(Proof))
+		if(Proof.suffix.lower() in (".md",".tex",".txt")):
+			import manuscript_checks
+			Locators = [T["locator"] for T in Items if isinstance(T.get("locator"),str)]
+			Notes = list(manuscript_checks.attention(Proof.read_text(encoding="utf-8-sig",errors="replace"),Locators))
+			if(Notes):
+				Goal["attention"] = Notes
 	with state.writer_lock(local(Root,".research-state/lean-step.lock")):
 		Pathname, Old, Data = progress(Root)
 		if(Claim in Data.get("suspended",{})):
@@ -242,9 +259,9 @@ def run(Root, Args):
 			Current = Data["checked"].pop(Claim)
 			if(Data.get("last")==Claim):
 				del Data["last"]
-			if(not Args.output and fresh(Root,Current) and all(Current.get(K)==Goal.get(K) for K in (*Goal,"proof"))):
+			if(not Args.output and fresh(Root,Current) and all(Current.get(K)==Goal.get(K) for K in (*Goal,"proof") if K!="attention")):
 				return Current
-		if(Current and any(Current.get(K)!=Goal.get(K) for K in (*Goal,"proof"))):
+		if(Current and any(Current.get(K)!=Goal.get(K) for K in (*Goal,"proof") if K!="attention")):
 			Reason = require_text(Args.revise,"--revise: explain the corrected target or proof",600)
 			Data.setdefault("revisions",[]).append(dict(previous=Current,reason=Reason))
 		elif(Current and not Args.output and Current["status"]!="checked_targets"):
@@ -254,7 +271,7 @@ def run(Root, Args):
 			Data.setdefault("revisions",[]).append(dict(previous=Current,reason=Reason))
 		if(Args.output):
 			if(not verifier().is_file()):
-				raise ValueError("run from math-research-workflow with its paired lean-verify 2.6.4; no compiler started")
+				raise ValueError("run from math-research-workflow with its paired lean-verify 2.7.0; no compiler started")
 			Output = Args.output.resolve()
 			if(Output.is_relative_to(Root) or Root.is_relative_to(Output)):
 				raise ValueError("use a separate evidence directory outside the research project")
@@ -290,6 +307,7 @@ def run(Root, Args):
 			# A pointer back to verify.log's checked declarations, never a submission.
 			if(all(isinstance(T.get("axioms"),list) for T in Result["targets"])):
 				Goal["declarations"] = [{K:T[K] for K in ("id","declaration","axioms","manifest_sha256")} for T in Result["targets"]]
+			Goal["batch"] = str(Directory / "development-result.json")
 			Data["checked"][Claim] = Data.pop("current")
 			Data["last"] = Claim
 		state.atomic_write(Pathname,state.json_bytes(Data),Started)

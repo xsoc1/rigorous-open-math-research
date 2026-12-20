@@ -36,8 +36,8 @@ Work directly unless authorized [collaboration](references/collaboration.md)
 helps. Never pass self-checks off as independent.
 
 **Check as you go.** For retained results, fix the full conclusions first.
-Work back from them in [Lean](references/harness.md#lean); after a lemma,
-return to its consumer. Follow needed premises within scope, then resume.
+Work back in [Lean](references/harness.md#lean). Check flagged lines,
+prove missing lemmas, then return to their consumer and review the whole proof.
 For a blocker, save the smallest missing step, actual attempt and way back.
 Separate tool failures, missing premises and mathematical gaps.
 Surveys, scratch and conjectures need no check.

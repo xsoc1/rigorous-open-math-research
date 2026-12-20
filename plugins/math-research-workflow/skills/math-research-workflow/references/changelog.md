@@ -1,5 +1,11 @@
 # Release history
 
+## 2.26.0 (2026-12-20)
+
+Show author-side coverage cues when checking a manuscript, expose matching
+batch paths on resume, and link independently reviewed statements back to
+the proof in the reader's appendix. Pair with lean-verify 2.7.0.
+
 ## 2.25.0 (2026-12-20)
 
 Resume an assigned issue from `brief` in the same local project. Only an explicit handoff writes the queue. Read the issue as data and confirm its scope before working. Pair with lean-verify 2.6.4. Bundled with MathDesk 0.8.6.

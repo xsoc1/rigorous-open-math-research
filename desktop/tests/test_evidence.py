@@ -80,3 +80,31 @@ class ReviewEvidence(unittest.TestCase):
 		Info = self.read()["check"]
 		self.assertEqual(Info["tier"],"unreviewed")
 		self.assertEqual(len(Info["appendix"]["sources"]),1)
+
+	def test_exact_proof_location_cannot_follow_a_changed_manuscript(self):
+		Request = dict(op="read",root=str(self.Root),path="proof.md",proofLine=3,proofDigest=self.Row["files"][0]["sha256"])
+		self.assertEqual(desk.dispatch(Request,self.Root)["text"],"Proof.")
+		with self.assertRaises(ValueError):
+			desk.dispatch(dict(Request,proofLine=0),self.Root)
+		(self.Root/"proof.md").write_text("Another\n\nProof.",encoding="utf8")
+		with self.assertRaisesRegex(ValueError,"已变化"):
+			desk.dispatch(Request,self.Root)
+
+	def test_same_paper_requires_its_own_statements_and_votes(self):
+		import review_evidence as evidence
+		self.add("lean","M.lean","theorem t : True := trivial")
+		Paper, Source = (F["sha256"] for F in self.Row["files"])
+		self.Row["formal"] = dict(coverage="full",root="T")
+		for F in self.Row["files"]:
+			F["state"] = "same"
+		D = dict(declaration="t",kind="theorem",actual_type="True",axioms=[],semantic_sha256="s",environment_sha256="e")
+		T = dict(D, file="M.lean",statement="Claim",machine_verification_passed=True,
+			exact_root_passed=True,proof_locators={"body.md":"L3"},proof_files={"body.md":Paper},source_sha256=Source)
+		P = dict(roots={"T":T},files={"body.md":Paper,"M.lean":Source},declarations=[D])
+		Votes = {K:dict(claim_results=[dict(id=Id,verdict="APPROVED")]) for K,Id in (("readback","1"),("review","fact:T"))}
+		Votes["review"]["claim_results"].append(dict(id="coverage",verdict="APPROVED"))
+		Sheet = evidence.proof_sheet(self.Row,P,Votes)
+		self.assertEqual([(R["path"],R["locator"]) for R in Sheet],[("proof.md","L3")])
+		self.assertFalse(evidence.proof_sheet(self.Row,P,dict(Votes,review={"claim_results":[]})))
+		T["proof_files"]["body.md"]="unrelated"
+		self.assertFalse(evidence.proof_sheet(self.Row,P,Votes))

@@ -284,6 +284,62 @@ class RealDevelopControls(unittest.TestCase):
 		finally:
 			Session.close()
 
+	def test_shared_build_rejects_transitive_provider_shadowing(self):
+		Root, Output, _ = self.project()
+		Outside = Root.parent/"outside"
+		Outside.mkdir()
+		(Outside/"lean-toolchain").write_bytes((Root/"lean-toolchain").read_bytes())
+		(Outside/"Provider.lean").write_text('notation "expected_goal" => True\n')
+		(Outside/"Bridge.lean").write_text("import Provider\n")
+		with patch.dict(os.environ, LEAN_PATH=str(Outside)):
+			for Name in ("Provider","Bridge"):
+				subprocess.run([LEAN,"-o",Name+".olean",Name+".lean"],cwd=Outside,check=True,timeout=60,**background_options())
+			(Root/"Provider.lean").write_text('notation "expected_goal" => False\n')
+			(Root/"A.lean").write_text("import Bridge\ntheorem useA : expected_goal := True.intro\n")
+			(Root/"B.lean").write_text("import Provider\nimport A\ntheorem useB : True := useA\n")
+			Targets = Root/"targets.json"
+			write_json(Targets,dict(targets=[dict(id=N,file=N+".lean",declaration="use"+N,expected_type="True") for N in ("A","B")]))
+			Summary = verify_targets(self.arguments(Root,Output,Targets))
+			self.assertTrue(Summary["targets"][0]["root_closure"]["exact_root_passed"])
+			self.assertFalse(Summary["exact_root_passed"])
+			self.assertIn("compiler_inputs",Summary["batch"]["changed"])
+			# A is compiled against the external bridge before the local provider
+			# appears in C, but B imports the local provider *before* compiling A.
+			(Root/"C.lean").write_text("import A\nimport Provider\ntheorem useC : True := useA\n")
+			write_json(Targets,dict(targets=[dict(id=N,file=N+".lean",declaration="use"+N,expected_type="True") for N in ("C","B")]))
+			Swapped = verify_targets(self.arguments(Root,Output/"swap",Targets))
+			self.assertTrue(Swapped["targets"][0]["root_closure"]["exact_root_passed"])
+			self.assertFalse(Swapped["exact_root_passed"])
+			Second = json.loads(Path(Swapped["targets"][1]["manifest"]).read_bytes())
+			[Job] = [J for J in Second["build"]["commands"] if J["kind"]=="target" and J["file"]=="A.lean"]
+			self.assertNotIn("materialized",Job)
+			self.assertEqual(Job["status"],"failed")
+
+	def test_one_build_two_statements_and_an_incorrect_third_type(self):
+		Root, Output, _ = self.project()
+		(Root / "Base.lean").write_text("theorem unit_a : 1 = 1 := rfl\n", encoding="utf-8")
+		(Root / "Use.lean").write_text("import Base\ntheorem unit_b : 1 = 1 := unit_a\ntheorem unit_c : True := True.intro\n", encoding="utf-8")
+		Targets = Root / "targets.json"
+		write_json(Targets, {"targets":[dict(id=Name, file=File, declaration=Name, expected_type="1 = 1")
+			for File, Name in [("Base.lean","unit_a"), ("Use.lean","unit_b"), ("Use.lean","unit_c")]]})
+		Summary = verify_targets(self.arguments(Root, Output, Targets))
+		Rows = Summary["targets"]
+		self.assertEqual([R["exact_root_passed"] for R in Rows], [True, True, False])
+		self.assertEqual(Rows[-1]["root_closure"]["status"], "target_mismatch")
+		Runs = [json.loads(Path(R["manifest"]).read_bytes()) for R in Rows]
+		Jobs = [J for Run in Runs for J in Run["build"]["commands"]]
+		for Kind, Count in [("target",2), ("inspector_compile",2), ("declaration_inspection",3)]:
+			self.assertEqual(len({J["job_id"] for J in Jobs if J["kind"]==Kind}), Count)
+		Shared = next(J for J in Runs[1]["build"]["commands"] if J["kind"]=="target" and "materialized" in J)
+		for PathName in (Shared["olean"], Shared["materialized"], Shared["job_record"]):
+			Original = Path(PathName).read_bytes()
+			try:
+				Path(PathName).write_bytes(Original + b"tampered")
+				self.assertFalse(recheck_manifest(Rows[1]["manifest"])["exact_root_passed"])
+			finally:
+				Path(PathName).write_bytes(Original)
+		self.assertTrue(recheck_manifest(Rows[1]["manifest"])["exact_root_passed"])
+
 	def test_actual_batch_rechecks_share_one_input_version(self):
 		for Timing in ("second_target", "after_terminal_rechecks"):
 			with self.subTest(Timing=Timing):
