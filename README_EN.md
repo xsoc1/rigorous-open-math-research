@@ -2,11 +2,12 @@
 
 [中文](README.md) | [Use and migration](docs/v2.0-guide.md) | [Implementation and validation](docs/v2.0-implementation-status.md)
 
-**[Download MathDesk 0.8.7 · Windows x64](https://github.com/xsoc1/rigorous-open-math-research/releases/download/mathdesk-v0.8.7/MathDesk.exe)** · [Release notes](https://github.com/xsoc1/rigorous-open-math-research/releases/tag/mathdesk-v0.8.7) · For personal research and study.
+**[Download MathDesk 0.8.8 · Windows x64](https://github.com/xsoc1/rigorous-open-math-research/releases/download/mathdesk-v0.8.8/MathDesk.exe)** · [Release notes](https://github.com/xsoc1/rigorous-open-math-research/releases/tag/mathdesk-v0.8.8) · For personal research and study.
 
 Use MathDesk to follow a claim to its proof, prerequisites and review evidence. Codex or another assistant can research, write and verify results in the same project.
 
 - **Read a proof.** Run `MathDesk.exe` and try the cycle graph example, or open a project folder. Coming from 0.8.5 or earlier? Quit from the system tray and replace the EXE once. Later releases install through **更新并重启** (Update and restart) without resetting your workspace. [Quick start (Chinese)](desktop/README.md#开始阅读)
+- **Find the next gap.** In 研究地图 → 追踪主问题, compare alternative reductions, open conditions, examples and counterexamples. Follow an open condition as a new question. [Share a reduction](plugins/math-research-workflow/skills/math-research-workflow/references/topic-pr.md#可核验的拆题)
 - **Check a result.** Open 复核附录 → 核验对照 to jump from an exact statement to the corresponding proof. Supplements can be verified separately. The combined paper still requires independent review.
 - **Collaborate.** Finish changes locally and open a draft PR from a topic branch. Triage research proposals and reviews, compare hypotheses and find affected proofs. GitHub evidence checks are opt-in. Hand a claimed issue to your local assistant or invite collaborators to review published proofs on GitHub. Read each claim’s review status and evidence at the PR revision. Maintainers can confirm merges and fast-forward a clean default branch. [Compare versions and request review](desktop/README.md#github).
 - **Use an assistant.** The executable includes all four plugins. Under 插件 → 语言标准, check for [math-writing](https://github.com/xsoc1/math-writing) updates or import your own Markdown or text style guide. Copy the project instructions for an assistant with local file access. No separate skills or MCP setup required. The [public digest](https://github.com/xsoc1/math-frontier-digest) provides leads to assistants only. Readers see sources checked and recorded in the project.
@@ -58,7 +59,7 @@ Example:
 
 ## Install plugins separately in Codex
 
-MathDesk 0.8.7 includes workflow `2.26.0`, rigorous `2.1.3`, manage `2.5.0` and [lean-verify](plugins/lean-verify/skills/lean-verify/references/v2-submission.md) `2.7.0`. Upgrade workflow and lean-verify together to save proofs and resume jobs. New projects require Git with `git init --initial-branch`.
+MathDesk 0.8.8 includes workflow `2.27.0`, rigorous `2.1.3`, manage `2.5.0` and [lean-verify](plugins/lean-verify/skills/lean-verify/references/v2-submission.md) `2.8.0`. Upgrade workflow and lean-verify together to save proofs and resume jobs. New projects require Git with `git init --initial-branch`.
 
 ```bash
 codex plugin marketplace add xsoc1/rigorous-open-math-research

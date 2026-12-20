@@ -1,0 +1,87 @@
+.atlas .trace{display:grid;grid-template-columns:clamp(218px,27%,330px) minmax(0,1fr);flex:1;min-height:0;overflow:hidden;white-space:normal}
+.trace nav,.trace article{overflow:auto;min-height:0;scrollbar-gutter:stable;overflow-wrap:anywhere}
+.trace nav{padding:18px 9px 24px 14px;background:#fafaff;border-right:1px solid var(--border)}
+.trace nav h3,.trace nav summary{margin:6px 10px 13px}
+.trace nav summary{color:var(--accent);cursor:pointer}
+.trace .route-choice{display:block;width:100%;text-align:left;white-space:normal;padding:12px 13px;line-height:1.6;font-size:15px;border-radius:8px}
+.trace .route-choice:hover{background:var(--hover)}
+.trace .route-choice[aria-pressed=true]{color:#463caa;background:var(--active);font-weight:600}
+.trace small{display:block;font-size:13px;line-height:1.65;color:#5a6076;margin:3px 0 0;font-weight:400}
+.trace article{padding:clamp(18px,3.3cqw,42px);color:var(--text)}
+.trace .route-goal,.trace article section{max-width:840px;margin-inline:auto}
+.trace .route-goal{padding-bottom:14px;margin-bottom:22px;border-bottom:1px solid var(--border)}
+.trace h3{font-size:16px;margin:23px 0 8px}
+.trace .route-goal h3,.trace .route-kind{color:var(--accent);font-size:15px;margin:0 0 6px}
+.trace .route-kind,.trace .link{display:inline-flex;align-items:center;gap:6px}
+.trace .link{font-size:14px;white-space:nowrap}
+.trace h2{font-size:23px;line-height:1.45;margin:9px 0 12px}
+.trace .md{font-size:16px;line-height:1.8}
+.trace .md p{margin:6px 0 9px}
+.trace .route-line{display:flex;align-items:baseline;justify-content:space-between;gap:6px 14px;flex-wrap:wrap}
+.trace .proposition{color:var(--ink);font-weight:600;text-align:left;white-space:normal}
+.trace .proposition:hover{color:var(--accent)}
+.trace .route-result,.trace .route-node{border-top:1px solid var(--border);padding:12px 0;line-height:1.55}
+.trace .route-node{display:flex;gap:10px}
+.route-point{min-width:0;flex:1}
+.route-pin{padding-top:2px;color:#af6a14}
+.route-pin .ready{color:#1c725d}
+.route-stop,.route-gap{padding-left:12px;border-left:3px solid #db9956;color:#825322;margin:12px 0}
+.route-gap{border-color:#a99fe7;color:#584f80}
+@container (max-width:660px){
+	.atlas .trace{display:flex;flex-direction:column}
+	.trace nav{max-height:29%;border-right:0;border-bottom:1px solid var(--border);padding:8px}
+	.trace article{flex:1}
+	.trace .route-choice{padding:7px 11px}
+}
+
+.atlas .trace[hidden]{display:none}
+.reading-flow{position:relative;container-type:inline-size;margin:10px 0 24px;padding:16px 18px 18px;border-radius:14px;border:1px solid #e1e4f2;background:radial-gradient(ellipse at 50% 53%,#ecebff 0,transparent 65%),radial-gradient(#dce0ed .8px,transparent .8px) 0 0/15px 15px,#f9faff}
+.trace .flow-back{margin:0 0 12px;max-width:100%;white-space:normal;text-align:left}
+.flow-grid{display:grid;grid-template-columns:30% 28% 30%;justify-content:space-between;align-items:stretch}
+.flow-fan{color:#196f64;display:flex;flex-direction:column;min-width:0}
+.flow-fan.out{color:#6854b9}
+.flow-label{display:flex;align-items:center;gap:3px;font-size:13px;font-weight:650;height:26px;margin-bottom:6px}
+.flow-label span{flex:1}
+.flow-label button{padding:2px;color:inherit}
+.flow-label button:disabled{opacity:.35}
+.flow-branches{position:relative;display:grid;grid-auto-rows:1fr;align-items:center;flex:1;min-height:120px}
+.flow-branches button{position:relative;z-index:1;margin:5px 0;width:100%;min-height:44px;padding:8px 10px;font-size:14px;line-height:1.45;white-space:normal;text-align:center;justify-content:center;background:white;border:1px solid #cfe4de;border-radius:9px;color:#24514c;box-shadow:0 2px 5px #38415f08}
+.flow-fan.out .flow-branches button{border-color:#d9d3f2;color:#4e4289}
+.flow-fan .flow-branches button:hover,.flow-fan .flow-branches button:focus-visible{border-color:currentColor;box-shadow:0 2px 11px #4445801b}
+.atlas .flow-branches>svg{position:absolute;left:100%;width:24%;height:100%;opacity:.7;overflow:visible;pointer-events:none}
+.atlas .flow-fan.out .flow-branches>svg{left:auto;right:100%;transform:scaleX(-1)}
+.flow-hub{z-index:1;margin-top:32px;align-self:center;display:flex;flex-direction:column;align-items:center;justify-content:center;min-height:122px;text-align:center;line-height:1.5;border-radius:36%/46%;background:linear-gradient(135deg,#fdfdff,#f0edff);padding:15px;border:1px solid #b3abe4;box-shadow:0 0 0 4px #eeeaff,0 0 0 5px #dcd7f5,0 6px 18px #5f559115}
+.trace .flow-hub .proposition{font-size:16px;text-align:center}
+.trace .flow-hub small{color:#6255b8;margin:0 0 5px}
+.flow-hub .proposition,.flow-branches button,.trace .flow-hub strong{text-wrap:balance}
+.atlas .trace.compass{display:flex}
+.compass article{width:100%}
+.compass .route-goal,.compass .directions,.compass-legend{max-width:1080px;margin-inline:auto}
+.compass .route-goal{border:0;margin-bottom:10px}
+.compass .route-goal .md{font-size:18px;line-height:1.8;text-wrap:pretty}
+.compass .route-goal p{text-wrap:balance;line-break:strict}
+.compass .directions{margin-block:0 14px;padding:clamp(16px,2.6cqw,38px)}
+.directions .flow-grid{grid-template-columns:29% 27% 29%}
+.atlas .directions .flow-branches>svg{width:31%}
+.directions .flow-branches button{display:block;padding:11px 13px;font-size:16px;line-height:1.52;margin-block:8px;min-height:65px}
+.directions .flow-hub{min-height:172px;padding:20px}
+.directions .flow-hub .proposition,.directions .flow-hub strong{font-size:20px;text-align:center;color:var(--ink)}
+.directions .flow-label,.directions .flow-hub small{font-size:15px}
+.directions .flow-branches .ready{color:#176d57}
+.directions .flow-branches .gap{color:#8b621e;border:0;margin:4px 0 0;padding:0;background:none}
+.directions .flow-branches .stop{color:#a14326}
+.compass-legend{color:var(--muted);display:flex;align-items:center;gap:8px;font-size:14px;line-height:1.5}
+.compass-legend span{width:24px;border-top:2px dashed var(--wire)}
+.trace nav details{margin-top:12px}
+@container (max-width:700px){
+	.directions .flow-branches button,.directions .flow-label{font-size:14px}
+	.directions .flow-hub .proposition,.directions .flow-hub strong{font-size:16px}
+	.directions .flow-hub{min-height:130px;padding:12px}
+}
+@container (max-width:530px){
+	.flow-grid{display:flex;flex-direction:column;gap:9px}
+	.flow-hub,.directions .flow-hub{order:-1;margin:5px 0 0;min-height:0;border-radius:10px;width:100%;padding:10px}
+	.flow-branches{min-height:0;display:block}
+	.flow-label{margin-bottom:0}
+	.flow-branches>svg{display:none}
+}

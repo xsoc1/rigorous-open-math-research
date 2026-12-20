@@ -235,12 +235,17 @@ def records(Data, CheckPath=None):
 		if("author_ids" in Record):
 			check(isinstance(Record["author_ids"],list) and all(isinstance(V,str) and V.strip() for V in Record["author_ids"]))
 		Row.update({K:Record[K] for K in ("formal","binding","links","aliasOf","author_ids") if K in Record})
+		if("route" in Record and Row["kind"]!="withdrawn"):
+			Row["route"] = Record["route"]
 		if("interface" in Record):
 			from claim_changes import interface
 			Row["interface"] = interface(Record)
 		Out.append(Row)
 	for Row in Out:
 		links(Row.get("links",[]),Keys,Row["id"])
+	if(any("route" in R or R["kind"]=="counterexample" for R in Out)):
+		import research_routes
+		research_routes.bind(Out)
 	return Out
 
 

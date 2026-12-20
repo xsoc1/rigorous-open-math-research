@@ -104,7 +104,7 @@ def pending_return(Root, Rows, Focus):
 			return Last["note"]
 
 
-def brief(Root, Entries=(), *, Claim=None, Main=(), Checked=None):
+def brief(Root, Entries=(), *, Claim=None, Main=(), Checked=None, Rows=None):
 	"""Triage only; never execute a command or infer a verdict from project data."""
 	_, _, Data = progress(Root)
 	Report = {}
@@ -120,7 +120,8 @@ def brief(Root, Entries=(), *, Claim=None, Main=(), Checked=None):
 			Questions = {Q for _,Q in CHECKS}
 			Report["current"]["attention"] = [N for N in Current["attention"] if isinstance(N,dict)
 				and type(N.get("line")) is int and N["line"]>0 and N.get("question") in Questions][:8]
-	Rows = manifest_rows(Root,"state/claims.json",1_000_000,"mathdesk/claims-v1","claims")
+	if(Rows is None):
+		Rows = manifest_rows(Root,"state/claims.json",1_000_000,"mathdesk/claims-v1","claims")
 	Uses = Counter(P for Row in Rows for P in Row.get("needs",[]))
 	Busy = {*Paused,(Data.get("current") or {}).get("claim")}
 	Candidates = [Row for Row in Rows if Row["kind"] in ("lemma","result","counterexample","method")
@@ -208,7 +209,7 @@ def switch(Root, Args, Claim):
 def verifier():
 	Plugins = Path(__file__).resolve().parents[2]
 	if(Plugins.name=="math-research-workflow"):
-		return Plugins.parent / "lean-verify/2.7.0/scripts/lean_develop.py"
+		return Plugins.parent / "lean-verify/2.8.0/scripts/lean_develop.py"
 	return Plugins / "lean-verify/scripts/lean_develop.py"
 
 
@@ -271,7 +272,7 @@ def run(Root, Args):
 			Data.setdefault("revisions",[]).append(dict(previous=Current,reason=Reason))
 		if(Args.output):
 			if(not verifier().is_file()):
-				raise ValueError("run from math-research-workflow with its paired lean-verify 2.7.0; no compiler started")
+				raise ValueError("run from math-research-workflow with its paired lean-verify 2.8.0; no compiler started")
 			Output = Args.output.resolve()
 			if(Output.is_relative_to(Root) or Root.is_relative_to(Output)):
 				raise ValueError("use a separate evidence directory outside the research project")

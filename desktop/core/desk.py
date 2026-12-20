@@ -22,6 +22,9 @@ def research(Root, Data, Full):
 		_,Index = notes.load(Root)
 		ById = {R["id"]:R for R in Rows}
 		Info = Data["research"] = notes.outline(Root,Index,ById)
+		if(any("route" in R for R in Rows)):
+			import research_routes
+			Info["routes"] = research_routes.outline(Rows,Info["affected"])
 		# Raw discovery candidates stay with the agent. Keep the researcher's own citations.
 		Info["sources"] = {K:V for K,V in Info["sources"].items() if not (V.get("lead") and V["status"]=="lead")}
 		Info["revisit"] = []

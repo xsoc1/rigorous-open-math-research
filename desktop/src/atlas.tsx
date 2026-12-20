@@ -6,6 +6,7 @@ import {Direction,layout,neighborhood,network,path_nodes,Scene,Vertex,scope_rows
 import {Proposition,OpenClaim} from "./links"
 import {Markdown} from "./read"
 import {graph_canvas,MapPoint} from "./notes-map.js"
+import {Trace} from "./routes"
 import "./atlas.css"
 
 const categories=[
@@ -136,7 +137,10 @@ export function Atlas({api,register,children}:{api:Actions,register:()=>void,chi
 	const [expanded,expand]=useState(false),[inspecting,inspect]=useState(false),[linked,filter]=useState(false)
 	const [dir,orient]=useState<Direction>("both"),[depth,step]=useState(1)
 	const enabled=context&&(!inspecting||dir==="both")
-	const [scope,focus]=useState("all")
+	const overview=!!data.research?.routes?.length||!!data.research?.frontier.length&&!!data.research?.main.length
+	const [scope,focus]=useState(overview?"trace":"all")
+	const trace=scope==="trace"&&!inspecting
+	const traceable=!!data.research?.routes?.length||!!data.research?.frontier.length||data.claims.some(r=>["question","open"].includes(r.kind))
 	const graph=useMemo(()=>reading_graph(data,enabled,scope),[data,enabled,scope])
 	const selected=graph.index.get(claim?.id||"")
 	const current=inspecting?selected:undefined,center=current?.both.length?current:undefined
@@ -163,8 +167,9 @@ export function Atlas({api,register,children}:{api:Actions,register:()=>void,chi
 	},[inspecting])
 	return <section className={"atlas"+(expanded?" expanded":"")}>
 		<div className="atlas-tools">
-			{current?<button className="floating" onClick={back}><ArrowLeft/>全图</button>:
+			{current?<button className="floating" onClick={back}><ArrowLeft/>{scope==="trace"?"返回主问题":"全图"}</button>:
 			<div className="atlas-segment floating">
+				{traceable&&<button aria-pressed={trace} onClick={()=>{focus("trace");filter(false)}}>追踪主问题</button>}
 				{!!data.research?.main.length&&<button aria-pressed={scope==="main"} onClick={()=>{focus("main");filter(false)}}>主线</button>}
 				{!!data.research?.frontier.length&&<button aria-pressed={scope==="front"} onClick={()=>{focus("front");filter(false)}}>前沿</button>}
 				<button aria-pressed={scope==="all"&&!onlyLinks} onClick={()=>{focus("all");filter(false)}}><Network/>全部</button>
@@ -186,7 +191,8 @@ export function Atlas({api,register,children}:{api:Actions,register:()=>void,chi
 			<button className="primary secondary" title="登记条目" onClick={register}><Plus/><span>登记条目</span></button>
 			<button className="floating" title={expanded?"退出全屏":"全屏地图"} onClick={()=>expand(!expanded)}>{expanded?<Minimize/>:<Maximize/>}</button>
 		</div>
-		<div className="atlas-body">
+		{scope==="trace"&&<Trace api={api} hidden={inspecting} locate={key=>{const node=graph.index.get(key);if(node)choose(node)}}/>}
+		{!trace&&<div className="atlas-body">
 			<div className="atlas-chart">
 				<Canvas view={view} dir={dir} selected={selected} choose={choose} back={back} gaps={scope==="front"?data.research?.frontier:undefined}/>
 				<div className="atlas-key floating">
@@ -214,6 +220,6 @@ export function Atlas({api,register,children}:{api:Actions,register:()=>void,chi
 				{children}
 				<button className="action" onClick={()=>api.go("delivery")}>检查完整依赖 <ArrowRight/></button>
 			</section>}
-		</div>
+		</div>}
 	</section>
 }

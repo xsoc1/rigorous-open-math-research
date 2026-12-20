@@ -118,6 +118,10 @@ def bind_files(Root, Rows, Selected, Goal, Pull=None):
 			version=results.signature(R),scope=R.get("formal",{}).get("scope","")))
 		if("interface" in R):
 			Items[-1]["interface"] = R["interface"]
+		if("challenges" in R):
+			Items[-1]["challenges"] = R["challenges"]
+		if("route" in R):
+			Items[-1].update(reduction=R["reduction"],test=R["route"].get("test"))
 		Active.remove(Key)
 		Visited.add(Key)
 	for Key in Selected:
@@ -179,6 +183,10 @@ def instructions(Packet):
 		"核对全部待审陈述、证明、量词、边界、直接前提和引文适用性。context 为 true 的项是前提。核对形式化范围与公理，不以局部覆盖代替整项。")
 	if(not Blind and any("interface" in R for R in Packet["claims"])):
 		Goal += "逐字对照接口与原题。待证输入必须是定理的显式假设，不能是公理。区分条件结论与已经落实的前提。"
+	if(not Blind and any("reduction" in R for R in Packet["claims"])):
+		Goal += "单独核查 reduction 中的条件能否推出所列目标, 核对量词和适用对象. 一个实例不能证明一般适用性."
+	if(not Blind and any("challenges" in R for R in Packet["claims"])):
+		Goal += "核对反例是否真的否定 challenges 中逐项列出的原陈述, 不把所用方法失效当作目标为假."
 	Example = dict(packet_sha256=identity(Packet),verdict="INCOMPLETE",checked_paths=[],
 		claim_results=[dict(id=K,verdict="INCOMPLETE",reason="",citations=[]) for K in Packet["selected"]],
 		findings=[],limitations=[],readback="")

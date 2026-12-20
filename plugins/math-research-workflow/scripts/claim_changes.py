@@ -52,6 +52,10 @@ def change_tags(A, B, Paths):
 	for Field,Label in (("kind","类别"),("gap","缺口"),("formal","形式化范围"),("author_ids","署名")):
 		if(A.get(Field)!=B.get(Field)):
 			Tags.append(Label)
+	if(A.get("reduction")!=B.get("reduction") or A.get("route")!=B.get("route")):
+		Tags.append("拆题与适用条件")
+	if(A.get("challenges")!=B.get("challenges")):
+		Tags.append("反例针对的陈述")
 	if(set(A["needs"])!=set(B["needs"])):
 		Tags.append("直接前提")
 	def groups(Row):
@@ -113,7 +117,12 @@ def compare(Old, New, Paths=(), Sources=()):
 		if(not Reviewable and not Affected):
 			continue
 		def summary(Row):
-			return dict(text=Row["text"],needs=Row["needs"],interface=Row.get("interface"),formal=Row.get("formal"))
+			Item = dict(text=Row["text"],needs=Row["needs"],interface=Row.get("interface"),formal=Row.get("formal"))
+			if("challenges" in Row):
+				Item["challenges"] = Row["challenges"]
+			if("route" in Row):
+				Item.update(reduction=Row["reduction"],test=Row["route"].get("test"))
+			return Item
 		Item = dict(id=K,title=R["title"],**summary(R),changed=Affected,added=not A,removed=not B,eligible=Reviewable,
 			tags=Tags,causes=sorted(Causes[K]|Notices[K]),downstream=Consumers.get(K,[]),
 			before=A["text"] if A and A["text"]!=R["text"] else "",proof=Proof)

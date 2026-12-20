@@ -215,6 +215,8 @@ def inspect(Root, Base):
 				note("links",Issue,R)
 			if(Info["code"] not in ("strict","external") or not R.get("binding")):
 				note("lean","没有与整项陈述及前提对应的 Lean 复核: "+Info["label"],R)
+			if("route" in R and not Info.get("routeReviewed")):
+				note("review","归约与本版目标、条件的对应关系尚未独审, 保留为拟议路线",R,Warn=True)
 			if(Info["tier"]=="lean"):
 				Receipt = next(F for F in R["files"] if F["role"]=="build" and F["path"].endswith("LEAN.json"))
 				Reviewers = json.loads(reading.local(Root,Receipt["path"]).read_bytes())["reviewers"]

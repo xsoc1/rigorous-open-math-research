@@ -291,18 +291,24 @@ def survey(Root, Data, Rows, Sync=None, Writes=None, Impact=None):
 		synced=Data.get("synced"),history=Data.get("history",[]))
 
 
-def summary(Root, Data=None, Rows=None, Book=None):
+def summary(Root, Data=None, Rows=None, Book=None, *, Focus=None):
 	if(Data is None):
 		Data = load(Root)[1]
 	Rows = claims(Root) if Rows is None else Rows
 	View = outline(Root,Data,Rows)
 	if(Book is None):
 		Book = survey(Root,Data,Rows)
-	return dict(revision=View["revision"],main=View["main"][:5],frontier=View["frontier"][:5],
+	Result = dict(revision=View["revision"],main=View["main"][:5],frontier=View["frontier"][:5],
 		gaps=[(Rows[K].get("gap") or Rows[K].get("text") or "")[:320] for K in View["frontier"][:3] if K in Rows],
 		affected=View["affected"],topics=list(View["topics"])[:4],
 		leads=[K for K,V in View["sources"].items() if V["status"]=="lead"][:4],
 		survey=PAPER if Book else None,revisit=[S["title"] for S in Book["sections"] if S["issues"]] if Book else [])
+	if(any("route" in R for R in Rows.values())):
+		import research_routes, result_record
+		Routes = research_routes.brief(Root,result_record.catalog(Root),Focus,View["affected"])
+		if(Routes):
+			Result["routes"] = Routes
+	return Result
 
 
 def archive(Root, Key):

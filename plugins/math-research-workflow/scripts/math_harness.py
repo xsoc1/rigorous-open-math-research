@@ -230,11 +230,14 @@ def brief(Root, Count=1, Capture=None, *, Claim=None):
 			Report["assignments"] = Tasks
 	except (OSError,ValueError,TypeError,AttributeError,KeyError) as Error:
 		Warnings.append("Could not read the local assignment: "+str(Error))
+	Rows = None
 	try:
-		if(any(local(Root,K).is_file() for K in ("state/research.json","docs/living-survey.md",".research-state/intake.json","research/modules.json"))):
+		Rows = reading_materials.manifest_rows(Root,"state/claims.json",1_000_000,"mathdesk/claims-v1","claims")
+		if(any("route" in R for R in Rows) or any(local(Root,K).is_file()
+			for K in ("state/research.json","docs/living-survey.md",".research-state/intake.json","research/modules.json"))):
 			import research_notes, intake
 			Data = research_notes.load(Root)[1]
-			Report["research"] = research_notes.summary(Root,Data)
+			Report["research"] = research_notes.summary(Root,Data,Focus=Claim)
 			Report["research"]["inbox"] = intake.inbox(Root,Data)[:3]
 			if((Root/".git").exists() and Report["research"]["survey"] and not Report["research"]["revisit"]
 				and not local(Root,public_delivery.PAGE).is_file()):
@@ -248,7 +251,7 @@ def brief(Root, Count=1, Capture=None, *, Claim=None):
 	except (OSError,ValueError,TypeError,AttributeError,KeyError) as Error:
 		Warnings.append("Could not inspect review batch: "+str(Error))
 	try:
-		Lean = lean_step.brief(Root,Report["entries"],Claim=Claim,Main=Report.get("research",{}).get("main",[]))
+		Lean = lean_step.brief(Root,Report["entries"],Claim=Claim,Rows=Rows,Main=Report.get("research",{}).get("main",[]))
 		if(Lean):
 			Report["lean"] = Lean
 	except (OSError,ValueError,TypeError,AttributeError,KeyError) as Error:

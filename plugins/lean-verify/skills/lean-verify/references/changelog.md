@@ -1,5 +1,11 @@
 # Release history
 
+## 2.8.0 (2026-12-20)
+
+Include the exact goal and conditions, or the statements a counterexample
+challenges, in the independent comparison when supplied by the catalogue.
+The blind reader sees no author intent. Pair with workflow 2.27.0.
+
 ## 2.7.0 (2026-12-20)
 
 Reuse compiler outputs within a batch, with a separate inspection and terminal

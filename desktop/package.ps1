@@ -67,7 +67,7 @@ function vendor_zip($InputZip,$Url,$Digest,$Destination)
 Add-Type -AssemblyName System.IO.Compression.FileSystem
 vendor_zip $GitZip 'https://github.com/git-for-windows/git/releases/download/v2.56.1.windows.2/MinGit-2.56.1.2-64-bit.zip' 'e9a9cad9be796c049d2bf709aadb728d85615011675b8e0c67548bda66f30d28' "$Out/git"
 vendor_zip $YamlZip 'https://files.pythonhosted.org/packages/23/20/bb6982b26a40bb43951265ba29d4c246ef0ff59c9fdcdf0ed04e0687de4d/pyyaml-6.0.3-cp314-cp314-win_amd64.whl' '4a2e8cebe2ff6ab7d1050ecd59c25d4c8bd7e6f400f5f82b96557ac0abafd0ac' "$Out/runtime"
-Copy-Item -LiteralPath "$Parent/LICENSE","$PSScriptRoot/mathdesk.cmd" -Destination $Out
+Copy-Item -LiteralPath "$Parent/LICENSE","$Parent/LICENSE-LEGACY-MIT","$PSScriptRoot/mathdesk.cmd" -Destination $Out
 if(Test-Path "$PSScriptRoot/README.md"){
 	[IO.File]::WriteAllText("$Out/README.md",[IO.File]::ReadAllText("$PSScriptRoot/README.md").Replace("](../plugins/","](plugins/"))
 }

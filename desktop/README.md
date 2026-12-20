@@ -1,12 +1,12 @@
-# MathDesk 0.8.7 · Windows 数学研究台
+# MathDesk 0.8.8 · Windows 数学研究台
 
-**[下载 MathDesk 0.8.7 · Windows x64](https://github.com/xsoc1/rigorous-open-math-research/releases/download/mathdesk-v0.8.7/MathDesk.exe)** · [0.8.7 版本说明](https://github.com/xsoc1/rigorous-open-math-research/releases/tag/mathdesk-v0.8.7) · 仅供个人研究学习使用.
+**[下载 MathDesk 0.8.8 · Windows x64](https://github.com/xsoc1/rigorous-open-math-research/releases/download/mathdesk-v0.8.8/MathDesk.exe)** · [0.8.8 版本说明](https://github.com/xsoc1/rigorous-open-math-research/releases/tag/mathdesk-v0.8.8) · 仅供个人研究学习使用.
 
 直接运行这一个文件, 即可离线阅读内置示例或打开已有项目. 从 0.8.5 或更早版本升级时, 先右键托盘图标选 **退出 MathDesk**, 再用下载的 EXE 替换原文件. 从 0.8.6 起, 可在软件内更新到后续正式版.
 
 [更新软件](#更新软件) · [开始阅读](#开始阅读) · [语言标准](#选择语言标准) · [交给外部助手](#单文件版的命令行) · [GitHub 协作](#github) · [工作区与恢复](#工作区与恢复) · [源码构建](#命令行与源码)
 
-- **研究地图**. 沿用[数学笔记](https://xsoc1.github.io/math-notes/#graph)的 Canvas 绘制、配色、分支布局与标签避让. 滚轮缩放, 拖动画布, 悬停预览. 点圆点追踪前提或下游, 点标题读证明. 实线箭头从前提指向使用者; 虚线只表示上下文.
+- **研究地图**. 有主线和前沿的项目先看[方向总览](#从主问题找到下一步), 点“全部”进入全图. 全图沿用[数学笔记](https://xsoc1.github.io/math-notes/#graph)的 Canvas 绘制、配色、分支布局与标签避让. 滚轮缩放, 拖动画布, 悬停预览. 点圆点追踪前提或下游, 点标题读证明. 实线箭头从前提指向使用者; 虚线只表示上下文.
 - **分开写, 一起读**. 每个成果有自己的证明和复核原件, 每节综述可独立修订. 工作台合成一张研究地图和一篇综述. 老项目无需迁移. [写作约定](../plugins/math-research-workflow/skills/math-research-workflow/references/research-standards.md)随插件提供给外部助手.
 - **大项目阅读**. 先读命题、证明依据与综述, 另行载入完整目录和延伸阅读. 批量审稿直接找每篇相应的原件, 不等全库扫描. 目录未就绪或路径读取失败会提示, 不以部分目录冒充全部材料.
 - **继续审阅**. 在“审阅与讨论 → 审阅记录”选中一份报告, 刷新时同时核对列表和本版原件. 先读意见、理由和下一步, 展开后才显示 JSON. “交付核对”汇总本项及全部登记前提, 至多展开九项. 缺件先看受影响的命题和材料类型, 再展开原件路径. 助手用 `MathDesk.exe --cli brief --project P --claim T3` 换查指定命题, 不必扫描整库.
@@ -50,7 +50,7 @@
 
 首次启动将版本文件释放到 `%LOCALAPPDATA%\MathDesk\bin`, 更新后的公开资料在同级 `public` 目录. 本地项目和独立工作区不会随 EXE 复制. 使用 Windows 10/11 x64 的 WebView2 和 .NET Framework 4.8. 自带隔离 Python、PyYAML 和备用 MinGit; 优先用现有 Git. GitHub 操作另需用户授权的 gh, 编译证明另需相应版本 Lean/Lake. 运行程序不需要安装 Node 或 Rust.
 
-第三方组件保留原许可, 见随包 third-party.txt、runtime/LICENSE.txt 及 git/LICENSE.txt. [MinGit 上游和源码](https://github.com/git-for-windows/git/releases/tag/v2.56.1.windows.2)与[构建脚本](https://github.com/git-for-windows/build-extra). 研究地图移植自 [math-notes 的绘图实现](https://github.com/xsoc1/math-notes/blob/46e9960/.github/pages/graph.js), 只使用当前项目的命题与实际登记的关系.
+[项目许可及适用范围](https://github.com/xsoc1/rigorous-open-math-research/tree/mathdesk-v0.8.8#许可与来源)见仓库首页. 程序包同时附带 LICENSE 和 LICENSE-LEGACY-MIT. 第三方组件保留原许可, 见随包 third-party.txt、runtime/LICENSE.txt 及 git/LICENSE.txt. [MinGit 上游和源码](https://github.com/git-for-windows/git/releases/tag/v2.56.1.windows.2)与[构建脚本](https://github.com/git-for-windows/build-extra). 研究地图移植自 [math-notes 的绘图实现](https://github.com/xsoc1/math-notes/blob/46e9960/.github/pages/graph.js), 只使用当前项目的命题与实际登记的关系.
 
 ## GitHub
 
@@ -174,6 +174,16 @@
 在 `state/overview.md` 用 `## 研究目标` 写出对象、量词和待证命题, 再用 `## 数学背景` 解释已知依据及未解的一步. 支持行内与独立公式、相对链接. 英文标题为 `## Research goal` 和 `## Background`. 见[数学写作约定](../plugins/math-research-workflow/skills/math-research-workflow/references/mathematical-writing.md). 新建项目可直接填写. 旧项目优先读上述文件, 其次读 README 的同名章节, 再取明确登记的 Q1 问题. 切换命题不改变项目目标. 如需指定总览首先展示的命题, 在首个标题前单独写一行 `<!-- focus: T -->`, 将 T 替换为清单已有编号. 进展按专题写在接续页, 不追加到数学背景.
 
 在研究地图下方点选复核层次, 可筛选结论、引理、方法和反例. 目录和交付表显示整项的最高已有依据: **未外部复核**、**已自然语言复核**、**已 Lean 复核**. 问题和地图不分级. 点“复核附录”可分开阅读审阅意见、适用限制、证明所引文献与位置、逐条声明的公理闭包以及外部数学公理的出处. 复核附录也写入研究稿. 研究综述复用项目快照, 切页先显示篇首; 刷新可重读磁盘, 打印包含全部正文与附录.
+
+## 从主问题找到下一步
+
+打开 **研究地图 → 追踪主问题**. 先读主问题, 再从图两侧选择一个方向. 已有主线和前沿的项目直接展示研究问题和主线成果, 不需要补填拆题记录. 登记了多条归约时, 选其中一条查看它需要同时满足的条件, 有进一步拆法的条件可以继续“追踪子问题”.
+
+点两侧节点把它移到中央, 下方显示该命题的陈述和复核依据. 点中央题名阅读原文, 也可关掉悬停预览. 点“查看证明依赖”在全图中定位, 再点“返回主问题”回到刚才的路线. 实线表示推导中直接使用的前提, 虚线只表示归属或备选关系.
+
+“归约已复核”说明核对过从这些条件推出目标的论证. 一项实例说明这条路线适用于某个对象; 主问题的范围是否全部覆盖, 仍要看最终证明. 受反例影响的路线单列, 其余路线和已经证明的条件定理仍可查阅.
+
+原项目可以直接查看已有的前沿与主线成果. 若要让工作台识别多条充分路线, 请合作者按[拆题约定](../plugins/math-research-workflow/skills/math-research-workflow/references/topic-pr.md#可核验的拆题)在对应命题处写一次即可.
 
 ## 从一项声明跳到证明
 

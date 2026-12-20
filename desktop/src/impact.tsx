@@ -1,9 +1,9 @@
 import {ChevronRight,FileText,GitCompareArrows} from "lucide-react"
 import {Markdown} from "./read"
-import type {StatementParts} from "./model"
+import type {Reduction,StatementParts} from "./model"
 import "./impact.css"
 
-type Statement={text:string,needs:string[],interface?:StatementParts,formal?:{scope?:string,declaration?:string,coverage?:string,assumptions?:Record<string,string>}}
+type Statement={reduction?:Reduction,challenges?:Reduction["conditions"],test?:string,text:string,needs:string[],interface?:StatementParts,formal?:{scope?:string,declaration?:string,coverage?:string,assumptions?:Record<string,string>}}
 export type Variant=Statement&{id:string,title:string,previous?:Statement,changed:boolean,added:boolean,removed:boolean,
 	tags:string[],causes:string[],downstream:string[],eligible:boolean,linkOnly?:Record<string,string>,updateBranch?:boolean,proof?:{path:string,locator:string}}
 export function CitationNotice({sources}:{sources?:Record<string,string>})
@@ -29,7 +29,7 @@ type Props={change:Variant,names:(ks:string[])=>string,side?:[string,string],ope
 
 export function MathChange({change:c,names,side=["基线","候选稿"],openProof}:Props)
 {
-	const a=c.previous, pair=!!a&&!c.removed&&(a.text!==c.text||c.tags.some(t=>["假设","结论","直接前提","形式化范围"].includes(t)))
+	const a=c.previous, pair=!!a&&!c.removed&&(a.text!==c.text||c.tags.some(t=>["假设","结论","直接前提","形式化范围","拆题与适用条件","反例针对的陈述"].includes(t)))
 	const older=a?.interface,newer=c.interface
 	const difference=pair&&older&&newer&&(older.output!==newer.output||older.inputs.some(s=>!newer.inputs.includes(s))||newer.inputs.some(s=>!older.inputs.includes(s)))
 	function excerpt(left:StatementParts,right:StatementParts,label:string){
@@ -45,6 +45,18 @@ export function MathChange({change:c,names,side=["基线","候选稿"],openProof
 		return <div><b className="delta-label">{label}</b>
 			<Markdown text={s.text}/>
 			<Contract value={s.interface}/>
+			{s.challenges&&<details className="contract" open={c.tags.includes("反例针对的陈述")||undefined}>
+				<summary>反例针对的陈述</summary>
+				{s.challenges.map(v=><Markdown key={v.id} text={v.text}/>)}
+			</details>}
+			{s.reduction&&<details className="contract" open={c.tags.includes("拆题与适用条件")||undefined}>
+				<summary>归约目标与条件</summary>
+				<b>目标</b><Markdown text={s.reduction.goal.text}/>
+				<b>若以下条件都成立</b>
+				{s.reduction.conditions.map(v=><Markdown key={v.id} text={v.text}/>)}
+				<b>{s.reduction.example?"适用实例":"仍需检验"}</b>
+				<Markdown text={s.reduction.example?.text||s.test||""}/>
+			</details>}
 			{(s.needs.length>0||c.tags.includes("直接前提"))&&<p>直接前提：{names(s.needs)||"无"}</p>}
 			{s.formal&&c.tags.includes("形式化范围")&&<p>核验范围：{s.formal.scope||"未说明"}{s.formal.coverage==="partial"&&"（局部）"}
 				{Object.values(s.formal.assumptions||{}).map(t=><span key={t}> · {t}</span>)}</p>}

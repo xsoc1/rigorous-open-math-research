@@ -159,6 +159,9 @@ def link_premises(Project, Plan, Goal, Roots, Trace, Include):
 	Root,Data = catalogue(Project,Plan,Wire)
 	Index = {R["id"]:R for R in Wire.results.checked_rows(Root,Data,Goal)}
 	Row,Target = Index[Goal],Roots[Goal]
+	for Key in ("reduction","challenges"):
+		if(Key in Row):
+			Target[Key] = Row[Key]
 	Proofs = [(Wire.state.file_hash(Wire.local(Root,F["path"])),F["locator"]) for F in Row["files"] if F["role"]=="proof"]
 	require(Target["statement"]==Row["text"] and Proofs and sorted(Proofs)==sorted(
 		(D,Target["proof_locators"][N]) for N,D in Target["proof_files"].items()),Goal+": catalogue statement or proof differs")
@@ -407,6 +410,16 @@ def prepare_inputs(Project, PlanFile, Review, Preview=False):
 		Goal = Brief["goal"]
 		Links,Authors = link_premises(Project,Plan,Goal,Roots,Trace,include)
 		Roots[Goal]["premises"] = Links
+		if("challenges" in Roots[Goal]):
+			Claims.append(dict(id="challenges:"+Goal,verification="formal",statement=
+				"Check that this counterexample negates each exact statement in challenges, "
+				"including its domain and quantifiers. Failure of a strategy alone is not a refutation."))
+		if("reduction" in Roots[Goal]):
+			Claims.append(dict(id="reduction:"+Goal,verification="formal",statement=
+				"Compare the pinned goal and every condition in the reduction sheet to the actual theorem. "
+				"Does it imply the goal from exactly these assumptions with the right quantifier order? "
+				"Do not assume the conditions have proofs. If an example is named, check its stated relevance, "
+				"not universal applicability. Reject a missing bridge or stronger hidden assumption."))
 		if(Links):
 			Claims.append(dict(id="premises:"+Goal,verification="formal",statement=
 				"Check the direct premises against the attached proof locations, declaration and sealed build, "

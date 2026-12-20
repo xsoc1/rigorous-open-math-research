@@ -45,7 +45,7 @@ def ci_files():
 	"""Only on explicit installation. Use the same stdlib-only reader, not a second grading rule."""
 	Folder = Path(__file__).resolve().parent
 	Names = ("research_check","claim_changes","result_record","research_state","project_modules","reading_materials",
-		"review_evidence","research_notes","public_delivery","lean_step")
+		"review_evidence","research_notes","public_delivery","lean_step","research_routes","manuscript_checks")
 	return {".github/mathdesk/"+N+".py":(Folder/(N+".py")).read_bytes() for N in Names} | {
 		".github/mathdesk/LICENSE":(COLLABORATION/"LICENSE").read_bytes(),CI_PATH:(COLLABORATION/"mathdesk.yml").read_bytes()}
 

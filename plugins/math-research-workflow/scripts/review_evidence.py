@@ -202,8 +202,13 @@ def formal(Row, Packet, File, Out, Read):
 			Record = next(F for F in Row["files"] if F["role"]==Role and Path(F["path"]).parent.name.startswith(Packet[Role]+"-"))
 			Reports[Role] = Review = json.loads(Read(Record))
 			Reason = Review["readback"] if Role=="readback" else "\n\n".join(
-				I.get("reason","") for I in Review["claim_results"] if I["id"] in {"fact:"+Spec["root"],"premises:"+Spec["root"],"coverage"} or I["id"] in {"citation:"+N for N in Names})
+				I.get("reason","") for I in Review["claim_results"] if I["id"] in {"fact:"+Spec["root"],"premises:"+Spec["root"],"reduction:"+Spec["root"],"challenges:"+Spec["root"],"coverage"} or I["id"] in {"citation:"+N for N in Names})
 			Out["reports"].append(reference(Title,Spec["declaration"],Record["path"],Detail=Reason))
+		for Key, Flag in (("reduction","routeReviewed"),("challenges","challengesReviewed")):
+			if(Key in Row):
+				Row["check"][Flag] = (Root.get(Key)==Row[Key]
+					and any(V["id"]==Key+":"+Spec["root"] and V["verdict"]=="APPROVED"
+						for V in Reports["review"]["claim_results"]))
 		Sheet = proof_sheet(Row, Packet, Reports)
 		if(Sheet):
 			Out["coverage"] = Sheet

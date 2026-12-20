@@ -120,6 +120,13 @@ the revised manuscript.
 
 ### Reusing registered results
 
+A conditional theorem can carry a route in its catalogue. The comparison packet
+then pins the original goal, assumptions and any proposed example. For a
+counterexample it pins the statements being challenged. Check these links
+against the exact theorem in the existing comparison, never in blind readback.
+Accepting an implication does not supply its assumptions. A counterexample to
+one assumption need not refute the goal.
+
 For a registered goal add `"catalog":"project"` to the plan, the research
 folder relative to P (`"."` for P itself). Use the claim ID for the brief goal.
 Register the proof, exact statement, authors and direct `needs` first; keep the

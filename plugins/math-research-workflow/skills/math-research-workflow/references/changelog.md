@@ -1,5 +1,11 @@
 # Release history
 
+## 2.27.0 (2026-12-20)
+
+Optional routes map a conditional claim to its goal, open inputs and applicability
+question or example. Read them in brief, on a PR or in the map. Unverified
+relations do not propagate proof status. Pair with lean-verify 2.8.0.
+
 ## 2.26.0 (2026-12-20)
 
 Show author-side coverage cues when checking a manuscript, expose matching
