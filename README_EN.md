@@ -120,4 +120,4 @@ python3 -X utf8 tests/test_research_state.py
 
 ## License and attribution
 
-Code and documentation use the [MIT license](LICENSE). Method attribution is preserved in component references and research reports. Third-party papers, software and names retain their own licenses and attribution; no endorsement is implied.
+[MITNC-1.0](LICENSE) covers only original code and documentation that xsoc1 can license independently. It does not cover contributions with unverified rights, third-party material, or components carrying their own licenses. [Earlier MIT grants](LICENSE-LEGACY-MIT), third-party licenses, and attribution remain unchanged.

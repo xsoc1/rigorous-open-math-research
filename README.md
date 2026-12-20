@@ -122,4 +122,4 @@ python3 -X utf8 tests/test_research_state.py
 
 ## 许可与来源
 
-代码与文档按 [MIT](LICENSE) 许可发布. 方法参考及归属保留在各组件的 `references/` 与调研报告中. 第三方论文, 软件和名称遵循其各自许可与归属; 项目不暗示第三方背书.
+[MITNC-1.0](LICENSE) 仅适用于 xsoc1 有权单独许可的原创代码和文档。不适用于权属未单独确认的贡献、第三方材料，或带有独立许可证的组件。此前发放的 [MIT 许可](LICENSE-LEGACY-MIT) 不受影响。第三方许可、引用和归属保持不变。
