@@ -19,6 +19,7 @@ SCHEMA = "mathdesk/review-v1"
 VERDICTS = {"APPROVED","CHANGES_REQUIRED","INCOMPLETE"}
 GROUP = {"proof":"proofs","source":"references","axioms":"references","lean":"verification",
 	"build":"verification","data":"verification","note":"notes"}
+INPUT_LIMIT = 8_000_000
 LIMIT = 50_000_000
 REPORT_LIMIT = 1_000_000
 
@@ -43,7 +44,7 @@ def parse(Raw):
 	return Obj
 
 
-def read(Pathname, Size=8_000_000):
+def read(Pathname, Size=INPUT_LIMIT):
 	ensure(Pathname.is_file() and 0<Pathname.stat().st_size<=Size, "文件缺失、为空或超过大小限制: "+Pathname.name)
 	return Pathname.read_bytes()
 

@@ -3,7 +3,9 @@
 ## 2.27.1 (2026-12-20)
 
 Bind staged definitions and comparison excerpts with a sealed claim. The same
-versions accompany its direct and downstream reviews. Pair with lean-verify 2.8.1.
+versions accompany its direct and downstream reviews. PR review uses the same
+8 MB original and 50 MB packet limits as local review; the smaller diff preview
+limit no longer blocks large Lean records. Pair with lean-verify 2.8.1.
 
 ## 2.27.0 (2026-12-20)
 

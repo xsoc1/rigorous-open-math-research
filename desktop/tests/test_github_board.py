@@ -53,6 +53,37 @@ class BoardTests(unittest.TestCase):
 					queue.blobs(self.Config,Items)
 			Get.assert_not_called()
 
+	def test_review_accepts_full_receipt_but_diff_keeps_preview_limit(self):
+		Head = self.Item["headRefOid"]
+		Pair = (Head,"verification/LEAN.json")
+		Body = b'{"text":"' + b'x'*2_000_001 + b'"}'
+		Oid = "e"*40
+		Size = len(Body)
+		Blob = dict(oid=Oid,isBinary=False,isTruncated=True,byteSize=Size,text="")
+		Rest = dict(sha=Oid,encoding="base64",size=Size,content=base64.encodebytes(Body).decode())
+		with patch.object(board,"verify",return_value=dict(p0=Blob)),patch.object(gh,"api",return_value=Rest) as Get:
+			with self.assertRaisesRegex(ValueError,"预览"):
+				queue.blobs(self.Config,[Pair])
+			Get.assert_not_called()
+			self.assertEqual(queue.blobs(self.Config,[Pair],Limits=queue.EVIDENCE)[Pair],Body)
+			Blob["byteSize"] = wire.INPUT_LIMIT+1
+			with self.assertRaisesRegex(ValueError,"送审"):
+				queue.blobs(self.Config,[Pair],Limits=queue.EVIDENCE)
+			self.assertEqual(Get.call_count,1)
+
+	def test_packet_failure_is_visible_and_retriable(self):
+		Folder = self.Store/"queue"/"4"
+		with patch.object(queue,"blobs",side_effect=ValueError("原件不完整")):
+			with self.assertRaisesRegex(ValueError,"原件不完整"):
+				queue.update(Folder,self.Config,self.Item,self.Spec,True)
+		Data = queue.status(Folder)
+		self.assertEqual(Data["problem"],"原件不完整")
+		self.assertNotIn("packet",Data)
+		self.assertNotIn("preparing",Data)
+		Accepted = self.run_watch(Folder)
+		self.assertNotIn("problem",Accepted)
+		self.assertIn("packet",Accepted)
+
 	def test_link_only_sources_follow_prerequisites_on_compare(self):
 		Pull = queue.pull(self.Config,self.Item)
 		Source = dict(status="used",title="Flow",version="edition 1",locator="Lemma 4",depends=["P"],url="https://example.org/flow")
@@ -64,7 +95,7 @@ class BoardTests(unittest.TestCase):
 		self.assertEqual(Rows["P"]["linkOnly"],Rows["A"]["linkOnly"])
 		self.assertNotIn("linkOnly",Rows["B"])
 
-	def get(self,Config,Queries):
+	def get(self,Config,Queries,*,Limits=None):
 		Head = self.Item["headRefOid"]
 		Files = dict(self.Files)
 		Files["state/claims.json"] = wire.state.json_bytes(self.Data)

@@ -10,6 +10,11 @@ import research_notes
 import project_modules as modules
 import github_board as board
 
+# A review reads the same complete originals as a local export. Diffs and
+# catalogue browsing retain smaller limits; never truncate a receipt to fit.
+PREVIEW = (2_000_000,8_000_000)
+EVIDENCE = (review.INPUT_LIMIT,review.LIMIT)
+
 
 def pull(Config, Item):
 	ensure(Item["__typename"]=="PullRequest" and Item["state"]=="OPEN","不是开放的 PR")
@@ -36,15 +41,17 @@ def truncated_text(Config, Blob):
 	return Body
 
 
-def blobs(Config, Queries):
+def blobs(Config, Queries, *, Limits=PREVIEW):
 	"""Use variables for untrusted paths. Text only, bounded per query and across the task."""
+	PerFile,Bundle = Limits
+	Message = "送审原件超过大小限制，请分批送审" if Limits==EVIDENCE else "远端只读预览超出文本限额"
 	ensure(len(Queries)<=480,"远端材料过多，请缩小范围或在本地送审")
 	if(len(Queries)>48):
 		All,Total = {},0
 		for I in range(0,len(Queries),48):
-			Part = blobs(Config,Queries[I:I+48])
+			Part = blobs(Config,Queries[I:I+48],Limits=Limits)
 			Total += sum(map(len,Part.values()))
-			ensure(Total<=8_000_000,"远端只读预览超出文本限额")
+			ensure(Total<=Bundle,Message)
 			All.update(Part)
 		return All
 	if(not Queries):
@@ -62,7 +69,7 @@ def blobs(Config, Queries):
 		ensure(not Blob["isBinary"] and (Blob["isTruncated"] or isinstance(Blob.get("text"),str)),
 			"无法读取远端文本: "+Q[1])
 		Size += Length
-		ensure(0<=Length<=2_000_000 and Size<=8_000_000,"远端只读预览超出文本限额")
+		ensure(0<=Length<=PerFile and Size<=Bundle,Message)
 		Body = truncated_text(Config,Blob) if Blob["isTruncated"] else Blob["text"].encode()
 		ensure(len(Body)==Length,"远端文本长度不符: "+Q[1])
 		Files[Q] = Body
@@ -208,7 +215,7 @@ def packet(Config, Pr, Selection, Goal, Previous=None, *, Revision=None, Reader=
 			review.local(Root,Name)
 			ensure(not any(P.startswith(".") for P in Name.split("/")),"隐藏文件不进入审阅包")
 		Queries = [(Head,Name) for Name in sorted(Names)]
-		Originals = Reader.read(Queries) if Reader else blobs(Config,Queries)
+		Originals = Reader.read(Queries,Limits=EVIDENCE) if Reader else blobs(Config,Queries,Limits=EVIDENCE)
 		for Name in Names:
 			ensure((Head,Name) in Originals,"缺少证明原件: "+Name)
 			save(Name,Originals[Head,Name])
@@ -290,7 +297,11 @@ def update(Place, Config, Item, Spec, Explicit=False):
 	Old = read_json(Active)
 	Previous = {} if Explicit or Old.get("pr",{}).get("base")!=Pr["base"] else Old.get("evidence",{})
 	state.atomic_write(Active,state.json_bytes(dict(Spec,preparing=True,evidence=Previous)))
-	P,Files,Evidence = packet(Config,Pr,Spec["selected"],Spec["goal"],Previous)
+	try:
+		P,Files,Evidence = packet(Config,Pr,Spec["selected"],Spec["goal"],Previous)
+	except (ValueError,OSError,KeyError,TypeError) as Error:
+		state.atomic_write(Active,state.json_bytes(dict(Spec,pr=Pr,problem=str(Error),evidence=Previous)))
+		raise
 	if(not P):
 		state.atomic_write(Active,state.json_bytes(dict(Spec,pr=Pr,unchanged=True,evidence=Evidence)))
 		return

@@ -145,13 +145,27 @@ class ModuleTests(unittest.TestCase):
 		self.assertTrue(Check["issues"])
 		self.assertEqual(notes.publication(self.Root)["github"]["status"],"revisit")
 
+	def test_local_review_reads_the_whole_object_without_using_the_working_copy(self):
+		from review_snapshot import Originals
+		Name = "research/results/A/verification/LEAN.json"
+		Body = '{"text":"' + 'x'*2_000_001 + '"}'
+		self.put(Name,Body)
+		self.git("add",Name)
+		self.git("commit","-m","receipt")
+		Head = self.git("rev-parse","HEAD")
+		self.put(Name,"uncommitted")
+		Reader = Originals(self.Root,None,[Head])
+		with self.assertRaisesRegex(ValueError,"大小限制"):
+			Reader.read([(Head,Name)])
+		self.assertEqual(Reader.read([(Head,Name)],Limits=queue.EVIDENCE)[Head,Name],Body.encode())
+
 	def test_local_and_remote_packets(self):
 		self.contribute("A")
 		self.git("add","research")
 		self.git("commit","-m","lemma")
 		Head,Base = self.git("rev-parse","HEAD"),self.git("rev-parse","HEAD^")
 		Pr = dict(head=Head,base=Base)
-		def fetch(Config,Qs):
+		def fetch(Config,Qs,*,Limits=None):
 			return {(R,N):subprocess.check_output(["git","show",R+":"+N],cwd=self.Root) for R,N in Qs if N in Trees[R]}
 		Trees = {R:integration.tree(self.Root,None,R)[0] for R in (Head,Base)}
 		with patch.object(queue,"blobs",side_effect=fetch),patch.object(integration,"tree",side_effect=lambda _,C,R:(Trees[R],False)):

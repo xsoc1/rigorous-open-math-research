@@ -22,7 +22,7 @@ class Originals:
 			if(Here):
 				self.here.add(Rev)
 
-	def read(self, Queries):
+	def read(self, Queries, *, Limits=queue.PREVIEW):
 		Remote,Local = [],{}
 		for Rev,Name in Queries:
 			ensure(review.safe_name(Name) in self.trees[Rev],"GitHub 缺少送审原件："+Name)
@@ -32,14 +32,14 @@ class Originals:
 				Local[Rev,Name] = Oid
 			else:
 				Remote.append((Rev,Name))
-		Files = queue.blobs(self.config,Remote) if Remote else {}
+		Files = queue.blobs(self.config,Remote,Limits=Limits) if Remote else {}
 		if(Local):
-			Bodies = self.batch(list(dict.fromkeys(Local.values())))
+			Bodies = self.batch(list(dict.fromkeys(Local.values())),Limits)
 			Files.update({Key:Bodies[Oid] for Key,Oid in Local.items()})
-		ensure(sum(map(len,Files.values()))<=8_000_000,"原件超过预览限额，请在本地核对")
+		ensure(sum(map(len,Files.values()))<=Limits[1],"原件总量超限，请分批核对")
 		return Files
 
-	def batch(self, Oids):
+	def batch(self, Oids, Limits):
 		ensure(len(Oids)<=480 and all(re.fullmatch("[0-9a-f]{40}",O) for O in Oids),"原件过多或对象编号无效")
 		Ids = ("\n".join(Oids)+"\n").encode()
 		def run(Mode):
@@ -51,7 +51,7 @@ class Originals:
 			Parts = Header.split()
 			ensure(len(Parts)==3 and Parts[:2]==[Oid.encode(),b"blob"],"提交对象不是普通文件")
 			Sizes.append(int(Parts[2]))
-		ensure(max(Sizes)<=2_000_000 and sum(Sizes)<=8_000_000,"原件超过预览限额，请在本地核对")
+		ensure(max(Sizes)<=Limits[0] and sum(Sizes)<=Limits[1],"原件超过大小限制，请分批核对")
 		Raw = run("--batch")
 		Pos,Out = 0,{}
 		for Oid,Header,Size in zip(Oids,Headers,Sizes):
@@ -119,7 +119,7 @@ def checks(Reader, Head, Index, Data, Selected):
 			if(Name in Reader.trees[Head]):
 				Names.add(Name)
 	Files = {Name:Raw for (Rev,Name),Raw in Data.items() if Rev==Head}
-	Files.update({K[1]:V for K,V in Reader.read([(Head,N) for N in sorted(Names) if N not in Files]).items()})
+	Files.update({K[1]:V for K,V in Reader.read([(Head,N) for N in sorted(Names) if N not in Files],Limits=queue.EVIDENCE).items()})
 	with tempfile.TemporaryDirectory() as Temp:
 		Folder = Path(Temp)
 		for Name,Raw in Files.items():
