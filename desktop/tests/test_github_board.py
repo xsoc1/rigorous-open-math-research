@@ -252,6 +252,35 @@ class BoardTests(unittest.TestCase):
 				board.repo_name(Value)
 		self.assertEqual(board.repo_name("git@github.com:org/math.git"),"org/math")
 
+	def test_lost_draft_response_only_recovers_a_unique_matching_pr(self):
+		Plan = dict(config=self.Config,action="draft",title="上界",body="a\nb",number=0,
+			head="a"*40,base="b"*40,source="fork/math",ref="fork:branch")
+		Item = dict(self.Item,**{"headRefName":"branch","headRepository":{"nameWithOwner":"fork/math"},
+			"isDraft":True,"author":{"login":"reader"},"title":"上界","body":"a\r\nb","url":"https://github.com/org/math/pull/4"})
+		Found = {"drafts":{"nodes":[Item],"pageInfo":{"hasNextPage":False}}}
+		with patch.object(board,"perform",side_effect=ValueError("timeout")) as Send, \
+			patch.object(board,"verify",return_value=Found) as Read:
+			Accepted = board.send(self.Store,Plan)
+			self.assertEqual(Accepted,dict(action="draft",number=4,url=Item["url"]))
+			self.assertEqual(board.send(self.Store,Plan),Accepted)
+			self.assertEqual((Send.call_count,Read.call_count),(1,1))
+			for Change in (dict(isDraft=False),dict(author=None),dict(title="X"),dict(body="X"),
+				dict(headRefOid="c"*40),dict(headRefName="other"),dict(baseRefOid="d"*40),
+				dict(baseRefName="next"),dict(baseRef=None),dict(headRepository=None)):
+				Found["drafts"]["nodes"] = [dict(Item,**Change)]
+				with self.assertRaises(ValueError):
+					board.recover_draft(Plan)
+			for Nodes in ([],[Item,Item]):
+				Found["drafts"]["nodes"] = Nodes
+				with self.assertRaises(ValueError):
+					board.recover_draft(Plan)
+			Found["drafts"].update(nodes=[Item],pageInfo=dict(hasNextPage=True))
+			with self.assertRaisesRegex(ValueError,"不重复发送"):
+				board.send(self.Store/"other",Plan)
+			with self.assertRaisesRegex(ValueError,"不重复发送"):
+				board.send(self.Store/"other",Plan)
+			self.assertEqual(Send.call_count,2)
+
 	def test_fork_validation_and_pin(self):
 		def info(Key):
 			return dict(target=dict(oid=Key*40))

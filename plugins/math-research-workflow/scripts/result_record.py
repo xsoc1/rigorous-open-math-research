@@ -14,6 +14,7 @@ LINKS = {"question":("所属问题","相关工作"),"related":("相关结果","�
 LABELS = dict(strict="严格核验",external="依赖外部假设",partial="部分核验",
 	pending="待复核",none="未形式化",stale="需重核",withdrawn="已撤回")
 TECHNICAL = {"build","lean","axioms","review","readback"}
+REVIEW_SOURCES = {"review/definitions.txt":"盲读定义","review/references.md":"对照原文"}
 
 
 def signature(Row):
@@ -70,6 +71,44 @@ def check(Test):
 		raise ValueError("证据与登记范围不符")
 
 
+def review_sources(Packet):
+	"""Only the two public slots in a sealed submission, never paths from a local plan."""
+	check(isinstance(Packet,dict))
+	Names = Packet.get("review_sources",[])
+	check(isinstance(Names,list) and len(Names)<=2)
+	Seen = set()
+	for Name in Names:
+		check(isinstance(Name,str))
+		Slot = Name.removeprefix("evidence/")
+		check(Slot in REVIEW_SOURCES and Slot not in Seen)
+		Seen.add(Slot)
+		Digest = Packet["files"][Name]
+		state.require_hash(Digest)
+		yield Name,REVIEW_SOURCES[Slot],Digest
+
+
+def attach_review_sources(Root, Row):
+	"""Bind the published excerpts next to LEAN.json, or their exact registered copies."""
+	from reading_materials import local
+	if(not Row.get("formal")):
+		return
+	Files = Row["files"]
+	for Build in [F for F in Files if F["role"]=="build" and Path(F["path"]).name=="LEAN.json"]:
+		Packet = json.loads(local(Root,Build["path"]).read_bytes(),object_pairs_hook=modules.unique)
+		Folder = Path(Build["path"]).parent
+		for Name,Title,Digest in review_sources(Packet):
+			if(any(F["role"]=="source" and F["sha256"]==Digest for F in Files)):
+				continue
+			for Base in (Folder,Folder/"material"):
+				Rel = (Base/Name).as_posix()
+				Item = local(Root,Rel)
+				if(Item.is_file() and 0<Item.stat().st_size<=8_000_000 and state.file_hash(Item)==Digest):
+					Files.append(dict(path=Rel,role="source",locator=Title,sha256=Digest))
+					break
+			else:
+				raise ValueError("缺少本版"+Title+". 请把封装中的 material/"+Name+" 与 LEAN.json 一同交付.")
+
+
 def receipt(Row, Read):
 	"""Check an already sealed lean-submission/v1 packet, not a local build log."""
 	Spec = Row["formal"]
@@ -78,6 +117,8 @@ def receipt(Row, Read):
 	check(all(F["state"]=="same" for F in Files))
 	[Build] = [F for F in Files if F["role"]=="build" and F["path"].endswith("LEAN.json")]
 	Packet = Read(Build)
+	for _,_,Digest in review_sources(Packet):
+		check(any(F["role"]=="source" and F["sha256"]==Digest for F in Files))
 	Key, Name = Spec["root"], Spec["declaration"]
 	Root = Packet["roots"][Key]
 	External = Root["external_axioms"]
@@ -427,6 +468,7 @@ def main():
 			check(Item.is_file() and 0<Item.stat().st_size<=8_000_000)
 			Value = state.file_hash(Item)
 			check(F.setdefault("sha256",Value)==Value)
+		attach_review_sources(Root,Row)
 		bind(Row,Index)
 		Body = state.json_bytes(dict(Draft,**Row) if Modular else Legacy)
 		check(len(Body)<=1_000_000)

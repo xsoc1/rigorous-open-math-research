@@ -10,7 +10,7 @@ import {CitationNotice} from "./impact"
 type PR={repo:string,head:string,base:string,number:number,visibility:string,draft:boolean}
 export type ReviewSeed={pr:PR,selected:string[],goal:string,packet:string,raw:string}
 type Task={packet:string,selected:string[],pr:PR|null,titles:string[],goal:string}
-type Packet=Task & {attention?:{path:string,line:number,question:string}[],linkOnly?:Record<string,string>,inputs:string[],size:number,needs:number,authors:boolean}
+type Packet=Task & {attention?:{path:string,line:number,question:string}[],linkOnly?:Record<string,string>,excerpts?:Record<string,string>,inputs:string[],size:number,needs:number,authors:boolean}
 type TaskRow=Task & {count:number,created:number}
 type Choice={packet?:string,reportId?:string}
 type RecordPage={rows:TaskRow[],past?:Past,error?:string}
@@ -23,6 +23,18 @@ const tabs=[["send","准备送审",Send],["receive","核对报告",Inbox],["hist
 const goals:Record<string,string>={research:"研究稿",formal:"正式成果",strict:"严格核验"}
 const names:Record<string,string>={APPROVED:"通过",INCOMPLETE:"待补证",CHANGES_REQUIRED:"需修改",APPROVE:"批准",REQUEST_CHANGES:"请求修改",COMMENT:"仅评论"}
 function link(p:PR|null){return p?"https://github.com/"+p.repo+"/pull/"+p.number:""}
+
+function AttachedFiles({packet,api}:{packet:Packet,api:Actions})
+{
+	const labels=[...new Set(Object.values(packet.excerpts??{}))]
+	return <details className="co-files"><summary>随附 {packet.needs} 项前提 · {packet.inputs.length} 份原件 · {Math.ceil(packet.size/1024)} KB
+		{labels.length>0&&"，含"+labels.join("和")}</summary>
+		{packet.inputs.map(p=>{
+			const excerpt=packet.excerpts?.[p]
+			return <div key={p}>{excerpt&&<button className="link" onClick={()=>api.open(p)}>{excerpt}</button>}{p}</div>
+		})}
+	</details>
+}
 
 function ReviewRecord({past,fresh,choose,resume}:{past:Past,fresh:boolean,choose:(c:Choice)=>void,resume:()=>void})
 {
@@ -195,8 +207,7 @@ export function Collab({api,seed,revision}:{api:Actions,seed?:ReviewSeed,revisio
 				</details>
 				{pr&&<p>{pr.repo} #{pr.number} · {pr.base.slice(0,8)} → {pr.head.slice(0,8)} {pr.draft&&" · 草稿"}</p>}
 				{!packet&&selected.length>0&&!error&&(!url||pr)&&<small role="status">正在核对原件和直接前提…</small>}
-				{packet&&<details className="co-files"><summary>随附 {packet.needs} 项前提 · {packet.inputs.length} 份原件 · {Math.ceil(packet.size/1024)} KB</summary>
-					{packet.inputs.map(p=><div key={p}>{p}</div>)}</details>}
+				{packet&&<AttachedFiles packet={packet} api={api}/>}
 				<CitationNotice sources={packet?.linkOnly}/>
 				{!!packet?.attention?.length&&<details className="citation-notice">
 					<summary>送审前请核对 {packet.attention.length} 处原文</summary>

@@ -56,6 +56,44 @@ class ModuleTests(unittest.TestCase):
 		self.put("research/survey/"+K+".md",f"## 界 {K}\n\n[证明](#claim-{K}) 和 [记号](#sym-{K}).")
 		return notes.apply(self.Root,{"sync":["界 "+K]})
 
+	def test_review_excerpts_follow_the_exact_seal_into_the_desk_packet(self):
+		Prefix = modules.RESULTS+"Cycle/"
+		Folder = Prefix+"verification/"
+		Terms,Refs = "review/definitions.txt","review/references.md"
+		self.put(Prefix+"proof.md","Proof.")
+		self.put(Folder+"material/"+Terms,"def cycle := Nat")
+		self.put(Folder+Refs,"Definition used in the proof, p. 7.")
+		self.put(Folder+"private.txt","not for export")
+		Files = {Terms:state.file_hash(self.Root/Folder/"material"/Terms),Refs:state.file_hash(self.Root/Folder/Refs)}
+		# Excerpts are evidence inputs, not approvals. This fixture has no reviewed root.
+		self.put(Folder+"LEAN.json",dict(schema="lean-submission/v1",files=Files,review_sources=[Terms,Refs]))
+		self.put(Prefix+"claim.json",dict(id="Cycle",title="周期",text="The period is positive.",kind="lemma",
+			author_ids=["author"],needs=[],formal=dict(scope="fixture",root="Cycle",declaration="cycle_pos"),
+			files=[dict(role="proof",path=Prefix+"proof.md",locator="L1"),
+				dict(role="build",path=Folder+"LEAN.json",locator="roots.Cycle")]))
+		Args = [sys.executable,"-B",str(SCRIPTS/"result_record.py"),str(self.Root),"--bind","Cycle"]
+		Original = (self.Root/Folder/Refs).read_bytes()
+		self.put(Folder+Refs,"changed")
+		Failed = subprocess.run(Args,capture_output=True)
+		self.assertNotEqual(Failed.returncode,0)
+		self.assertNotIn("binding",json.loads((self.Root/Prefix/"claim.json").read_bytes()))
+		(self.Root/Folder/Refs).write_bytes(Original)
+		subprocess.check_call(Args,stdout=subprocess.DEVNULL)
+		View = self.op("review-preview",selected=["Cycle"],goal="strict")
+		self.assertEqual(View["excerpts"],{Folder+"material/"+Terms:"盲读定义",Folder+Refs:"对照原文"})
+		self.assertNotIn(Folder+"private.txt",View["inputs"])
+		self.assertEqual(set(View["inputs"]),set(View["excerpts"])|{Prefix+"proof.md",Folder+"LEAN.json"})
+		self.assertNotEqual(results.evidence(self.Root,results.catalog(self.Root),"Cycle")["Cycle"]["code"],"strict")
+		self.put(Folder+"material/"+Terms,"new definition")
+		with self.assertRaisesRegex(ValueError,"已变化"):
+			self.op("review-preview",selected=["Cycle"],goal="strict")
+
+	def test_untrusted_review_paths_cannot_request_arbitrary_project_files(self):
+		for Name in ("../private.txt","review/private.txt","/review/definitions.txt","review/../secret.md"):
+			with self.assertRaises(ValueError):
+				list(results.review_sources(dict(review_sources=[Name],files={Name:"0"*64})))
+		self.assertEqual(list(results.review_sources({})),[])
+
 	def test_opening_question_precedes_first_result(self):
 		def questions(Summary):
 			Snap = self.op("snapshot",summary=Summary,survey=True)

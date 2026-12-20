@@ -2,7 +2,7 @@
 
 [中文](README.md) | [Use and migration](docs/v2.0-guide.md) | [Implementation and validation](docs/v2.0-implementation-status.md)
 
-**[Download MathDesk 0.8.8 · Windows x64](https://github.com/xsoc1/rigorous-open-math-research/releases/download/mathdesk-v0.8.8/MathDesk.exe)** · [Release notes](https://github.com/xsoc1/rigorous-open-math-research/releases/tag/mathdesk-v0.8.8) · For personal research and study.
+**[Download MathDesk 0.8.9 · Windows x64](https://github.com/xsoc1/rigorous-open-math-research/releases/download/mathdesk-v0.8.9/MathDesk.exe)** · [Release notes](https://github.com/xsoc1/rigorous-open-math-research/releases/tag/mathdesk-v0.8.9) · For personal research and study.
 
 Use MathDesk to follow a claim to its proof, prerequisites and review evidence. Codex or another assistant can research, write and verify results in the same project.
 
@@ -42,6 +42,8 @@ For a [research handoff](plugins/math-research-workflow/skills/math-research-wor
 
 For a useful step buried in a proof, annotate the obstacle, move and locator on the original card. [Search by obstacle](plugins/manage-math-research-program/skills/manage-math-research-program/references/task-context.md) for up to three leads. Check the proof before citing a step separately or selecting it for a brief. [Example](plugins/math-research-workflow/assets/handoff/brief.json): when to revisit a failed cutoff.
 
+Expand the review package to inspect the definitions and source excerpts included with the proof. [Stage the shareable files](plugins/lean-verify/skills/lean-verify/references/v2-submission.md#carry-definitions-into-pr-review) once; new result records bind them automatically.
+
 ## Choose a component
 
 Components can be installed and used independently.
@@ -59,7 +61,7 @@ Example:
 
 ## Install plugins separately in Codex
 
-MathDesk 0.8.8 includes workflow `2.27.0`, rigorous `2.1.3`, manage `2.5.0` and [lean-verify](plugins/lean-verify/skills/lean-verify/references/v2-submission.md) `2.8.0`. Upgrade workflow and lean-verify together to save proofs and resume jobs. New projects require Git with `git init --initial-branch`.
+MathDesk 0.8.9 includes workflow `2.27.1`, rigorous `2.1.3`, manage `2.5.0` and [lean-verify](plugins/lean-verify/skills/lean-verify/references/v2-submission.md) `2.8.1`. Upgrade workflow and lean-verify together to save proofs and resume jobs. New projects require Git with `git init --initial-branch`.
 
 ```bash
 codex plugin marketplace add xsoc1/rigorous-open-math-research

@@ -88,6 +88,34 @@ class SubmissionTests(unittest.TestCase):
 		with self.assertRaises(ValueError):
 			self.prepare()
 
+	def test_public_definitions_travel_but_references_stay_out_of_blind_reading(self):
+		Review = self.Root/"stage/review"
+		Review.mkdir()
+		(Review/"definitions.txt").write_text("def point := Nat")
+		(Review/"references.md").write_text("Original reading, p. 7")
+		(self.Root/"private.txt").write_text("def privateNotation := Unit")
+		self.Plan["definitions"] = ["private.txt","stage/review/definitions.txt"]
+		with patch.object(gate,"checked_target",side_effect=self.stub):
+			Blind,_,Inputs,Staged,Summary,*_ = self.prepare()
+		self.assertEqual([I["path"] for I in Blind["inputs"] if I["role"]=="definitions"],self.Plan["definitions"])
+		self.assertIn("stage/review/references.md",Inputs)
+		self.assertEqual(Summary["review_sources"],["review/definitions.txt","review/references.md"])
+		self.assertNotIn("private.txt",Staged.values())
+		Preview = gate.prepare_inputs(self.Root,"plan",review,Preview=True)
+		self.assertTrue(any("review/definitions.txt" in Q["question"] for Q in Preview["attention"]))
+		del self.Plan["definitions"]
+		with patch.object(gate,"checked_target",side_effect=self.stub):
+			Blind,*_ = self.prepare()
+		self.assertEqual([I["path"] for I in Blind["inputs"] if I["role"]=="definitions"],["stage/review/definitions.txt"])
+		self.Plan["definitions"] = ["stage/./review/references.md"]
+		with self.assertRaisesRegex(ValueError,"not blind reading"):
+			self.prepare()
+		del self.Plan["definitions"]
+		for PathText in ("@review/definitions.txt","@./review/definitions.txt"):
+			self.Fact["body"] = PathText
+			with self.assertRaisesRegex(ValueError,"blind definitions"):
+				self.prepare()
+
 	def test_missing_fragments_and_unstaged_evidence(self):
 		for Fields in (dict(body="@missing.tex"), dict(evidence=["../source"])):
 			with self.assertRaises(ValueError):

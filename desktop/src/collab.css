@@ -31,7 +31,8 @@ label.co-row{cursor:pointer}
 .co-pr small{display:inline;margin-left:4px}
 .co details .inline,.co details input:not([type=checkbox]),.co details button{margin-block:8px}
 .co-files summary{font-size:14px;color:var(--muted);font-weight:450}
-.co-files div{font:13px/1.9 Consolas,monospace}
+.co-files div{font:13px/1.9 Consolas,monospace;overflow-wrap:anywhere}
+.co details.co-files button{margin:0 8px 0 0;font:inherit;color:var(--accent)}
 .co-offline{border-top:1px solid var(--rule);padding-top:15px;font-weight:600}
 .co-actions{margin-top:0}
 .co .co-actions .link{margin-left:auto}

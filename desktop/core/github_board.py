@@ -268,6 +268,26 @@ def perform(Plan):
 	return dict(number=Number,url=Read["html_url"],action=Action)
 
 
+def recover_draft(Plan):
+	"""Read once after an ambiguous write. Never POST another draft."""
+	Config = Plan["config"]
+	Ref = Plan["ref"].rsplit(":",1)[-1]
+	Rows = verify(Config,
+		"drafts:pullRequests(first:50,states:OPEN,headRefName:$topic,baseRefName:$base){"
+		"pageInfo{hasNextPage} nodes{number url isDraft author{login} title body headRefName "
+		"headRepository{nameWithOwner} "+PINS+"}}",
+		dict(topic=Ref,base=Config["base"]),",$topic:String!,$base:String!")["drafts"]
+	Hits = [R for R in Rows["nodes"] if (R.get("headRepository") or {}).get("nameWithOwner","").casefold()==Plan["source"].casefold()]
+	ensure(not Rows["pageInfo"]["hasNextPage"] and len(Hits)==1,"未能唯一定位原草稿")
+	R = Hits[0]
+	ensure(R["isDraft"] and (R["author"] or {}).get("login")==Config["account"] and
+		R["headRefName"]==Ref and R["headRefOid"]==Plan["head"] and R["baseRefName"]==Config["base"]
+		and ((R["baseRef"] or {}).get("target") or {}).get("oid")==Plan["base"] and R["baseRefOid"]==Plan["base"]
+		and R["title"]==Plan["title"] and (R["body"] or "").replace("\r\n","\n")==Plan["body"].replace("\r\n","\n"),
+		"草稿的作者、正文或版本不符")
+	return dict(number=R["number"],url=R["url"],action="draft")
+
+
 def send(Home, Plan):
 	Record = Home/"outgoing"/(state.digest(state.json_bytes(Plan))+".json")
 	with state.writer_lock(Home/"write.lock"):
@@ -279,7 +299,12 @@ def send(Home, Plan):
 		try:
 			Result = perform(Plan)
 		except (ValueError,OSError,KeyError) as Error:
-			raise ValueError(str(Error)+"；请先在 GitHub 核对实际状态") from Error
+			if(Plan["action"]!="draft" or "限流" in str(Error)):
+				raise ValueError(str(Error)+"；请先在 GitHub 核对实际状态") from Error
+			try:
+				Result = recover_draft(Plan)
+			except (ValueError,OSError,KeyError,TypeError) as Failure:
+				raise ValueError(str(Error)+"；未确认同版草稿，请在 GitHub 核对，不重复发送") from Failure
 		state.atomic_write(Record,state.json_bytes(Result))
 		return Result
 

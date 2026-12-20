@@ -41,6 +41,8 @@ research/survey/
 
 `needs` 只放真正使用的命题编号. 例示、归属和修订放 `links`. 可在同一记录放 `materials` (path、group、title、usage, 隐含本命题) 和 `research` (同旧索引中的 topics、sources、symbols). 跨项使用已定义记号直接引用其键. 同一文献的阅读关联可以合并, 同编号异文、同一键重复定义或同路径用途冲突须先核实. 仅补一项的阅读关联可用 `link`, 不重绑证明. 交付正式结果前按现有 [Lean 与复核规则](research-standards.md)取得完整证据; 草稿、编译通过或合并都不提升等级. 改变已绑定的结论、证明或复核证据须另立版本.
 
+独立审阅前, 把获准转交的定义放在待交付稿的 `review/definitions.txt`, 所引原文或待比较的旧陈述连同出处放在 `review/references.md`. 盲读只看前者和类型. 只带实际用到的片段. 登记时将 `review/` 与 `LEAN.json` 一起保留, 用下方的 `--bind` 自动关联, 在“准备送审”中核对原件. 不能转交的材料留在本机, 另找有访问权的审阅人.
+
 ## 只改受影响的综述节
 
 整合人维护 `docs/living-survey.md` 的总题和导言、共享主线及前沿. 既有小节保留. 新小节放 `research/survey/`, 以短前缀控制排序, 标题不得重复. 仍用 [原有链接写法](living-research.md), 如 `[两组的估计](#claim-Pair)`. 先核对正文和实际前提, 对本节提交 `{"sync":["两组的计数"]}`. 不使用全书 `*` 代替阅读. 在已安装工作流目录运行:

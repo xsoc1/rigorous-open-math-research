@@ -1,5 +1,11 @@
 # Release history
 
+## 2.8.1 (2026-12-20)
+
+Carry shareable definitions and comparison sources from the staged submission
+to the review package. Definition-only material stays separate from references
+and proof text. Pair with workflow 2.27.1.
+
 ## 2.8.0 (2026-12-20)
 
 Include the exact goal and conditions, or the statements a counterexample

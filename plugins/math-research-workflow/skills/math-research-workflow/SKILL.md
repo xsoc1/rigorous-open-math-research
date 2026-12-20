@@ -61,6 +61,7 @@ For [contributions](references/topic-pr.md) use separate results and chapters wi
 for drafts and their actual review scope. Submit mathematics
 only through `$lean-verify`'s seal: a theorem per claim, disclosed external
 axioms, blind readback and independent citation and coverage review.
+Keep staged `review/` excerpts next to `LEAN.json` when binding a result.
 
 For audits, formal comparison and corrections use [isolated review](references/v2-verification-loop.md):
 fresh reviewers, minimal frozen inputs, no inherited context or verdicts.

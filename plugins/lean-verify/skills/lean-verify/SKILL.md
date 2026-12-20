@@ -33,6 +33,8 @@ fresh reviewer must check the intended mathematics, every cited premise and
 library search, and coverage of the complete material. No inherited author
 context or self-approval. Missing evidence or review leaves a draft.
 
+Stage shareable definitions in `review/definitions.txt` and original excerpts in
+`review/references.md`. Only definitions go to blind reading.
 Seal only reviewed bytes. Keep each root's actual axiom closure; cite each
 external premise at its original version and locator. Use the generated
 appendix. Separate strict, relative and partial coverage; builds are not reviews.

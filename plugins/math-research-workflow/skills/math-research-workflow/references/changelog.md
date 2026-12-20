@@ -1,5 +1,10 @@
 # Release history
 
+## 2.27.1 (2026-12-20)
+
+Bind staged definitions and comparison excerpts with a sealed claim. The same
+versions accompany its direct and downstream reviews. Pair with lean-verify 2.8.1.
+
 ## 2.27.0 (2026-12-20)
 
 Optional routes map a conditional claim to its goal, open inputs and applicability

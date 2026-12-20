@@ -89,6 +89,23 @@ explicitly. The seal copies only staged files plus the index and receipt;
 retain the full runs and bundles for rechecking. Every staged file goes
 to the comparison reviewer, including prose and maps.
 
+### Carry definitions into PR review
+
+When a reviewer needs a definition or an earlier statement, put just the
+shareable excerpt alongside the staged brief (inside `evidence/` in an offline
+export). Keep attribution, version, locator and any required license.
+
+- `review/definitions.txt`: exact formal definitions only. It joins blind
+  readback automatically. Keep claims, intended meanings and proof text out.
+- `review/references.md`: the comparison statements and cited originals.
+  Only comparison and subsequent review receive this file.
+
+Keep this small `review/` folder beside `LEAN.json`, or retain the complete
+seal with `material/`. On a new result, `result_record.py --bind` includes these
+exact files as sources. A registered byte-identical source works too.
+The plan's ordinary out-of-stage `definitions` remain local. If redistribution
+is not allowed, provide a source location and arrange review with access.
+
 ### Supplement a paper
 
 If a review finds an extra assertion, leave the original sources, target list

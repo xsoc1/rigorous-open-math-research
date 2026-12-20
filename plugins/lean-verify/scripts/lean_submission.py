@@ -273,8 +273,28 @@ def prepare_inputs(Project, PlanFile, Review, Preview=False):
 	Relative = BriefPath.relative_to(Folder)
 	Base = Path("evidence") if Relative.parts[0] == "evidence" else Path(".")
 	check_material(Brief, Stage, Base)
+	# Only material explicitly placed in the shareable stage can travel to a PR.
+	Terms = (Base / "review/definitions.txt").as_posix()
+	Refs = (Base / "review/references.md").as_posix()
+	Shared = [N for N in (Terms, Refs) if N in Stage]
 	def fragment(Value):
 		return (Base / Value.strip()[1:]).as_posix()
+	Definitions = list(dict.fromkeys(Lib.relative(Project,Review.bound_path(Project,N))
+		for N in Plan.get("definitions",[])))
+	if(Terms in Stage):
+		require(Relative.as_posix()!=Terms and
+			all(Terms not in Locations for Locations in Plan.get("proofs",{}).values()) and
+			all(not Value.startswith("@") or fragment(Value)!=Terms for Node in [Brief,*Facts]
+				for Key in ("body","statement","references","result","idea","routes","decision")
+				if (Value:=Node.get(Key,"").strip())), "blind definitions cannot contain the paper")
+		if(Stage[Terms] not in Definitions):
+			Definitions.append(Stage[Terms])
+	for Name in Shared:
+		Raw = include(Stage[Name], "submitted material")
+		require(0 < len(Raw) <= 8_000_000 and Raw.decode("utf-8-sig").strip() and b"\0" not in Raw,
+			"expected a nonempty UTF-8 review excerpt: "+Name)
+	if(Refs in Stage):
+		require(Stage[Refs] not in Definitions,"review/references.md is for comparison, not blind reading")
 	def reviewed_text(Value):
 		if(not Value.strip().startswith("@")):
 			return Value
@@ -305,7 +325,11 @@ def prepare_inputs(Project, PlanFile, Review, Preview=False):
 		for Key, Item in Plan.get("citations",{}).items():
 			for Role in ("confirmation","search"):
 				require(include(Item[Role], Role).strip(), Key + ": empty " + Role)
-		Sources = {Name:include(Name,"definitions").decode("utf-8-sig") for Name in Plan.get("definitions",[])}
+		Sources = {Name:include(Name,"definitions").decode("utf-8-sig") for Name in Definitions}
+		SharedText = Sources.get(Stage.get(Terms))
+		if(any(Text!=SharedText for Text in Sources.values())):
+			Attention.append(dict(path=Plan["stage"],question=
+				"有盲读定义未随稿交付. 允许转交的定义请放到稿件的 review/definitions.txt, 对照原文放到 review/references.md."))
 		if("catalog" in Plan):
 			Checks = workflow().manuscript_checks
 			for Name, Locs in Lines.items():
@@ -395,7 +419,7 @@ def prepare_inputs(Project, PlanFile, Review, Preview=False):
 		"or misleading claims of unconditional closure. Check how all cited axioms are used. "
 		"Check that supplied Lean sources are the actual verified versions, not unrelated snapshot files."))
 	BlindInputs = []
-	for Name in Plan.get("definitions", []):
+	for Name in Definitions:
 		require(not include(Name, "definitions").rstrip().endswith(b":="), "definition ends at :=; include its body: " + Name)
 		BlindInputs.append(dict(Files[Lib.relative(Project, Lib.inside(Project, Name))], role="definitions"))
 	def sheet(Data, Role):
@@ -428,6 +452,8 @@ def prepare_inputs(Project, PlanFile, Review, Preview=False):
 	Blind = dict(kind="formal-readback", author_ids=Authors, inputs=BlindInputs,
 		claims=[dict(id=str(I), declaration=V["declaration"]) for I, V in enumerate(Formal, 1)])
 	Summary = dict(roots=Roots, citations=External, status="LEAN_WITH_EXTERNAL_AXIOMS" if External else "LEAN_STRICT")
+	if(Shared):
+		Summary["review_sources"] = Shared
 	if("catalog" in Plan):
 		Summary["catalog_goal"] = Brief["goal"]
 	if(Pins):
@@ -461,6 +487,9 @@ def coverage_page(Summary, Lang):
 	for Key, Row in Summary["roots"].items():
 		Names = ", ".join(map(code, Row["external_axioms"])) or tr("无", "None")
 		Lines.append(f"{Key} | {code(Row['declaration'])} | {Names}")
+	if(Summary.get("review_sources")):
+		Lines.extend(["",tr("随同 LEAN.json 交付: ","Keep with LEAN.json: ")+", ".join(
+			"["+N+"](material/"+N+")" for N in Summary["review_sources"])])
 	Declarations = {D["declaration"]:D for D in Summary["declarations"]}
 	Lines.extend(["",tr("## 复核附录 · 传递公理闭包","## Review appendix · transitive axiom closure"),""])
 	for Key, Root in Summary["roots"].items():

@@ -2,7 +2,7 @@
 
 [English](README_EN.md) | [使用与迁移](docs/v2.0-guide.md) | [实施与验证](docs/v2.0-implementation-status.md)
 
-**[下载 MathDesk 0.8.8 · Windows x64 单文件版](https://github.com/xsoc1/rigorous-open-math-research/releases/download/mathdesk-v0.8.8/MathDesk.exe)** · [版本说明](https://github.com/xsoc1/rigorous-open-math-research/releases/tag/mathdesk-v0.8.8) · 仅供个人研究学习使用.
+**[下载 MathDesk 0.8.9 · Windows x64 单文件版](https://github.com/xsoc1/rigorous-open-math-research/releases/download/mathdesk-v0.8.9/MathDesk.exe)** · [版本说明](https://github.com/xsoc1/rigorous-open-math-research/releases/tag/mathdesk-v0.8.9) · 仅供个人研究学习使用.
 
 用 MathDesk 阅读数学项目, 从命题追到证明、直接前提和复核依据. 也可以让 Codex 或其他助手在同一项目中调研、写作和核验.
 
@@ -42,6 +42,8 @@
 
 一段证明里的技巧, 先在原卡批注障碍、操作和位置. 后续研究可[按障碍找回](plugins/manage-math-research-program/skills/manage-math-research-program/references/task-context.md)至多三条线索, 核对原文后再单独建卡或选入交付简报. [示例](plugins/math-research-workflow/assets/handoff/brief.json)说明一种失败的截断方法何时值得再试.
 
+送审时展开原件清单, 可先核对随附的术语定义和所引原文. [整理可分享的附件](plugins/lean-verify/skills/lean-verify/references/v2-submission.md#carry-definitions-into-pr-review)后, 登记新命题即可一并绑定, 无需重复选取.
+
 ## 选择组件
 
 四个组件可以分别安装和调用, 无须强制串联.
@@ -61,7 +63,7 @@
 
 ## 在 Codex 中单独安装插件
 
-MathDesk 0.8.8 内置工作流 `2.27.0`、数学论证 `2.1.3`、项目管理 `2.5.0` 和 [Lean 核验](plugins/lean-verify/skills/lean-verify/references/v2-submission.md) `2.8.0`. 使用 Lean 保存证明或接续任务时, 请将工作流和 Lean 插件一起升级.
+MathDesk 0.8.9 内置工作流 `2.27.1`、数学论证 `2.1.3`、项目管理 `2.5.0` 和 [Lean 核验](plugins/lean-verify/skills/lean-verify/references/v2-submission.md) `2.8.1`. 使用 Lean 保存证明或接续任务时, 请将工作流和 Lean 插件一起升级.
 
 ```bash
 codex plugin marketplace add xsoc1/rigorous-open-math-research
