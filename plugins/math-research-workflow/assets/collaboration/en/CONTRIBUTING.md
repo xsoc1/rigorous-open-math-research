@@ -17,6 +17,7 @@ With `research/modules.json`, add one `research/results/<ID>/claim.json`, `proof
 | Change | What the reviewer needs |
 | --- | --- |
 | Literature, documentation or tools | Source, change, checks run and whether any mathematical conclusion changes. |
+| Route proposal | Goal, idea, joint conditions and a first test. Record decisions by version and credit later uses with `source`. Merging gives no proof grade. |
 | Research draft | Full statement, argument so far, first gap and specific question. Keep unresolved work in draft; do not use it as a premise. |
 | Formal result | Proof location, direct premises, citations and axioms, Lean coverage of every assertion, independent blind readback and coverage review. Strict verification admits no additional mathematical axioms. |
 | Correction | Original version, counterexample or error location, affected users and scope of rechecking. Suspend disputed reuse and retain earlier evidence. |

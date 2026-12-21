@@ -1,6 +1,6 @@
-# MathDesk 0.8.11 · Windows 数学研究台
+# MathDesk 0.8.12 · Windows 数学研究台
 
-**[下载 MathDesk 0.8.11 · Windows x64](https://github.com/xsoc1/rigorous-open-math-research/releases/download/mathdesk-v0.8.11/MathDesk.exe)** · [0.8.11 版本说明](https://github.com/xsoc1/rigorous-open-math-research/releases/tag/mathdesk-v0.8.11) · 仅供个人研究学习使用.
+**[下载 MathDesk 0.8.12 · Windows x64](https://github.com/xsoc1/rigorous-open-math-research/releases/download/mathdesk-v0.8.12/MathDesk.exe)** · [0.8.12 版本说明](https://github.com/xsoc1/rigorous-open-math-research/releases/tag/mathdesk-v0.8.12) · 仅供个人研究学习使用.
 
 直接运行这一个文件, 即可离线阅读内置示例或打开已有项目. 从 0.8.5 或更早版本升级时, 先右键托盘图标选 **退出 MathDesk**, 再用下载的 EXE 替换原文件. 从 0.8.6 起, 可在软件内更新到后续正式版.
 
@@ -50,7 +50,7 @@
 
 首次启动将版本文件释放到 `%LOCALAPPDATA%\MathDesk\bin`, 更新后的公开资料在同级 `public` 目录. 本地项目和独立工作区不会随 EXE 复制. 使用 Windows 10/11 x64 的 WebView2 和 .NET Framework 4.8. 自带隔离 Python、PyYAML 和备用 MinGit; 优先用现有 Git. GitHub 操作另需用户授权的 gh, 编译证明另需相应版本 Lean/Lake. 运行程序不需要安装 Node 或 Rust.
 
-[项目许可及适用范围](https://github.com/xsoc1/rigorous-open-math-research/tree/mathdesk-v0.8.11#许可与来源)见仓库首页. 程序包同时附带 LICENSE 和 LICENSE-LEGACY-MIT. 第三方组件保留原许可, 见随包 third-party.txt、runtime/LICENSE.txt 及 git/LICENSE.txt. [MinGit 上游和源码](https://github.com/git-for-windows/git/releases/tag/v2.56.1.windows.2)与[构建脚本](https://github.com/git-for-windows/build-extra). 研究地图移植自 [math-notes 的绘图实现](https://github.com/xsoc1/math-notes/blob/46e9960/.github/pages/graph.js), 只使用当前项目的命题与实际登记的关系.
+[项目许可及适用范围](https://github.com/xsoc1/rigorous-open-math-research/tree/mathdesk-v0.8.12#许可与来源)见仓库首页. 程序包同时附带 LICENSE 和 LICENSE-LEGACY-MIT. 第三方组件保留原许可, 见随包 third-party.txt、runtime/LICENSE.txt 及 git/LICENSE.txt. [MinGit 上游和源码](https://github.com/git-for-windows/git/releases/tag/v2.56.1.windows.2)与[构建脚本](https://github.com/git-for-windows/build-extra). 研究地图移植自 [math-notes 的绘图实现](https://github.com/xsoc1/math-notes/blob/46e9960/.github/pages/graph.js), 只使用当前项目的命题与实际登记的关系.
 
 ## GitHub
 
@@ -194,6 +194,14 @@
 “归约已复核”说明核对过从这些条件推出目标的论证. 一项实例说明这条路线适用于某个对象; 主问题的范围是否全部覆盖, 仍要看最终证明. 受反例影响的路线单列, 其余路线和已经证明的条件定理仍可查阅.
 
 原项目可以直接查看已有的前沿与主线成果. 若要让工作台识别多条充分路线, 请合作者按[拆题约定](../plugins/math-research-workflow/skills/math-research-workflow/references/topic-pr.md#可核验的拆题)在对应命题处写一次即可.
+
+## 路线提案与证明组装
+
+在 **研究贡献 → 路线提案 → 提出路线** 选择问题, 写明思路、共同条件和第一项检验. 条件可从项目选取, 也可逐行写新陈述. 有原作者或讨论链接时请署名. 能从 Git 查到的首次提交者单独显示. 保存写入当前项目, 通过工作分支和 PR 分享.
+
+- **采纳、搁置、指定替代路线**: 写一句理由, 可回查处理记录. 改变原目标或条件的表述后重新判断. 采纳不表示已证.
+- **登记引用**: 把真正使用该思路的成果关联回来, 不改变证明前提. 点条件旁的“邀请协作”可预填 GitHub 议题, 预览确认后才发送. 未连接仓库时可复制条件.
+- **交付核对 → 证明组装**: [已固定目标](../plugins/math-research-workflow/skills/math-research-workflow/references/harness.md#assemble)会列出可用证明和缺口. “准备组装证明”只在本机产生可检查的稿件和 Lean 候选, 供外部助手接续. 只有结论本身通过整项核验、盲读和独立比对, 才按实际公理范围显示为已核验.
 
 ## 从一项声明跳到证明
 

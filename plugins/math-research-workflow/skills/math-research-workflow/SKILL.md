@@ -18,16 +18,17 @@ Answer one-off questions directly. Assessment alone needs no setup or edits.
   coverage report](references/harness.md#batch-review) as saved. Resume the current
   item; respect an existing host queue.
 
-**Long research:** choose methods freely. On meaningful changes [update the
-frontier and living survey](references/living-research.md): what follows,
-what is missing? Integrate related work into complete proofs.
-Cite sources and notation in the survey. On resumption or a blocker look for
-new leads, check originals and trace corrections. No per-turn logging.
+Choose methods freely. On substantive changes [update the frontier and
+living survey](references/living-research.md). Integrate related proofs.
+Cite sources and notation in the survey. At blockers or resume,
+check new leads, originals and corrections. No per-turn logging.
 
-**Maintain the [map](references/topic-pr.md#可核验的拆题) as you save**, solo or shared.
-Save goal, joint conditions and a test or example in `route` (`proposed_route` for an open plan). Link counterexamples by `refutes` to the exact statement they disprove.
-A failed approach is not a refutation. On change check `brief --claim ID` for
-affected routes and survey sections. Only actual proof inputs go in `needs`.
+[Map](references/topic-pr.md#可核验的拆题) durable routes as saved: goal, joint
+conditions, test. [Credit ideas](references/harness.md#proposal) via
+`proposed_route` and `source`; use `route` for reductions. Point `refutes` at
+the exact statement disproved. Reserve `needs` for proof inputs. Recheck affected
+work with `brief --claim ID`. [Assemble](references/harness.md#assemble) only
+pinned goals; independently verify the new proof.
 
 For novelty or open status [check sources](references/project-start.md#survey-before-solving):
 papers, GitHub and proof registries separately. A miss cannot establish novelty.

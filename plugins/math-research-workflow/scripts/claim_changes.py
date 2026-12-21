@@ -54,6 +54,10 @@ def change_tags(A, B, Paths):
 			Tags.append(Label)
 	if(A.get("reduction")!=B.get("reduction") or A.get("route")!=B.get("route")):
 		Tags.append("拆题与适用条件")
+	if(A.get("contribution")!=B.get("contribution") or A.get("proposal",{}).get("uses")!=B.get("proposal",{}).get("uses")):
+		Tags.append("路线采纳与署名")
+	if(A.get("assembly")!=B.get("assembly")):
+		Tags.append("组装目标")
 	if(A.get("challenges")!=B.get("challenges")):
 		Tags.append("反例针对的陈述")
 	if(set(A["needs"])!=set(B["needs"])):

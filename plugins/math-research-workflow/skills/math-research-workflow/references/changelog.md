@@ -1,5 +1,11 @@
 # Release history
 
+## 2.30.0 (2026-12-21)
+
+Record credited route proposals and versioned decisions without changing proof
+grades. Prepare fixed proof applications and conjunctions on demand or as
+related results are saved. Pair with lean-verify 2.10.0 and MathDesk 0.8.12.
+
 ## 2.29.0 (2026-12-21)
 
 Prepare registered manuscripts from existing targets and proof locations. Delivery

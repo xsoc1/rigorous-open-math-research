@@ -300,6 +300,12 @@ def records(Data, CheckPath=None):
 			if(Field not in Record or ("route" in Record and "proposed_route" in Record)):
 				raise ValueError(Key+" · open 用 proposed_route, 条件命题用 route, 仅写一处")
 			Row["route"] = Record[Field]
+		if("contribution" in Record and Row["kind"]!="withdrawn"):
+			check(Row["kind"]=="open" and "proposed_route" in Record)
+			Row["contribution"] = Record["contribution"]
+		if("assembly" in Record and Row["kind"]!="withdrawn"):
+			import proof_assembly
+			Row["assembly"] = proof_assembly.contract(Record,Record["assembly"])
 		if("interface" in Record):
 			from claim_changes import interface
 			Row["interface"] = interface(Record)
@@ -309,6 +315,13 @@ def records(Data, CheckPath=None):
 	if(any("route" in R or R["kind"]=="counterexample" for R in Out)):
 		import research_routes
 		research_routes.bind(Out)
+		if(any(R["kind"]=="open" and "route" in R for R in Out)):
+			import route_credit
+			route_credit.annotate(Out)
+			Suggestions = {N["id"] for N in Out if "proposal" in N}
+			for R in Out:
+				if(Suggestions.intersection(R["needs"])):
+					raise ValueError("路线提案不能作为证明前提，请用 source 登记思路来源")
 	return Out
 
 
@@ -352,7 +365,7 @@ def resolve(Root, Rows, Checked):
 			Active.add(Key)
 			if(Node["kind"] == "withdrawn"):
 				Row["issues"].append(Key+" 已撤回, 暂停引用")
-			if(not Node["files"]):
+			if(not Node["files"] and (Key!=Row["id"] or not Node.get("proposal") and Node["kind"]!="question")):
 				Row["issues"].append(Key+" 未登记原件")
 			if(Node["gap"]):
 				Row["issues"].append(Key+" · "+Node["gap"])
@@ -501,6 +514,10 @@ def main():
 		Info = evidence(Root,Data,Args.bind)[Args.bind]
 		state.atomic_write(Target,Body,Old)
 	print("Bound draft: "+Args.bind)
+	if(any(R.get("assembly") for R in Index.values())):
+		import proof_assembly
+		for Status in proof_assembly.hints(Root,Index,Args.bind,Generate=True):
+			print("组装: "+json.dumps(Status,ensure_ascii=False))
 	if("tier" in Info):
 		A = Info["appendix"]
 		print(Info["tierLabel"]+" · Lean: "+Info["label"]+" · 独立核验报告 "+str(len(A["reports"]))+" · 文字复核 "+str(len(A["reviews"]))+

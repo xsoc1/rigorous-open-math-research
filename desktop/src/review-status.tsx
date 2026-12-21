@@ -1,12 +1,14 @@
 import {useEffect,useState} from "react"
-import {Actions,call,Claim} from "./model"
+import {Markdown} from "./read"
+import {Actions,call,Claim,RouteCredit,Reduction} from "./model"
 import type {Config,Item} from "./board"
 import {AppendixButton,Tier} from "./evidence"
 import "./review-status.css"
 
 type Step={state:string,action:string,blocked:string[],parts:string[],listed:number,
 	unbound?:string[],invalid?:string[],conflicts?:string[],missing?:string[]}
-type Proof=Pick<Claim,"id"|"title"|"issues"|"check">&{delivery?:Step,
+type Idea={text:string,credit:RouteCredit,reduction:Reduction,test?:string,submitter?:string,at?:string,url?:string}
+type Proof=Pick<Claim,"id"|"title"|"issues"|"check">&{delivery?:Step,proposal?:Idea,
 	inventory?:{listed:number,unlisted:string[],conflicts:string[],invalid:string[]}}
 type Record={key:string,rows?:Proof[],problem?:string}
 
@@ -32,12 +34,23 @@ type PanelProps={api:Actions,record:ReturnType<typeof useProofStatus>,head:strin
 export function ProofStatus(props:PanelProps)
 {
 	const {record,head}=props
+	const results=record.rows?.filter(r=>!r.proposal)||[]
+	const ideas=record.rows?.filter(r=>r.proposal)||[]
 	return <section className="pr-evidence" aria-label="命题的外部复核">
-		<div className="pr-evidence-head"><strong>外部复核</strong><small>本次改动 · {head.slice(0,9)}</small></div>
+		<div className="pr-evidence-head"><strong>{ideas.length&&!results.length?"路线提案":"外部复核"}</strong><small>本次改动 · {head.slice(0,9)}</small></div>
 		{record.problem?<div className="pr-unknown" role="alert">未能核对：{record.problem} <button className="link" onClick={record.reload}>重试</button></div>:
 			!record.rows?<small role="status">正在核对这版证明及复核依据…</small>:
 			!record.rows.length?<small>没有新增或受影响的交付命题。</small>:
-			<Preparation key={record.key} {...props} rows={record.rows}/>}
+			results.length>0&&<Preparation key={record.key} {...props} rows={results}/>}
+		{ideas.map(({id,proposal:p,title})=>p&&<details className="idea-pr" key={id}>
+			<summary>{title} · 路线提案</summary>
+			<small>{p.credit.by?"提出者 "+p.credit.by+" · ":""}{p.submitter?"提交者 @"+p.submitter+" · ":""}
+				{p.at?.slice(0,10)} · 不计入已证结果</small>
+			<h4>目标</h4><Markdown text={p.reduction.goal.text}/>
+			<h4>核心思路</h4><Markdown text={p.text}/>
+			<h4>所需条件</h4>{p.reduction.conditions.map(c=><Markdown key={c.id} text={c.text}/>)}
+			<h4>{p.test?"首个检验点":"适用实例"}</h4><Markdown text={p.test||p.reduction.example?.text||""}/>
+		</details>)}
 	</section>
 }
 

@@ -166,13 +166,14 @@ def brief(Root, Entries=(), *, Claim=None, Main=(), Checked=None, Rows=None):
 	if(not Focus):
 		Focus = next((R["id"] for R in Rows if R.get("formal") and R["id"] in Ids),None)
 	if(Focus):
-		Proofs = {F["path"] for Row in Rows if Row["id"]==Focus for F in Row.get("files",[]) if F["role"]=="proof"}
+		Row = next((R for R in Rows if R["id"]==Focus),None)
+		if(not Row):
+			raise ValueError("unknown claim: "+Focus)
+		Proofs = {F["path"] for F in Row.get("files",[]) if F["role"]=="proof"}
 		Batches = [dict(claim=K,count=G["count"],batch=G["batch"]) for K,G in Data["checked"].items()
-			if G.get("batch") and G.get("proof") in Proofs]
+			if G.get("batch") and (G.get("proof") in Proofs or assembly_copy(Root,Row,G))]
 		if(Batches and Checked is None):
 			Report["check_inputs"] = Batches
-		if(Focus not in [R["id"] for R in Rows]):
-			raise ValueError("unknown claim: "+Focus)
 		Report["desk_now"] = desk_now(Root,Rows,Focus,Checked)
 	return Report
 
@@ -194,6 +195,28 @@ def fresh(Root, Goal):
 				(K==Goal.get("proof") and state.file_hash(local(Root,K))==Goal["proof_sha256"])
 				for K,V in Goal["inputs"].items()))
 	except (OSError,ValueError):
+		return False
+
+
+def assembly_copy(Root, Row, Run):
+	"""Locate an author batch after staging, never transplant a grade between paths."""
+	if(not isinstance(Run,dict) or not str(Run.get("proof")).startswith(".research-state/assembly/")
+		or Run.get("claim")!=Row["id"] or not Row.get("binding") or Row.get("formal")):
+		return False
+	try:
+		Original = Run["proof"].removesuffix("proof.md")
+		Target = "research/results/"+Row["id"]+"/"
+		Source = "verification/Join"+Row["id"]+".lean"
+		Expected = {"proof.md":Run["proof_sha256"],"verification/targets.json":Run["target_list_sha256"]}
+		if(Run["targets"]!=Original+"verification/targets.json" or not fresh(Root,Run)):
+			return False
+		Expected[Source] = state.file_hash(local(Root,Original+Source))
+		if(state.file_hash(local(Root,Run["lean_project"]+"/"+Path(Source).name))!=Expected[Source]):
+			return False
+		return ({F["path"]:F.get("sha256") for F in Row["files"]}=={Target+N:H for N,H in Expected.items()}
+			and all(state.file_hash(local(Root,Target+N))==H for N,H in Expected.items())
+			and all(state.file_hash(local(Root,Original+N))==Expected[N] for N in ("proof.md","verification/targets.json")))
+	except (OSError,ValueError,KeyError,TypeError):
 		return False
 
 
@@ -225,7 +248,7 @@ def switch(Root, Args, Claim):
 def verifier():
 	Plugins = Path(__file__).resolve().parents[2]
 	if(Plugins.name=="math-research-workflow"):
-		return Plugins.parent / "lean-verify/2.9.0/scripts/lean_develop.py"
+		return Plugins.parent / "lean-verify/2.10.0/scripts/lean_develop.py"
 	return Plugins / "lean-verify/scripts/lean_develop.py"
 
 
@@ -288,7 +311,7 @@ def run(Root, Args):
 			Data.setdefault("revisions",[]).append(dict(previous=Current,reason=Reason))
 		if(Args.output):
 			if(not verifier().is_file()):
-				raise ValueError("run from math-research-workflow with its paired lean-verify 2.9.0; no compiler started")
+				raise ValueError("run from math-research-workflow with its paired lean-verify 2.10.0; no compiler started")
 			Output = Args.output.resolve()
 			if(Output.is_relative_to(Root) or Root.is_relative_to(Output)):
 				raise ValueError("use a separate evidence directory outside the research project")

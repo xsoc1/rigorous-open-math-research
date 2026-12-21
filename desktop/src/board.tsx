@@ -4,6 +4,7 @@ import {Actions,call} from "./model"
 import {Markdown,Modal} from "./read"
 import type {ReviewSeed} from "./collab"
 import "./board.css"
+import {Proposals} from "./proposals"
 import {CitationNotice,MathChange,type Variant} from "./impact"
 import {Activity,CheckResults,type Checks} from "./activity"
 import {Invite} from "./invite"
@@ -65,6 +66,9 @@ function MergeSummary({plan,select}:{plan:Plan,select:(method:string)=>void})
 export function Board({api,handoff,compareMerged,page}:{api:Actions,page:string,compareMerged:(n:number)=>void,handoff:(s:ReviewSeed|"independent")=>void})
 {
 	const {root,notify}=api
+	const [ideas,setIdeas]=useState(false)
+	const localIdeas=ideas&&page==="board"
+	const proposalCount=api.data.claims.filter(c=>c.proposal).length
 	const req=<T,>(op:string,args:object={})=>call<T>(root,"board-"+op,args)
 	const [status,load]=useState<Status>(),[config,connect]=useState<Config|null>(null),[repo,type]=useState(""),[found,inspect]=useState<Config>()
 	const activity=page==="activity", defaultFilter=page==="issues"?"议题":page==="board"?"PR":"全部"
@@ -108,7 +112,7 @@ export function Board({api,handoff,compareMerged,page}:{api:Actions,page:string,
 		return ()=>{live=false}
 	},[root])
 	useEffect(()=>{
-		if(!config||busy||form||unbind||diff)return
+		if(!config||busy||form||unbind||diff||localIdeas)return
 		const token=++sequence.current
 		let live=true,running=false,retries=0,paused=false
 		let timer:ReturnType<typeof setTimeout>
@@ -138,7 +142,7 @@ export function Board({api,handoff,compareMerged,page}:{api:Actions,page:string,
 		sync()
 		document.addEventListener("visibilitychange",sync)
 		return ()=>{live=false;clearTimeout(timer);document.removeEventListener("visibilitychange",sync)}
-	},[config,cursor,limit,tick,busy,!!form,unbind,!!diff])
+	},[config,cursor,limit,tick,busy,!!form,unbind,!!diff,localIdeas])
 	useEffect(()=>{choose(defaultFilter)},[defaultFilter])
 	useEffect(()=>{
 		if(!feed||activity||busy||form||items.length===0||items.some(i=>i.number===selected)||cursor&&!d||d&&matches(d,filter))return
@@ -214,16 +218,22 @@ export function Board({api,handoff,compareMerged,page}:{api:Actions,page:string,
 	const jobTitle=job?.preparation?"已交接给本机协调者":job?.problem?"需核对":job?.paused?"已暂停":job?.unchanged?"原件未变，未重复送审":job?.report?verdicts[job.report.verdict]:"待外部审阅"
 	return <div className="gb">
 		<div className="heading"><div><h1>{pages[page]}</h1>{config&&<Who c={config}/>}</div>
-			{config&&<div className="gb-actions">
+			{page==="board"&&<div className="gb-tabs">
+				<button aria-pressed={!localIdeas} onClick={()=>setIdeas(false)}>GitHub</button>
+				<button aria-pressed={localIdeas} onClick={()=>setIdeas(true)}>路线提案 · {proposalCount}</button>
+			</div>}
+			{config&&!localIdeas&&<div className="gb-actions">
 				{page!=="board"&&<button className="outline" disabled={busy||!!problem} onClick={()=>compose("issue")}><Plus/>新建议题</button>}
 				{page!=="board"&&<button className={page==="issues"?"primary":"outline"} disabled={busy||!!problem} onClick={()=>compose("proposal")}><MessageSquare/>研究提案</button>}
 				{(page!=="issues"||d&&!pull(d))&&<button className={page==="issues"?"outline":"primary"} disabled={busy||!!problem} onClick={()=>compose("draft")}><GitPullRequest/>发起草稿 PR</button>}
 			</div>}
 		</div>
-		<PurposeLine api={api} here={page}>{activity?"从提案、贡献和审阅记录中查看进度。选择一项，回到原讨论或证明。":page==="issues"?"用议题提出缺口或认领问题。需要共同选择路线时，再发研究提案。":"对照陈述、证明和前提的变化。修改原分支即可更新同一份 PR。"}</PurposeLine>
+		{!localIdeas&&<PurposeLine api={api} here={page}>{activity?"从提案、贡献和审阅记录中查看进度。选择一项，回到原讨论或证明。":page==="issues"?"用议题提出缺口或认领问题。需要共同选择路线时，再发研究提案。":"对照陈述、证明和前提的变化。修改原分支即可更新同一份 PR。"}</PurposeLine>}
 		{error&&!form&&!unbind&&<p className="alert" role="alert">{error}</p>}
 		{activity&&!config&&status&&<Activity api={api} jump={jump} more={()=>{}} limit={limit} busy={busy}/>}
-		{!status&&!error?<p role="status">正在读取项目连接…</p>:!config?<section className="panel gb-connect">
+		{localIdeas?<Proposals api={api} reviewer={config?.account} invite={config?(title,body)=>{
+			setIdeas(false);preview(undefined);fail("");edit({action:"issue",number:0,title,body,ref:""})
+		}:undefined}/>:!status&&!error?<p role="status">正在读取项目连接…</p>:!config?<section className="panel gb-connect">
 			<h2><Github/>连接 GitHub 仓库</h2>
 			<p>选择与这个文件夹对应的仓库。确认后，可查看讨论、认领问题和跟进合入进度。</p>
 			<div className="inline"><input aria-label="目标仓库" value={repo} onChange={e=>{type(e.target.value);inspect(undefined)}} placeholder="owner/repo 或 GitHub 仓库链接" disabled={busy}/>

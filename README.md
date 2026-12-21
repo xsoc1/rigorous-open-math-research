@@ -2,12 +2,13 @@
 
 [English](README_EN.md) | [使用与迁移](docs/v2.0-guide.md) | [实施与验证](docs/v2.0-implementation-status.md)
 
-**[下载 MathDesk 0.8.11 · Windows x64 单文件版](https://github.com/xsoc1/rigorous-open-math-research/releases/download/mathdesk-v0.8.11/MathDesk.exe)** · [版本说明](https://github.com/xsoc1/rigorous-open-math-research/releases/tag/mathdesk-v0.8.11) · 仅供个人研究学习使用.
+**[下载 MathDesk 0.8.12 · Windows x64 单文件版](https://github.com/xsoc1/rigorous-open-math-research/releases/download/mathdesk-v0.8.12/MathDesk.exe)** · [版本说明](https://github.com/xsoc1/rigorous-open-math-research/releases/tag/mathdesk-v0.8.12) · 仅供个人研究学习使用.
 
 用 MathDesk 阅读数学项目, 从命题追到证明、直接前提和复核依据. 也可以让 Codex 或其他助手在同一项目中调研、写作和核验.
 
 - **读一篇证明**: 双击 `MathDesk.exe`, 试读“环图的谱隙”, 或点“打开文件夹”选择已有项目. 从 0.8.5 或更早版本迁移, 须先退出托盘并替换一次 EXE. 此后可从左上角“检查更新 → 更新并重启”, 原工作区继续使用. [快速开始](desktop/README.md#开始阅读)
 - **还缺哪一步**: 点“研究地图 → 追踪主问题”, 切换不同问题, 悬停一条路线查看它需要的条件. 用“反例对照”核对原断言与反例. [把一条归约交给合作者](plugins/math-research-workflow/skills/math-research-workflow/references/topic-pr.md#可核验的拆题)
+- **只贡献思路**: 在[研究贡献 → 路线提案](desktop/README.md#路线提案与证明组装)写明目标、办法、条件和检验点. 有人接着证明时可回溯提出者. 条件齐备后可在交付核对准备组装稿, 再经 Lean 和独审验收.
 - **查一条结论的依据**: 打开“复核附录 → 核验对照”, 按数学陈述跳到本版证明. 同一篇文章补证时只单独核验新增目标, 整稿仍需独立复核.
 - **准备独审**: 在草稿 PR 查看哪些证明可先审、哪些还缺补充目标. 点[本机准备独审](desktop/README.md#委托审阅)把清单交给协调者, 再分别盲读和比对.
 - **协作**: [在本地完成, 通过草稿 PR 提议合入](plugins/math-research-workflow/skills/math-research-workflow/references/topic-pr.md). 在“协作动态”处理提案、退修和待审成果. 从变动的假设追到受影响的证明, 按需开启 GitHub 交付检查. 认领后把任务留给本机助手. 可通过 GitHub 邀请合作者审阅, 在 PR 上逐项核对外部复核等级和依据. 维护者可手动合并并快进本地主线. [比较与审阅](desktop/README.md#github)
@@ -64,7 +65,7 @@
 
 ## 在 Codex 中单独安装插件
 
-MathDesk 0.8.11 内置工作流 `2.29.0`、数学论证 `2.1.3`、项目管理 `2.5.0` 和 [Lean 核验](plugins/lean-verify/skills/lean-verify/references/v2-submission.md) `2.9.0`. 使用 Lean 保存证明或接续任务时, 请将工作流和 Lean 插件一起升级.
+MathDesk 0.8.12 内置工作流 `2.30.0`、数学论证 `2.1.3`、项目管理 `2.5.0` 和 [Lean 核验](plugins/lean-verify/skills/lean-verify/references/v2-submission.md) `2.10.0`. 使用 Lean 保存证明或接续任务时, 请将工作流和 Lean 插件一起升级.
 
 ```bash
 codex plugin marketplace add xsoc1/rigorous-open-math-research

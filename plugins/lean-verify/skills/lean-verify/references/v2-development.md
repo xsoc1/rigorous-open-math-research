@@ -13,7 +13,7 @@ module graph. Check every root against the original target, not an easier
 subgoal. A host should check definitional equality and binder structure, not
 reject a type only because Lean factored out an auxiliary proof.
 
-In a versioned Codex cache lean-verify 2.9.0 uses workflow 2.29.0 for atomic saves
+In a versioned Codex cache lean-verify 2.10.0 uses workflow 2.30.0 for atomic saves
 and durable jobs. Install the pair together. Source and DSH layouts continue
 to use the adjacent workflow component.
 
@@ -249,11 +249,15 @@ Recheck saved evidence when consuming it.
 
 For complex goals, `routes --graph GRAPH --root ID [--root-manifest MANIFEST]`
 delegates to `lean_routes.py`. Record typed leaves, reusable checked lemmas and
-AND/OR alternatives, then write a Lean application of the selected route as an
-ordinary candidate. Trial/save/verify the actual root declaration. Route
-readiness, closed leaves and cycles have the existing meanings; a missing root
-remains incomplete. There is no parallel workflow language or graph-based proof
-acceptance.
+AND/OR alternatives. For a fixed catalog target, use the workflow's
+`assemble --project P --claim Q --prepare` to construct a candidate.
+It feeds named proofs to `lean_routes.py --compose` on stdin. Applications
+take the listed arguments in order; packed premises and joint conclusions
+use right-associated `And.intro`. Intermediate statements stay explicit.
+Do not guess missing arguments or replace a requested type with an inferred
+one. Inspect the generated module, then verify the exact root, imports and
+axiom closure. Submit the combined manuscript through both independent
+reviews. Neither readiness nor a generated term approves anything.
 
 For checks that must survive an interrupted client:
 

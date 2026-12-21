@@ -12,6 +12,7 @@ import {Tier,AppendixButton} from "./evidence"
 import {Contract} from "./impact"
 import {Purpose,Relations,Review} from "./outcome"
 import {CheckQueue,ProgressNotes} from "./survey"
+import {AssemblyQueue} from "./proposals"
 
 function Status({row}:{row:Claim})
 {
@@ -304,6 +305,7 @@ export function Delivery({api}:{api:Actions})
 	const alerts=r?data.reading[r.id].alerts.filter((_,i)=>r.issues[i]!==r.id+" · "+r.gap):[]
 	return <div className="delivery">
 		<div className="heading"><h1>交付核对</h1><div className="inline"><button className="primary" disabled={busy||!r} onClick={output}><Download/>导出研究稿</button></div></div>
+		<AssemblyQueue api={api}/>
 		<CheckQueue api={api}/>
 		{!r?<p>先选择有原文的命题，或记录一份交接。</p>:<>
 			<Statement row={r} api={api} choose/>

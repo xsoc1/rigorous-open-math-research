@@ -27,6 +27,10 @@ def research(Root, Data, Full):
 			Routes = Info["routes"] = research_routes.outline(Rows,Info["affected"])
 			Info["goals"] = research_routes.roots(Routes,Info["frontier"])
 			Info["counterexamples"] = list(research_routes.objections(Rows,Info["affected"]))
+		if(any(R.get("assembly") for R in Rows)):
+			import proof_assembly
+			Info["assemblies"] = proof_assembly.outline(Root,Rows,Info["affected"])
+			Info["goals"] = list(dict.fromkeys([*Info.get("goals",[]),*(A["goal"] for A in Info["assemblies"])]))
 		# Raw discovery candidates stay with the agent. Keep the researcher's own citations.
 		Info["sources"] = {K:V for K,V in Info["sources"].items() if not (V.get("lead") and V["status"]=="lead")}
 		Info["revisit"] = []
@@ -42,6 +46,9 @@ def research(Root, Data, Full):
 	except (ValueError,OSError,TypeError,KeyError,AttributeError) as Error:
 		Data.pop("research",None)
 		Data["warnings"].append("研究综述或索引无法读取: "+str(Error))
+	# Compilation metadata is local. Do not send full Lean types with the reading index.
+	for Row in Rows:
+		Row.get("check",{}).pop("piece",None)
 	try:
 		Lean = lean_step.brief(Root,Main=Data.get("research",{}).get("main",[]),Checked=Rows)
 		Debt = []
@@ -144,6 +151,15 @@ def handle(Request, Cache):
 	Root = Path(Request["root"])
 	if(not Root.is_absolute() or not Root.is_dir()):
 		raise ValueError("项目位置不可访问. 请选择本地文件夹.")
+	if(Op=="route-origin"):
+		return versions.proposal_origin(Root,Request["claim"])
+	if(Op=="route-update"):
+		import research_routes
+		return research_routes.connect(Root,Request["map"])
+	if(Op=="assembly-prepare"):
+		import proof_assembly
+		harness.require_text(Request["version"],"version",64)
+		return proof_assembly.prepare(Root,Request["claim"],Request["version"])
 	if(Op.startswith("board-")):
 		import github_board
 		return github_board.dispatch(Root,Request,Cache)

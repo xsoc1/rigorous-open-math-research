@@ -6,13 +6,18 @@ import {Markdown} from "./read"
 import {Review} from "./outcome"
 import {Directions, Flow} from "./route-flow"
 import "./routes.css"
+import {AssemblyLine,Attribution,ProposalControls} from "./proposals"
 
 type View={api:Actions,hidden:boolean,locate:(id:string)=>void}
 
 function label(r:Route){
 	if(Object.keys(r.objections).length)return "存在反例，暂缓"
 	if(r.signals.length)return "有反例线索待核对"
-	if(r.proposed)return r.conditions.length+" 项条件 · 待论证"
+	if(r.proposed){
+		const p=r.contribution
+		const adoption=p?.stale?"待重评":p?.state==="adopted"?"已采纳":p?.state==="parked"?"已搁置":p?.state==="replaced"?"已取代":""
+		return (adoption?adoption+" · ":"")+r.conditions.length+" 项条件 · 待论证"
+	}
 	if(!r.verified)return "归约待审"
 	if(r.exampleIssues.length)return "适用实例有反例"
 	return [r.missing.length?r.missing.length+" 项条件待核":"",!r.sample?"适用性待核":""].filter(Boolean).join(" · ")||"待整合"
@@ -44,6 +49,7 @@ export function Trace({api,hidden,locate}:View){
 	const inputs=[...new Set(choices.flatMap(r=>r.conditions))]
 	const node=rows.get(path.at(-1)||"")
 	const current=node||rows.get(branch?.via)||focus
+	const assembly=book?.assemblies?.find(t=>t.goal===active)
 	const route=current&&routes.find(r=>r.via===current.id)
 	const showMap=!trail.length&&!picked&&!node&&(choices.length>0||topics.length>0&&resultIds.length>0)
 	function choose(id:string){
@@ -101,6 +107,7 @@ export function Trace({api,hidden,locate}:View){
 	function header(item:Claim){
 		return <>
 			<h2>{open(item.id)}</h2>
+			{item.proposal&&<Attribution api={api} row={item}/> }
 			{item.text&&<Markdown text={item.text}/>}
 			{item.gap&&<div className="route-gap"><Markdown text={item.gap}/></div>}
 			<Review api={api} row={item}/>
@@ -121,6 +128,7 @@ export function Trace({api,hidden,locate}:View){
 		</nav>}
 		<article key={primary}>
 			<div className="route-goal"><h3>{many?"当前问题":"主问题"}</h3><Markdown text={statement}/></div>
+			{assembly&&<AssemblyLine key={assembly.version} api={api} item={assembly}/>}
 			<Directions goal={goal} title={api.data.title} name={name} choose={start} status={status}
 				choices={choices} problems={choices.length?choices.map(r=>r.via):topics} results={choices.length?inputs:resultIds}/>
 			<div className="compass-legend"><span/>{choices.length>1?"悬停路线或条件，查看虚线对应的另一侧":choices.length?"虚线表示备选路线及其条件":"虚线表示研究方向，不代表证明依赖"}</div>
@@ -176,7 +184,9 @@ export function Trace({api,hidden,locate}:View){
 							<h3>相关成果</h3>
 							{current.context.filter(c=>c.label==="相关结果").map(c=><div className="route-node" key={c.id}>{open(c.id)}</div>)}
 						</>}
-						{route.verified&&route.sample&&!route.missing.length&&!Object.keys(route.objections).length&&
+						{current.proposal&&<ProposalControls key={current.id} api={api} row={current}/>}
+						{assembly&&current.id===goal?.assembly?.via&&<AssemblyLine key={assembly.version} api={api} item={assembly}/>}
+						{!assembly&&route.verified&&route.sample&&!route.missing.length&&!Object.keys(route.objections).length&&
 							<p className="route-gap">前提已有复核依据。主问题仍需完整的合并证明。</p>}
 					</>:<>
 						{choices.flatMap(r=>r.objections[current.id]||[]).filter((k,i,a)=>a.indexOf(k)===i)

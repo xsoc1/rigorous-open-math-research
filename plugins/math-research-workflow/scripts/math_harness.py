@@ -249,7 +249,7 @@ def brief(Root, Count=1, Capture=None, *, Claim=None):
 	Rows = None
 	try:
 		Rows = reading_materials.manifest_rows(Root,"state/claims.json",1_000_000,"mathdesk/claims-v1","claims")
-		if(any("proposed_route" in R or "route" in R or R.get("kind")=="counterexample" for R in Rows) or any(local(Root,K).is_file()
+		if(any("assembly" in R or "proposed_route" in R or "route" in R or R.get("kind")=="counterexample" for R in Rows) or any(local(Root,K).is_file()
 			for K in ("state/research.json","docs/living-survey.md",".research-state/intake.json","research/modules.json"))):
 			import research_notes, intake
 			Data = research_notes.load(Root)[1]
@@ -333,7 +333,7 @@ def run():
 	PR.add_argument("--project",type=Path)
 	PR.add_argument("--remote",help="local name of target remote, not necessarily the push remote")
 	PR.add_argument("--base",help="confirmed GitHub default branch, e.g. trunk")
-	for Action in ("init", "brief", "record", "link", "history", "read", "job", "reuse", "find", "board", "mcp", "lean", "review","research","intake","modules","ci","delivery"):
+	for Action in ("init", "brief", "record", "link", "history", "read", "job", "reuse", "find", "board", "mcp", "lean", "review","research","intake","modules","ci","delivery","assemble"):
 		P = Sub.add_parser(Action,description="Start a manuscript batch with items, or update the current id with audit, paper, registered, decision and report. Resume with brief." if Action=="review" else None)
 		if(Action != "find"):
 			P.add_argument("--project", type=Path, required=True, action="append" if Action in ("board","intake") else "store")
@@ -383,6 +383,18 @@ def run():
 			P.add_argument("--offset", type=int, default=0)
 		elif(Action == "job"):
 			P.add_argument("--id", required=True)
+		elif(Action=="assemble"):
+			P.add_argument("--claim",required=True,help="problem with a fixed assembly target")
+			P.add_argument("--prepare",action="store_true",help="write an immutable local candidate only")
+			P.add_argument("--ticket",help="version returned when preparing this candidate")
+			P.add_argument("--stage",metavar="AUTHOR",help="after a successful root check, register an unreviewed draft")
+			P.add_argument("--lean-project",help="trusted project-relative isolated Lean source directory")
+			P.add_argument("--output",type=Path,help="explicitly run Lean, saving evidence outside this research project")
+			P.add_argument("--revise")
+			P.add_argument("--lean",default="lean")
+			P.add_argument("--lake",default="lake")
+			P.add_argument("--direct",action="store_true")
+			P.add_argument("--timeout",type=float,default=60)
 		elif(Action == "lean"):
 			P.add_argument("--claim", required=True)
 			P.add_argument("--targets", help="project-relative lean-verify target list")
@@ -448,6 +460,9 @@ def execute(Args):
 		return result(discovery=intake.discover(Roots,Args.feed,
 			Args.since,Args.query,Args.limit,Args.save),verdict="leads_only",**Status)
 	Root = project(Args.project)
+	if(Args.action=="assemble"):
+		import proof_assembly
+		return result(assembly=proof_assembly.run(Root,Args))
 	if(Args.action=="delivery"):
 		import proof_delivery
 		return result(delivery=proof_delivery.run(Root,Args))
@@ -563,7 +578,7 @@ if(__name__ == "__main__"):
 		if(Data is not None):
 			print(json.dumps(Data, ensure_ascii=True))
 			if(Data.get("lean",{}).get("status")=="incomplete" or Data.get("pr",{}).get("hold")
-				or not Data.get("ci",{}).get("ok",True)):
+				or Data.get("assembly",{}).get("state")=="incomplete" or not Data.get("ci",{}).get("ok",True)):
 				sys.exit(1)
 	except (OSError, ValueError, TypeError, KeyError, AttributeError, ImportError, RuntimeError, sqlite3.Error) as Error:
 		print(json.dumps(result(error=str(Error)), ensure_ascii=True))

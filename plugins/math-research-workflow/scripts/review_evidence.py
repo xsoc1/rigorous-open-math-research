@@ -216,6 +216,12 @@ def formal(Row, Packet, File, Out, Read):
 		Sheet = proof_sheet(Row, Packet, Reports)
 		if(Sheet):
 			Out["coverage"] = Sheet
+			if(any(Item["current"] for Item in Sheet) and Row.get("author_ids") and
+				Row.get("binding",{}).get("version")==2 and Spec["coverage"]=="full" and
+				all(independent(Row,A) and independent(Row,A.removeprefix("external:")) for A in Packet["reviewers"])):
+				FileName = Root["file"]
+				Row["check"]["piece"] = dict(module=".".join(Path(FileName).with_suffix("").parts),file=FileName,
+					source=Root["source_sha256"],axioms=Root["external_axioms"],expected_type=Root["expected_type"])
 	elif(not Spec and Packet.get("ok") is True and Packet.get("exit")==0 and Packet.get("name")
 		and File.get("locator")==Packet["name"] and any(F["role"]=="lean" and F["locator"]==Packet["name"] for F in Row["files"])):
 		if((Row.get("binding") or {}).get("version")==2 and not any(
@@ -309,7 +315,11 @@ def annotate(Root, Rows, Read):
 				Out["missing"].append(File["path"])
 		if(not Row.get("formal") and not Out["runs"] and Code not in ("withdrawn","stale")):
 			try:
-				author_check(Root,Checks.get(Row["id"]),Proofs,Out)
+				Run = Checks.get(Row["id"])
+				AuthorProofs = Proofs
+				if(lean_step.assembly_copy(Root,Row,Run)):
+					AuthorProofs = {Run["proof"]:Run["proof_sha256"]}
+				author_check(Root,Run,AuthorProofs,Out)
 			except (KeyError,TypeError,ValueError,OSError,AttributeError):
 				Out["missing"].append("state/lean-progress.json")
 		for S in Index.values():

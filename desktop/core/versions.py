@@ -104,3 +104,38 @@ def save(Root, Names, Message, Base):
 	except Exception as Error:
 		raise ValueError("提交未完成, 请检查暂存区: "+str(Error)) from Error
 	return git(Root,"rev-parse","HEAD").strip()
+
+
+def proposal_origin(Root, Key):
+	"""Look up the first committed proposal on demand; never attribute uncommitted work to HEAD."""
+	import json
+	import project_modules as modules
+	import github_board
+	from reading_materials import local
+	if(not (Root/".git").exists() or not re.fullmatch(r"[\w.-]{1,72}",Key)):
+		return {}
+	Module = modules.RESULTS+Key+"/claim.json"
+	Name = Module if local(Root,Module).is_file() else "state/claims.json"
+	try:
+		History = git(Root,"--no-replace-objects","log","--no-show-signature","--no-ext-diff",
+			"--no-textconv","--reverse","--format=%H%x00%an%x00%aI%x00%s","-G",'"proposed_route"', "--",Name)
+		for Line in History.splitlines()[:80]:
+			Rev,Author,Date,Subject = Line.split("\0",3)
+			if(not re.fullmatch("[a-f0-9]{40,64}",Rev)):
+				continue
+			Obj = Rev+":"+Name
+			if(not git(Root,"ls-tree","--name-only",Rev,"--",Name) or int(git(Root,"cat-file","-s",Obj))>1_000_000):
+				continue
+			Data = json.loads(git_bytes(Root,"cat-file","blob",Obj))
+			Rows = [Data] if Name==Module else Data["claims"]
+			if(not any(R["id"]==Key and R.get("proposed_route") for R in Rows)):
+				continue
+			Info = dict(commit=Rev,author=Author[:120],at=Date)
+			Repo = github_board.suggestion(Root)
+			if(Repo):
+				Match = re.search(r"^(?:Merge pull request #([1-9][0-9]*) from )|\(#([1-9][0-9]*)\)$",Subject)
+				Info["url"] = "https://github.com/"+Repo+("/pull/"+(Match[1] or Match[2]) if Match else "/commit/"+Rev)
+			return Info
+	except (OSError,ValueError,TypeError,KeyError,subprocess.TimeoutExpired):
+		return {}
+	return {}

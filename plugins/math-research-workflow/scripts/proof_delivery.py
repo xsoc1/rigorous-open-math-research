@@ -66,8 +66,9 @@ def batches(Root, Row, Checked):
 	import lean_step
 	Proofs = {F["path"] for F in Row["files"] if F["role"]=="proof"}
 	Paths = set(target_lists(Row))
-	return [B for B in Checked.values() if isinstance(B,dict) and B.get("proof") in Proofs
-		and B.get("targets") in Paths and lean_step.fresh(Root,B)]
+	return [B for B in Checked.values() if isinstance(B,dict) and (
+		B.get("proof") in Proofs and B.get("targets") in Paths and lean_step.fresh(Root,B)
+		or lean_step.assembly_copy(Root,Row,B))]
 
 
 def plan(Root, Rows, Keys, Checked=None):

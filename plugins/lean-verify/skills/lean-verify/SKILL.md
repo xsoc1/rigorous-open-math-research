@@ -8,11 +8,10 @@ description: Develop Lean 4 proofs, check exact statements and transitive axioms
 During research use [proof development](references/v2-development.md) for
 library search, interface probes, trial/save and durable jobs. Test small
 lemmas directly. Warm compiler sessions are fine. No submission paperwork.
-For each retained result pin all main statements first. Reuse checked modules;
-after each lemma return to its consumer. Check the whole target list with
-`lean_develop.py verify` or the workflow's `lean` command. Switch only for a
-specific blocker. Isolate the missing lemma; failed automation alone is
-not an obstruction. Reuse verified inputs, not assumptions about them.
+Pin all main statements first. Return lemmas to their consumers. For
+`assemble` candidates check the actual root and every premise. Verify all
+targets with `lean_develop.py verify` or workflow `lean`. Switch only at a
+specific blocker; failed automation alone is not an obstruction.
 
 For a result, write the intended Lean type from the original problem before
 checking the [exact declaration](references/v2-verification.md). Inspect

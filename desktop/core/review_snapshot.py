@@ -70,7 +70,7 @@ def status(Root, Config, Request, Tasks=None):
 	import claim_changes as delta
 	Number = Request["number"]
 	ensure(type(Number)==int and Number>0,"请选择 PR")
-	Item = board.verify(Config,"item:pullRequest(number:"+str(Number)+"){__typename state "+board.PINS+"}")["item"]
+	Item = board.verify(Config,"item:pullRequest(number:"+str(Number)+"){__typename state author{login} createdAt url "+board.PINS+"}")["item"]
 	ensure(Item,"找不到此 PR")
 	Item = board.live_item(Item)
 	Head,Base = Item["headRefOid"],Item["baseRefOid"]
@@ -98,6 +98,11 @@ def status(Root, Config, Request, Tasks=None):
 	Results = checks(Reader,Head,Index,Data,Selected,Tasks) if Selected else []
 	for C in Rows:
 		Key = C["id"]
+		if(C["changed"] and (Credit:=Index.get(Key,{}).get("proposal"))):
+			Row = Index[Key]
+			Results.append(dict(id=Key,title=Row["title"],issues=[],proposal=dict(credit=Credit,text=Row["text"],
+				reduction=Row["reduction"],test=Row["route"].get("test"),url=Item.get("url"),
+				submitter=(Item.get("author") or {}).get("login"),at=Item.get("createdAt"))))
 		if(C["changed"] and Key in Before and Before[Key]["kind"] in review.review_evidence.DELIVERABLE
 			and Key not in Selected):
 			Label = "已移除" if C["removed"] else "已撤回" if Index[Key]["kind"]=="withdrawn" else "已改为非交付材料"

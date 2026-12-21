@@ -128,9 +128,50 @@ python scripts/math_harness.py board --project P --out handoff.html
 {"map":{"claim":"C","refutes":["B"]}}
 ```
 
-命令只向原条目补写显式关系, 不建新命题、不改证明或绑定. 相同请求可重放; 与已有选择冲突会拒绝, 请对照原文后修订. 手写记录、模块和 CLI 共用[一种关系](topic-pr.md#可核验的拆题). `record` 仍可同时带 `materials`. MCP 交接仍只追加草稿, 不获得改写项目条目的权限.
+上面的路线或反例请求只补显式关系, 不改证明或绑定. 只有下述提案请求可新建开放条目. 相同请求可重放; 与已有选择冲突会拒绝, 请对照原文后修订. 手写记录、模块和 CLI 共用[一种关系](topic-pr.md#可核验的拆题). `record` 仍可同时带 `materials`. MCP 交接仍只追加草稿, 不获得改写项目条目的权限.
 
 最近一次交接带 `map` 时, `brief` 跟到该条目, 关系和证据仍从当前清单读取. `brief.research.routes` 最多展开三条相关路线. 多个目标看 `goals`, 再按 `--claim ID` 切换. `missing` 是还缺完整复核的条件; `signalsByTarget` 对应待核反例, `objections` 才会暂停使用相应路线. `verified` 只指条件推论, `sample` 只指实例. 用 `research` 同步实际读过的综述节, 不自动确认.
+
+## Proposal
+
+只交思路也可以发 PR. 例如项目中已有问题 T 和条件 A, 现在需要补一个新的条件 B.
+把下面内容存为 `idea.json`, 用 `link --project P --input idea.json` 登记一次:
+
+```json
+{"map":{"claim":"MonotonePlan","proposal":{"title":"由端点异号与严格单调确定零点","idea":"先用介值定理得到存在性, 再用严格递增排除第二个零点.","questions":[{"id":"B","title":"区间上的严格单调性","text":"族中每个函数在闭区间 [0,1] 上严格递增."}]},"route":{"goal":"T","conditions":["A","B"],"test":"先检验端点附近的导数符号."}}}
+```
+
+已有 B 就省去 `questions`. 可在 `proposal` 写 `by` 和 GitHub 议题或 PR 的 `url`.
+Desk 区分署名与提交人. 需要协作时再邀人, 不为个人试算开议题. 分享时同时提交新问题与提案.
+
+- 维护者用 `brief --project P --claim MonotonePlan` 取 `research.routes.revision`. 仍用 `link` 传入 `{"map":{"claim":"MonotonePlan","revision":"本次读取的值","decision":{"state":"adopted","reason":"可分别检验两个条件."}}}`. 可改为 `parked`、`proposed`, 或 `replaced` 加同目标的 `replacement`. 新决定追加. 目标、条件或思路变化后旧决定留作历史.
+- 若成果 R 确实用了这条思路, 在 R 上登记 `{"map":{"claim":"R","credit":"MonotonePlan","revision":"最新读取的值"}}`. 这会补一条带版本的 `source` 关系. 不把思路列为证明前提, 不给思路补 Lean. 声称已证的部分另立命题, 按通常标准审阅.
+
+## Assemble
+
+只有决定合成一个结论时才登记计划. 先由原题固定完整陈述和目标类型, 放在独立问题上.
+例如 `Example.f` 是已定义的实函数, R 是已核对的条件定理, A、B 是它要求的条件, 对应结论 A1、B1 的陈述分别与之相同. 给 `link` 的输入:
+
+```json
+{"map":{"claim":"T","assembly":{"result":"UniqueZero","declaration":"Example.uniqueZero","statement":"函数 $f$ 在闭区间 $[0,1]$ 中恰有一个零点.","expected_type":"∃! x : ℝ, x ∈ Set.Icc (0 : ℝ) 1 ∧ Example.f x = 0","via":"R","answers":{"A":"A1","B":"B1"}}}}
+```
+
+按 R 的 `conditions` 顺序应用声明. 若 R 接受一个合取, 加 `"packed":true`.
+若条件本身就是已证结果或有固定的子计划, 可省相应 `answers`. 仅合取时以 `"all":["A1","B1"]` 替代 `via` 与 `answers`, 先把陈述和类型改为确切的合取. 不猜同义命题、不选路线、不加假设. 需要实例化或转换时单独证明这一步.
+
+**接续.** 计划登记及相关成果绑定时检查受影响的计划. `brief --claim T` 的 `research.assemblies` 提示首个缺口或本机目录. `assemble --project P --claim T` 只读核对. 只有目标未变、归约和所用前提齐全且无待处理的反例时才准备. 已列为相对证明的输入须按原文逐条复核公理并另走相对封装, 不进入严格自动核验.
+
+**明确执行.** 以下均接在 `MathDesk.exe --cli` 或 `python scripts/math_harness.py` 后. 在隔离副本 P 内操作:
+
+```text
+assemble --project P --claim T --prepare
+assemble --project P --claim T --ticket VERSION --lean-project research/work/lean --output runs --stage AUTHOR
+delivery --project P --claim UniqueZero --prepare review-unique
+```
+
+1. 已准备时直接读 `.research-state/assembly/VERSION/` 内的正文、声明和目标清单. 将 VERSION 换成返回的 `version`. 核对源码与依赖后才执行第二行, 在可信 Lean 工程中按模块路径提供同版输入. 由本机显式选择编译器和项目, 不在不受信任的 PR 工程里运行构建. `runs` 指项目外的证据目录.
+2. 第二行重新核对版本, 实际编译完整目标. `--stage AUTHOR` 可选, 用真实作者标识在该副本登记草稿. 编译成功不是交付. 第三行如未找到批次, 用 `--input` 提供返回的真实 `lean.batch` (路径相对 P 的父目录) 及必要定义、引文.
+3. 按[独审与封装](#从作者核验到独审)在新会话分别完成盲读和比对. 只把封装后的原件、两份报告和登记表所列材料带回没有该草稿的交付分支, 用同一成果 ID 首次绑定. 不改写已绑定的旧项, 不提交本机任务目录.
 
 ## Batch review
 

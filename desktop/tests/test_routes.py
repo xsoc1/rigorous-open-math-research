@@ -247,3 +247,88 @@ class RouteTests(unittest.TestCase):
 			View = math_harness.brief(self.Root,Claim=K)["research"]["routes"]
 			self.assertEqual(View["alternatives"],[])
 			self.assertEqual(View["counterexamples"],[dict(id="Negative",targets=["A"],verified=False)])
+
+	def test_local_proposal_credit_and_stale_decision_are_not_evidence(self):
+		self.save()
+		Proposal = dict(claim="Split",proposal=dict(title="Split the interval",idea="Compare both sides.",by="Taylor",
+			url="https://github.com/org/lab/issues/2",questions=[dict(id="Both",title="Endpoint",text="Endpoints agree.")]),
+			route=dict(goal="Q",conditions=["Both","B"],test="Check zero length."))
+		def change(**Item):
+			return desk.dispatch(dict(op="route-update",map=Item,root=str(self.Root)),self.Root/"cache")
+		def read():
+			return {R["id"]:R for R in result_record.checked_rows(self.Root,result_record.catalog(self.Root),"*")}
+		Before = read()
+		V = change(**Proposal)["revision"]
+		self.assertFalse(change(**Proposal)["map_changed"])
+		Choice = dict(claim="Split",decision=dict(state="adopted",reason="Separates the endpoint."),revision=V)
+		Current = change(**Choice)["revision"]
+		self.assertFalse(change(**Choice)["map_changed"])
+		with self.assertRaisesRegex(ValueError,"已变"):
+			change(claim="Split",decision=dict(state="parked",reason="Another opinion."),revision=V)
+		self.assertTrue(change(claim="First",credit="Split",revision=Current)["map_changed"])
+		Rows = read()
+		self.assertFalse(Rows["Split"]["issues"] or Rows["Both"]["issues"])
+		self.assertEqual(Rows["Split"]["proposal"]["state"],"adopted")
+		self.assertEqual(Rows["Split"]["check"]["code"],"none")
+		self.assertEqual(result_record.signature(Before["First"]),result_record.signature(Rows["First"]))
+		self.assertEqual(Rows["First"]["closure"],["First"])
+		Resume = math_harness.brief(self.Root,Claim="Split")["research"]["routes"]
+		self.assertEqual(Resume["revision"],Current)
+		self.assertEqual(Resume["uses"],[dict(id="First",historical=False)])
+		self.assertFalse(Resume["alternatives"][0]["verified"])
+		Catalogue = result_record.catalog(self.Root)
+		next(R for R in Catalogue["claims"] if R["id"]=="Both")["text"] += " Extra condition."
+		self.Data = Catalogue
+		self.save()
+		P = read()["Split"]["proposal"]
+		self.assertTrue(P["stale"] and P["uses"][0]["historical"])
+		self.assertEqual(P["state"],"proposed")
+		self.R = next(R for R in Catalogue["claims"] if R["id"]=="First")
+		self.R["needs"] = ["Split"]
+		with self.assertRaisesRegex(ValueError,"思路来源"):
+			result_record.records(Catalogue)
+
+	def test_modular_idea_can_be_offered_without_a_paper(self):
+		Home = self.Root/"research"
+		Home.mkdir()
+		Marker = Home/"modules.json"
+		Marker.write_bytes(research_state.json_bytes(dict(schema="mathdesk/modules-v1",question=self.Row("Q1","question"))))
+		Before = Marker.read_bytes()
+		Proposal = dict(claim="Try1",proposal=dict(title="Probe",idea="Vary t.",
+			questions=[dict(id="Ask",title="Test",text="Is t bounded?")]),
+			route=dict(goal="Q1",conditions=["Ask"],test="Start at zero."))
+		V = routes.connect(self.Root,Proposal)["revision"]
+		self.assertFalse(routes.connect(self.Root,Proposal)["map_changed"])
+		self.assertEqual(Marker.read_bytes(),Before)
+		self.assertFalse((self.Folder/"claims.json").exists())
+		self.assertEqual(sorted(P.parent.name for P in Home.rglob("claim.json")),["Ask","Try1"])
+		for State in ("adopted","parked"):
+			V = routes.connect(self.Root,dict(claim="Try1",revision=V,decision=dict(state=State,reason=State)))["revision"]
+		Record = math_harness.brief(self.Root,Claim="Try1")["research"]["routes"]
+		self.assertEqual(Record["decision"]["state"],"parked")
+		self.assertEqual(Record["revision"],V)
+		Bad = dict(Proposal,claim="Try2",route=dict(goal="Q1",conditions=["Missing"],test="No references."))
+		with self.assertRaises(ValueError):
+			routes.connect(self.Root,Bad)
+		self.assertFalse((Home/"results/Try2").exists())
+
+	def test_fixed_goal_blocks_unreviewed_routes_and_cycles(self):
+		import proof_assembly
+		self.save()
+		with self.assertRaisesRegex(ValueError,"类型"):
+			proof_assembly.prepare(self.Root,"Q")
+		Base = dict(result="Join",statement="Original statement",declaration="Sample.join",expected_type="Sample.Q")
+		Status = routes.connect(self.Root,dict(claim="Q",assembly=dict(Base,via="First")))["assemblies"][0]
+		self.assertEqual(Status["state"],"blocked")
+		self.assertEqual(Status["first"]["id"],"First")
+		with self.assertRaisesRegex(ValueError,"已固定"):
+			routes.connect(self.Root,dict(claim="Q",assembly=dict(Base,via="Second")))
+		self.assertFalse((self.Root/".research-state/assembly").exists())
+		self.Data["claims"][0]["assembly"] = dict(Base,all=["A","B"])
+		self.A["assembly"] = dict(Base,result="Cycle",all=["Q","B"])
+		self.Data["claims"].remove(self.Refute)
+		self.save()
+		Status = proof_assembly.inspect_project(self.Root,"Q")[0]
+		self.assertTrue(any("循环" in M["reason"] for M in Status["missing"]))
+		self.assertNotIn("Join",Status["inputs"])
+		self.assertFalse((self.Root/".research-state/assembly").exists())

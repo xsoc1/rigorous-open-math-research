@@ -311,6 +311,14 @@ def summary(Root, Data=None, Rows=None, Book=None, *, Focus=None):
 		affected=View["affected"],topics=list(View["topics"])[:4],
 		leads=[K for K,V in View["sources"].items() if V["status"]=="lead"][:4],
 		survey=PAPER if Book else None,revisit=[S["title"] for S in Book["sections"] if S["issues"]] if Book else [])
+	if(any(R.get("assembly") for R in Rows.values())):
+		import proof_assembly
+		Goals = proof_assembly.affected_targets(Rows,Focus) if Focus else [
+			K for K,R in Rows.items() if "assembly" in R and R["kind"]!="withdrawn"]
+		if(Goals):
+			Goals.sort(key=lambda K:(K!=Focus,Rows[K]["assembly"]["result"] in Rows))
+			Result["assemblies"] = proof_assembly.hints(Root,Rows,Keys=Goals[:3])
+			Result["other_assemblies"] = max(0,len(Goals)-3)
 	Unlinked = [K for K,R in Rows.items() if R["kind"]=="counterexample" and
 		not any(L["type"]=="refutes" for L in R.get("links",[]))]
 	if(Unlinked):

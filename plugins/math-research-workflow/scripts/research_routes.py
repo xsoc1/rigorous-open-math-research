@@ -92,6 +92,10 @@ def outline(Rows, Affected=()):
 			Item["signalsByTarget"] = Signals
 		if(Row["kind"]=="open"):
 			Item["proposed"] = True
+			if("proposal" in Row):
+				P = Row["proposal"]
+				Item["contribution"] = dict(state=P["state"],stale=P["stale"],uses=len(P["uses"]),
+					**{K:P[K] for K in ("by","url","at") if K in P})
 		Out.append(Item)
 	return Out
 
@@ -167,10 +171,12 @@ def connect(Root, Update, Materials=None):
 	import reading_materials as reading
 	import research_state as state
 	import result_record as results
+	import route_credit
 
-	if(not isinstance(Update,dict) or set(Update) not in ({"claim","route"},{"claim","refutes"})
+	if(not isinstance(Update,dict) or set(Update) not in ({"claim","route"},{"claim","refutes"},
+		{"claim","proposal","route"},{"claim","decision","revision"},{"claim","credit","revision"},{"claim","credit"},{"claim","assembly"})
 		or not isinstance(Update["claim"],str)):
-		raise ValueError("supply a registered claim and either route or refutes")
+		raise ValueError("supply one explicit route, proposal, decision, credit, assembly or refutation")
 	Key = Update["claim"]
 	with state.writer_lock(reading.local(Root,".research-state/claims.lock")):
 		Name = "state/claims.json"
@@ -182,6 +188,10 @@ def connect(Root, Update, Materials=None):
 		Files = modules.files(Root)
 		Data = results.catalog(Root,Legacy,Files)
 		Rows = results.records(Data)
+		if("proposal" in Update):
+			if(Materials):
+				raise ValueError("请在登记新提案后单独关联阅读材料")
+			return route_credit.create(Root,Key,Update,Legacy,Files,Data,Old)
 		ById = {R["id"]:R for R in Rows}
 		Row = ById.get(Key)
 		if(not Row or Row.get("aliasOf") or Row["kind"]=="withdrawn" or not Row["text"].strip()):
@@ -190,9 +200,19 @@ def connect(Root, Update, Materials=None):
 		Modular = modules.RESULTS+Key+"/claim.json"
 		if(Modular in Files):
 			Name,Old = Modular,Files[Modular]
+		elif(Key=="Q1" and modules.MARKER in Files and not any(R["id"]==Key for R in (Legacy or {}).get("claims",[]))
+			and "assembly" in Update):
+			Name,Old = modules.MARKER,Files[modules.MARKER]
 		elif(not Legacy or not any(R["id"]==Key for R in Legacy["claims"])):
 			raise ValueError("put the relation on the reduction or counterexample, not the project question")
-		if("route" in Update):
+		if(Name in Files):
+			# A failed edit must not change a module cached by its original bytes.
+			from copy import deepcopy
+			Position = Data["claims"].index(Raw)
+			Data["claims"][Position] = Raw = deepcopy(Raw)
+		if(any(K in Update for K in ("decision","credit","assembly"))):
+			Changed = route_credit.update(Row,Raw,ById,Update)
+		elif("route" in Update):
 			Field = "proposed_route" if Row["kind"]=="open" else "route"
 			if(Field in Raw and Raw[Field]!=Update["route"]):
 				raise ValueError("existing route differs; review the change in "+Name)
@@ -219,7 +239,10 @@ def connect(Root, Update, Materials=None):
 		if(Materials):
 			Report["links_added"] = reading.merge(Root,Materials)
 		if(Changed):
-			if(Name==Modular):
+			if(Name==modules.MARKER):
+				Draft = json.loads(Old)
+				Draft["question"] = Raw
+			elif(Name==Modular):
 				# Reading links may have just updated materials in this same module.
 				Draft = json.loads(Old)
 				if(Report.get("links_added")):
@@ -236,6 +259,11 @@ def connect(Root, Update, Materials=None):
 			if(len(Body)>1_000_000):
 				raise ValueError("oversized catalogue: "+Name)
 			state.atomic_write(Target,Body,Old)
+		if("decision" in Update):
+			Report["revision"] = next(R["proposal"]["revision"] for R in Checked if R["id"]==Key)
+		if("assembly" in Update):
+			import proof_assembly
+			Report["assemblies"] = proof_assembly.hints(Root,{R["id"]:R for R in Checked},Key,Generate=True)
 		return Report
 
 
@@ -270,6 +298,11 @@ def brief(Root, Catalogue, Focus, Affected, Frontier=()):
 		R["statement"] = Index[R["via"]]["text"][:360]
 		R["gaps"] = [(Index[K]["gap"] or Index[K]["text"])[:240] for K in R["missing"][:3]]
 	Answer = dict(focus=Goal,alternatives=Options[:3],other=max(0,len(Options)-3))
+	if(P:=ById.get(Goal,{}).get("proposal")):
+		Answer["revision"] = P["revision"]
+		Answer["uses"] = P["uses"][:5]
+		if(P.get("decisions")):
+			Answer["decision"] = P["decisions"][-1]
 	if(Challenged):
 		Answer["refutes"] = Challenged
 	Pairs = [P for P in objections(Checked,Affected) if P["id"]==Goal or Goal in P["targets"]]

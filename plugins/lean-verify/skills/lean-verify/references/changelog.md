@@ -1,5 +1,11 @@
 # Release history
 
+## 2.10.0 (2026-12-21)
+
+Compose deterministic proof terms for pinned goals from named declarations.
+The normal exact-root, premise, citation, blind and coverage checks still
+apply. Pair with workflow 2.30.0 and MathDesk 0.8.12.
+
 ## 2.9.0 (2026-12-21)
 
 A catalog seal can include the original accepted reports and a registration

@@ -41,7 +41,8 @@ read [additional coverage](skills/lean-verify/references/v2-development.md#addit
 - `scripts/verify_lean_project.py` - isolated exact declaration/type/axiom checking
   and optional explicit project builds, with retained v2 run manifests.
 - `scripts/lean_evidence.py` and `scripts/lean_routes.py` - current evidence and
-  AND/OR readiness; actual materialized roots remain required.
+  AND/OR readiness and explicit applications or conjunctions with `--compose`.
+  Candidates have no grade. Verify and independently review the final theorem.
 - `assets/verification_output.schema.json` - JSON Schema for the structured verdict.
 - `assets/lean-audit-report.template.md` - audit report template.
 - `assets/lean-obligation.template.md` - obligation-to-Lean-declaration mapping template.
@@ -72,6 +73,6 @@ python scripts/verify_lean_project.py --project <lean-project> --build --output 
 
 ## Version
 
-- 2.9.0, paired with math-research-workflow 2.29.0. See the
+- 2.10.0, paired with math-research-workflow 2.30.0. See the
   [Source38 baseline](#local-source38-integration-224) and
   [release history](skills/lean-verify/references/changelog.md).

@@ -17,7 +17,7 @@ from unittest.mock import patch
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 from lean_runtime import aggregate_results, background_options, full_output, hash_json, process_identity, run, scan_file, sha256_file, write_json
 from lake_build_guard import acquire, release
-from lean_routes import evaluate_routes
+from lean_routes import compose, evaluate_routes
 from verify_lean_project import derive_target, inspection_source, make_parser, validate_type_representation, verify_project
 
 
@@ -113,6 +113,27 @@ class VerifierControls(unittest.TestCase):
 		release(self.Root, Record["token"])
 		(State / "build_guard.lock").write_text("2025-01-01\n")
 		self.assertEqual(acquire(self.Root)["status"], "conflict")
+
+	def test_assembly_is_explicit_and_never_an_approval(self):
+		Nodes = {K:dict(declaration="Facts."+K,module="Facts") for K in ("f","g","a","b")}
+		Nodes["middle"] = dict(op="packed",rule="f",inputs=["a","b"],expected_type="C")
+		Nodes["root"] = dict(op="apply",rule="g",inputs=["middle","a"],expected_type="Goal")
+		Spec = dict(nodes=Nodes,goal="root",declaration="Join.done")
+		Candidate = compose(Spec)
+		self.assertFalse(Candidate["exact_root_passed"])
+		self.assertEqual(Candidate["source"].count("import Facts"),1)
+		self.assertIn("(@Facts.g) (show C from (@Facts.f) (And.intro (@Facts.a) (@Facts.b))) (@Facts.a)",Candidate["source"])
+		Nodes["root"] = dict(op="and",inputs=["a","b","middle"],expected_type="A ∧ B ∧ C")
+		self.assertIn("And.intro (@Facts.a) (And.intro (@Facts.b)",compose(Spec)["source"])
+		for Fault in (dict(inputs=["a","a"]),dict(inputs=["root","a"]),dict(expected_type="False := by sorry"),
+			dict(expected_type="A\n#eval True"),dict(op="custom")):
+			with self.assertRaises(ValueError):
+				compose(dict(Spec,nodes=dict(Nodes,root=dict(Nodes["root"],**Fault))))
+		with self.assertRaises(ValueError):
+			compose(dict(Spec,declaration="Facts.a"))
+		Nodes["b"]["module"] = "Unsafe\nimport Escape"
+		with self.assertRaises(ValueError):
+			compose(Spec)
 
 	@patch("lean_routes.recheck_manifest", return_value={"exact_root_passed": True, "semantic_sha256": hash_json("leaf-v1")})
 	def test_route_cycle_open_leaves_and_alternative(self, Recheck):

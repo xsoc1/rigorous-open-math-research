@@ -120,6 +120,25 @@ class Collaboration(unittest.TestCase):
 			with self.assertRaisesRegex(ValueError,"版本"):
 				invite.preview(self.Root,self.Config,Query)
 
+	def test_route_pr_lists_its_contributor_separately_from_proofs(self):
+		import research_routes
+		self.project()
+		Query = self.pull()
+		Idea = dict(claim="Idea",proposal=dict(title="A different approach",idea="Test on one interval.",by="Ada",
+			questions=[dict(id="Step",title="Large intervals",text="Do both endpoints agree?")]),
+			route=dict(goal="A",conditions=["Step"],test="Try the constant case."))
+		research_routes.connect(self.Root,Idea)
+		Query["base"] = self.Info["item"]["baseRefOid"] = self.Info["item"]["baseRef"]["target"]["oid"] = self.Head
+		Query["head"] = self.Info["item"]["headRefOid"] = self.commit("idea")
+		self.Info["item"].update(createdAt="2026-01-09T00:00:00Z",url="https://github.com/org/lab/pull/4")
+		with patch.object(board,"verify",return_value=self.Info):
+			[Item] = snapshot.status(self.Root,self.Config,Query)
+		self.assertEqual(Item["id"],"Idea")
+		self.assertNotIn("check",Item)
+		P = Item["proposal"]
+		self.assertEqual((P["credit"]["by"],P["submitter"],P["credit"]["state"]),("Ada","carol","proposed"))
+		self.assertEqual(P["reduction"]["conditions"][0]["id"],"Step")
+
 	def test_status_uses_committed_review_and_originals_not_current_badge(self):
 		self.project()
 		Query = self.pull()

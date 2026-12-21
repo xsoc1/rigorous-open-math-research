@@ -83,7 +83,7 @@ if(Test-Path "$PSScriptRoot/README.md"){
 	"..\plugins\manage-math-research-program\skills\manage-math-research-program\assets\blueprint-accepted-knowledge\tools"
 	"..\plugins\math-research-workflow\skills\math-research-workflow\scripts"
 ) | Set-Content "$Out/runtime/python314._pth" -Encoding ascii
-& "$Out/runtime/python.exe" -I -B -X utf8 -c "import lean_develop, research_assets, blueprint_query, performance_alert, writing; lean_develop.workflow_module()"
+& "$Out/runtime/python.exe" -I -B -X utf8 -c "import lean_develop, lean_routes, proof_assembly, route_credit, research_assets, blueprint_query, performance_alert, writing; lean_develop.workflow_module()"
 if($LASTEXITCODE){throw "Bundled plugin imports or Lean workflow pairing failed"}
 & "$Out/runtime/python.exe" -I -B -X utf8 -c "from pathlib import Path; import sys,research_notes,public_digest,yaml; public_digest.read(public_digest.BUNDLED); research_notes.apply(Path(sys.argv[1]).resolve(),{'sync':'*'}); Path(sys.argv[2]).write_bytes(research_notes.public_delivery.DEFAULTS.encode())" "$Out/example" "$Out/template/.gitignore"
 if($LASTEXITCODE){throw "Cannot prepare the built-in reader example"}
