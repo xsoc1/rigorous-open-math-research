@@ -130,9 +130,19 @@ async fn desk_call(desk: State<'_,Desk>, mut request: Value) -> Result<Value,Str
 		request["output"] = json!(file.path());
 	}
 	let checking = request["op"] == "app-update";
+	let toolkit = request["op"] == "toolkit";
 	let mut result = tauri::async_runtime::spawn_blocking(move || execute(base, data, request))
 		.await.map_err(|e| e.to_string())??;
 	if checking { desk.update.lock().unwrap().observe(&desk.base,&mut result); }
+	if toolkit
+	{
+		// Copy the portable entry, not a version-specific extraction path.
+		if let Some(entry) = std::env::var_os("MATHDESK_ENTRY").map(PathBuf::from)
+			.filter(|p| p.is_absolute() && p.is_file())
+		{
+			result["launcher"] = json!(entry);
+		}
+	}
 	if create
 	{
 		*desk.pending.lock().unwrap() = None;
@@ -245,6 +255,9 @@ fn bundled_reader()
 	let root = base.join("example");
 	let call = |op| execute(base.clone(), std::env::temp_dir(), json!({"op": op, "root": root})).unwrap();
 	let kit = call("toolkit");
+	assert_eq!(kit["version"], env!("CARGO_PKG_VERSION"));
+	assert!(std::path::Path::new(kit["agent"].as_str().unwrap()).is_file());
+	assert!(std::path::Path::new(kit["cli"].as_str().unwrap()).is_file());
 	let plugins = kit["skills"].as_array().unwrap();
 	assert_eq!(plugins.len(), 4);
 	for skill in plugins { assert!(std::path::Path::new(skill["file"].as_str().unwrap()).is_file()); }

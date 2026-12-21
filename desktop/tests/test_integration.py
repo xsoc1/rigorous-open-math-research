@@ -10,7 +10,7 @@ import unittest
 from unittest.mock import patch
 
 Desk = Path(__file__).resolve().parents[1]
-sys.path[:0] = [str(Desk/"core"),str(Desk.parent/"plugins/math-research-workflow/scripts")]
+sys.path[:0] = [str(Path(__file__).resolve().parents[2]/"core"),str(Desk/"core"),str(Desk.parent/"plugins/math-research-workflow/scripts")]
 import integration
 import merged_results as merged
 import research_notes as notes

@@ -195,18 +195,6 @@ def inventory(Root):
 	return Files, Errors
 
 
-def reveal(Root,Name):
-	# Select the file in its folder. Never run it or invoke its default handler.
-	Item = harness.local(Root,Name)
-	if(any(P.startswith(".") for P in Name.split("/")) or not reader_file(Name) or not Item.is_file()
-		or any(skip_folder(Root / P) for P in Item.relative_to(Root).parents if P.parts)):
-		raise ValueError("请选择当前项目内的普通材料")
-	import subprocess
-	subprocess.Popen([os.path.join(os.environ["WINDIR"],"explorer.exe"),"/select,",str(Item)],
-		stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
-	return {}
-
-
 def changed_texts(Root, Files, Old):
 	"""Overlap cold file reads only. Keep the SQLite writer and result order serial."""
 	def load(Item):

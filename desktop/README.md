@@ -1,6 +1,6 @@
-# MathDesk 0.8.12 · Windows 数学研究台
+# MathDesk 0.9.0 · Windows 数学研究台
 
-**[下载 MathDesk 0.8.12 · Windows x64](https://github.com/xsoc1/rigorous-open-math-research/releases/download/mathdesk-v0.8.12/MathDesk.exe)** · [0.8.12 版本说明](https://github.com/xsoc1/rigorous-open-math-research/releases/tag/mathdesk-v0.8.12) · 仅供个人研究学习使用.
+**[下载 MathDesk 0.9.0 · Windows x64](https://github.com/xsoc1/rigorous-open-math-research/releases/download/mathdesk-v0.9.0/MathDesk.exe)** · [0.9.0 版本说明](https://github.com/xsoc1/rigorous-open-math-research/releases/tag/mathdesk-v0.9.0) · 仅供个人研究学习使用.
 
 直接运行这一个文件, 即可离线阅读内置示例或打开已有项目. 从 0.8.5 或更早版本升级时, 先右键托盘图标选 **退出 MathDesk**, 再用下载的 EXE 替换原文件. 从 0.8.6 起, 可在软件内更新到后续正式版.
 
@@ -10,7 +10,7 @@
 - **分开写, 一起读**. 每个成果有自己的证明和复核原件, 每节综述可独立修订. 工作台合成一张研究地图和一篇综述. 老项目无需迁移. [写作约定](../plugins/math-research-workflow/skills/math-research-workflow/references/research-standards.md)随插件提供给外部助手.
 - **大项目阅读**. 先读命题、证明依据与综述, 另行载入完整目录和延伸阅读. 批量审稿直接找每篇相应的原件, 不等全库扫描. 目录未就绪或路径读取失败会提示, 不以部分目录冒充全部材料.
 - **继续审阅**. 在“审阅与讨论 → 审阅记录”选中一份报告, 刷新时同时核对列表和本版原件. 先读意见、理由和下一步, 展开后才显示 JSON. “交付核对”汇总本项及全部登记前提, 至多展开九项. 缺件先看受影响的命题和材料类型, 再展开原件路径. 助手用 `MathDesk.exe --cli brief --project P --claim T3` 换查指定命题, 不必扫描整库.
-- **外部助手**. 点左侧“插件 → 复制项目接入说明”, 交给可访问本机文件的助手. 工作流、资产管理、开放问题研究和 Lean 复核插件都在包内. 不安装全局插件, 不自动启用模型或改写用户配置.
+- **外部助手**. 点“接入助手 → 复制接入说明”, 或只复制命令. 退出工作台后仍可用同一个 EXE 继续研究. 不要求单独安装技能或启动服务.
 
 ## 更新软件
 
@@ -23,11 +23,11 @@
 
 ## 选择语言标准
 
-点“插件 → 语言标准”. 默认采用 [math-writing](https://github.com/xsoc1/math-writing) 的数学语言和研究规范. 这里的“检查更新”只查询这套规范; 左上角的“检查更新”查询软件版本. 确认更新规范只保存文本, 无需安装脚本.
+点“接入助手 → 语言标准”. 默认采用 [math-writing](https://github.com/xsoc1/math-writing) 的数学语言和研究规范. 这里的“检查更新”只查询这套规范; 左上角的“检查更新”查询软件版本. 确认更新规范只保存文本, 无需安装脚本.
 
 点“导入我的规范”选择 UTF-8 Markdown 或 TXT（至多 128 KB）. 工作区保存独立副本, 原文件修改后请重新导入. 同一工作区中的项目共用选择, 更新官方文本不会覆盖个人选择. 用下拉框切换, 或点“恢复内置”.
 
-选择后点“复制项目接入说明”交给助手. 本地 CLI 的 `brief` 也会为已登记项目返回 `writing_standard.file`. 语言标准只管表达和排版, 不改变证据要求、验证状态或合入权限.
+选择后点“复制接入说明”交给助手. 本地 CLI 的 `brief` 也会为已登记项目返回 `writing_standard.file`. 语言标准只管表达和排版, 不改变证据要求、验证状态或合入权限.
 
 ## 开始阅读
 
@@ -37,20 +37,27 @@
 
 ## 单文件版的命令行
 
+不打开窗口时, 直接给 EXE 指定命令. 图形界面只在双击或提供一个现有目录的绝对路径时打开. 原来的 `--cli` 和 `--plugin-root` 都保留. 若机器不需要图形程序, 可用 [MathDesk-CLI.zip](https://github.com/xsoc1/rigorous-open-math-research/releases/download/mathdesk-v0.9.0/MathDesk-CLI.zip) 里的 `python -I -B -X utf8 cli/mathdesk.py` 替换下面的 `.\MathDesk.exe`. 两种入口共用项目读取、交付和核验逻辑.
+
 在放置 `MathDesk.exe` 的目录打开 PowerShell. 将示例中的项目路径换成实际目录. 管道让 PowerShell 等待命令完成并显示结果:
 
 ```powershell
+.\MathDesk.exe brief --project "D:\Research\Cycle" --compact | Out-Host
+.\MathDesk.exe snapshot --project "D:\Research\Cycle" --survey --reviews | Out-Host
+.\MathDesk.exe guide workflow | Out-Host
 .\MathDesk.exe --cli hint survey | Out-Host
 .\MathDesk.exe --cli brief --project "D:\Research\Cycle" | Out-Host
 .\MathDesk.exe --cli intake --project "D:\Research\Cycle" --query "谱隙" --refresh | Out-Host
 .\MathDesk.exe --plugin-root | Out-Host
 ```
 
+独立课题用 `init --project P --title "题名" --question "完整问题" --workspace`. 目录 P 须为仓库之外的新目录或空目录. `--workspace` 是可选的本机交接, 工作台下次打开或刷新项目列表时读取. 不会在建仓时启动窗口、改动其他项目或切走当前页面. 未启用交接时, 随时可通过“打开文件夹”接入.
+
 `--plugin-root` 返回随包市场根目录, 含 `plugins`、`.agents/plugins/marketplace.json`、`runtime/python.exe` 及 `mathdesk.cmd`. 使用命令脚本可直接获取退出码. 数学日报 [math-frontier-digest](https://github.com/xsoc1/math-frontier-digest) 仅供外部助手查找线索, 不在工作台展示报道或收件箱. `brief` 检索近三日, `intake` 可查全部, 默认只读本机副本. 加 `--refresh` 才按需更新公开资料 (无有效缓存或超过一天), 只请求固定的 stories.js, 不发送项目和查询词. 仅解析数据, 失败保留本机副本并返回提示. 指定 `--feed` 或 `MATH_RESEARCH_FEED` 时以该本地资料源为准. 仅 `--save` 写入候选; 核实原文并登记后, 文献和适用条件才进入研究综述与复核附录.
 
 首次启动将版本文件释放到 `%LOCALAPPDATA%\MathDesk\bin`, 更新后的公开资料在同级 `public` 目录. 本地项目和独立工作区不会随 EXE 复制. 使用 Windows 10/11 x64 的 WebView2 和 .NET Framework 4.8. 自带隔离 Python、PyYAML 和备用 MinGit; 优先用现有 Git. GitHub 操作另需用户授权的 gh, 编译证明另需相应版本 Lean/Lake. 运行程序不需要安装 Node 或 Rust.
 
-[项目许可及适用范围](https://github.com/xsoc1/rigorous-open-math-research/tree/mathdesk-v0.8.12#许可与来源)见仓库首页. 程序包同时附带 LICENSE 和 LICENSE-LEGACY-MIT. 第三方组件保留原许可, 见随包 third-party.txt、runtime/LICENSE.txt 及 git/LICENSE.txt. [MinGit 上游和源码](https://github.com/git-for-windows/git/releases/tag/v2.56.1.windows.2)与[构建脚本](https://github.com/git-for-windows/build-extra). 研究地图移植自 [math-notes 的绘图实现](https://github.com/xsoc1/math-notes/blob/46e9960/.github/pages/graph.js), 只使用当前项目的命题与实际登记的关系.
+[项目许可及适用范围](https://github.com/xsoc1/rigorous-open-math-research/tree/mathdesk-v0.9.0#许可与来源)见仓库首页. 程序包同时附带 LICENSE 和 LICENSE-LEGACY-MIT. 第三方组件保留原许可, 见随包 third-party.txt、runtime/LICENSE.txt 及 git/LICENSE.txt. [MinGit 上游和源码](https://github.com/git-for-windows/git/releases/tag/v2.56.1.windows.2)与[构建脚本](https://github.com/git-for-windows/build-extra). 研究地图移植自 [math-notes 的绘图实现](https://github.com/xsoc1/math-notes/blob/46e9960/.github/pages/graph.js), 只使用当前项目的命题与实际登记的关系.
 
 ## GitHub
 
@@ -167,7 +174,9 @@
 
 ## 命令行与源码
 
-从 --plugin-root 指出的目录用 PowerShell 调用 `.\mathdesk.cmd hint survey` 或 `.\mathdesk.cmd brief --project "项目路径"`, 返回 JSON. CLI 承接已有 workflow 命令; 桌面应用无需启动服务.
+从 `--plugin-root` 指出的目录用 PowerShell 调用 `.\mathdesk.cmd hint survey` 或 `.\mathdesk.cmd brief --project "项目路径"`, 返回 JSON. CLI 承接已有 workflow 命令; 桌面应用无需启动服务.
+
+命令行包也可以独立构建: 在源码仓库根目录执行 `python scripts/package_cli.py --out <全新目录>/MathDesk-CLI.zip`. 用 `--digest-file <公开快照>` 附上已取得的离线资料. Windows 打包先生成这一份命令行包, 再加入桌面程序、解释器及依赖. 发布版本以根目录的 `mathdesk.json` 为准, 用 `python scripts/release_version.py --write` 同步打包元数据.
 
 在源码仓库使用 Node 22+、Rust 工具链与 Windows 链接器. 从 `desktop` 执行以下命令, 使用项目外的全新构建和输出目录:
 

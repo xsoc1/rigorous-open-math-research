@@ -1,13 +1,16 @@
 # 从另一个宿主接手数学研究
 
-在有 Python 3.10+ 的机器上进入 `math-research-workflow` 插件根目录.
-**已有项目从第一条命令开始**. 不导入聊天记录, 不迁移目录, 不启动模型.
-普通问答和连续推理不用记录每一步.
+在可信安装目录使用 `MathDesk.exe` 或解压的 MathDesk CLI. 下文的 `mathdesk` 可以替换为 Windows 的 `MathDesk.exe --cli`, 或 `python -I -B -X utf8 cli/mathdesk.py`. 旧的 `python scripts/math_harness.py` 仍可在独立工作流中使用. 不在待审项目中运行它提供的同名脚本.
 
-```sh
-python scripts/math_harness.py brief --project P
-python scripts/math_harness.py read --project P --path research_map.md
+```text
+mathdesk brief --project P --compact
+mathdesk brief --project P --claim T
+mathdesk read --project P --path research_map.md
 ```
+
+第一行只缩短输出, 不改变分支、反例、待审和证据检查. `snapshot --project P` 使用桌面同一读取逻辑, 加 `--survey` 或 `--reviews` 按需读取综述或审稿进度. `catalogue --project P` 完整枚举. 这些读取不启动桌面. `init --workspace` 在本机排队, 下次打开或刷新工作台项目列表时才登记; 不改写已打开项目和预览偏好.
+
+在 MathDesk 中用 `result P --evidence T` 查看复核附录, `develop` 开发证明, `submission` 处理整篇, `reviewer` 记录真实独立派发和回传, `assets` 管理资产, `merged` 核对实际合入的版本. 各命令的 `--help` 保留原工具的参数和退出码. `submission` 绑定同一发行包的审阅工具, **省略**旧脚本所需的 `--review-tools M`. 不允许用项目脚本替换它.
 
 `brief` 返回项目入口节选、最近草稿、交接版本 `revision`、证据变化及最多
 20 个已有作业 ID. 先核原题与进度, 再决定查文献、推导、找反例或复核.
@@ -130,7 +133,7 @@ python scripts/math_harness.py board --project P --out handoff.html
 
 上面的路线或反例请求只补显式关系, 不改证明或绑定. 只有下述提案请求可新建开放条目. 相同请求可重放; 与已有选择冲突会拒绝, 请对照原文后修订. 手写记录、模块和 CLI 共用[一种关系](topic-pr.md#可核验的拆题). `record` 仍可同时带 `materials`. MCP 交接仍只追加草稿, 不获得改写项目条目的权限.
 
-最近一次交接带 `map` 时, `brief` 跟到该条目, 关系和证据仍从当前清单读取. `brief.research.routes` 最多展开三条相关路线. 多个目标看 `goals`, 再按 `--claim ID` 切换. `missing` 是还缺完整复核的条件; `signalsByTarget` 对应待核反例, `objections` 才会暂停使用相应路线. `verified` 只指条件推论, `sample` 只指实例. 用 `research` 同步实际读过的综述节, 不自动确认.
+交接回复的 `revision` 是进度版本, `map_revision` 是新提案的编辑版本. 独立 `link` 仍用 `revision` 表示提案版本. 最近一次交接带 `map` 时, `brief` 跟到该条目, 关系和证据仍从当前清单读取. `brief.research.routes` 最多展开三条相关路线. 多个目标看 `goals`, 再按 `--claim ID` 切换. `missing` 是还缺完整复核的条件; `signalsByTarget` 对应待核反例, `objections` 才会暂停使用相应路线. `verified` 只指条件推论, `sample` 只指实例. 用 `research` 同步实际读过的综述节, 不自动确认.
 
 ## Proposal
 

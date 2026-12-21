@@ -1,9 +1,10 @@
 # 数学研究工作流 · 从问题到可核查的结果
 
-**桌面入口**. [MathDesk 单文件版](../desktop/README.md)内置四个插件. 读者查看数学陈述、证明、前提和复核附录. 研究地图的实线表示直接依赖, 虚线只作上下文导航. [写作规范](../plugins/math-research-workflow/skills/math-research-workflow/references/research-standards.md)由助手按需读取. 在“插件 → 语言标准”检查 math-writing 更新或选择个人文本. 本机接入说明和已登记项目的 CLI `brief` 指向当前选择; 语言文件不提供命令、数学依据或合入授权.
+**一套内核, 两个入口.** [MathDesk](../desktop/README.md) 供人阅读命题、证明、前提和复核附录. 外部助手使用[同版 CLI](../cli/README.md), 无需开启桌面、常驻服务或安装多个技能. 桌面和 CLI 的 `snapshot`、`catalogue` 从同一项目原件、版本与证据派生. 新项目用 `init`, 需要本机登记时加 `--workspace`. 已有项目从 `brief --project P --compact` 接续; 省略 `--compact` 读取完整简报. `guide` 一次只取一种指引.
 
-**助手查新**. 在“插件”复制外部助手接入说明. 数学日报只供助手查找线索. 单文件版的 `brief` 和 `intake` 默认查本机副本, `intake --refresh` 可按需更新公开资料. 独立插件用 `--feed` 指定本机资料. 不在工作台列出报道与待核队列. 先核实原文、版本和适用条件, 再登记依赖与复核依据.
+**助手接入.** 在“接入助手”复制当前项目的命令或交接说明. CLI 独立运行, 交接和实际派发分开. 语言标准由已登记项目的 `writing_standard.file` 或 `guide writing --project P` 给出; 只规范写作, 不改变数学条件、审查要求或操作权限. 原有组件名、脚本及 `MathDesk.exe --cli` 继续可用.
 
+**助手查新.** `brief` 和 `intake` 默认在本机读资料. 随包快照和缓存取较新期次, 旧插件也能读本机已释放的公开快照. 可用 `--feed` 或 `MATH_RESEARCH_FEED` 指定本地来源. 只有明确指定 `intake --refresh` 才尝试更新公开资料. 日报只作线索, 不在工作台展示. 先核实原文、版本和适用条件, 再登记依赖与复核依据.
 
 先判断用户委托了什么. 开题需要查清哪些工作已经存在; 接续要找到真正改变
 结论的下一步. 不要求每次调用所有组件.
@@ -145,7 +146,7 @@ flowchart TD
 
 **[从作者核验到独审](../plugins/math-research-workflow/skills/math-research-workflow/references/harness.md#从作者核验到独审).** 完成本批精确声明核验后, 探索可继续. 交付时用 delivery 检查缺少的目标、前提和可复用引理, 再按正文整理事实清单. 草稿也能交接给本机协调者, 或经确认邀请合作者协审. 先由新会话只读冻结的实际类型和定义, 再由另一会话比对整稿、引文及查库记录. 原接收器核对身份与输入, 退回应保留并另版补正. 对已登记的稿件, `seal --desk` 可在本机汇集两份独审报告和登记依据. 复核通过的文件按新版本绑定; 单纯的编译、邀请、回帖和交接都不能改变等级.
 
-**[合入与复用](../plugins/math-research-workflow/skills/math-research-workflow/references/agent-review.md#integration).** 工作区同时记住本地目录和 GitHub 仓库. 在[本地与 GitHub](../desktop/README.md#本地与-github)分开看提交差、工作区改动和合入成果. 在 MathDesk 0.8.12 中, 由维护者决定是否更新候选分支, 审阅当前两端后手动确认合并. “检查上游”另行确认本地快进, 冲突或分叉交由获准的协作者处理. 未获授权的 Agent 只提交意见, 不代替维护者合入. 以实际主线的原件、直接前提和复核附录决定复用范围, 有更正先核下游. 不把合并当数学批准.
+**[合入与复用](../plugins/math-research-workflow/skills/math-research-workflow/references/agent-review.md#integration).** 工作区同时记住本地目录和 GitHub 仓库. 在[本地与 GitHub](../desktop/README.md#本地与-github)分开看提交差、工作区改动和合入成果. 在 MathDesk 0.9.0 中, 由维护者决定是否更新候选分支, 审阅当前两端后手动确认合并. “检查上游”另行确认本地快进, 冲突或分叉交由获准的协作者处理. 未获授权的 Agent 只提交意见, 不代替维护者合入. 以实际主线的原件、直接前提和复核附录决定复用范围, 有更正先核下游. 不把合并当数学批准.
 
 **[README 规范](../plugins/math-research-workflow/skills/math-research-workflow/references/project-pages.md).** 一屏回答“在研究什么、可靠地知道什么、从哪里读或复现、如何参与”. 直接链接证明和适用范围. 文献比较、路线叙述、记号与引文进综述, 工作记录进接续页.
 

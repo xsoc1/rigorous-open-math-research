@@ -1,5 +1,9 @@
 # Release history
 
+## 2.31.0 · MathDesk 0.9.0 (2026-12-21)
+
+MathDesk desktop and headless clients share the project reader and verification tools. Use compact briefs, the common offline archive and optional local workspace handoff. Record proposal edit tokens separately from handoff revisions.
+
 ## 2.30.0 (2026-12-21)
 
 Record credited route proposals and versioned decisions without changing proof

@@ -246,9 +246,11 @@ def switch(Root, Args, Claim):
 
 
 def verifier():
-	Plugins = Path(__file__).resolve().parents[2]
+	Package = Path(__file__).resolve().parents[1]
+	Plugins = Package.parent
 	if(Plugins.name=="math-research-workflow"):
-		return Plugins.parent / "lean-verify/2.10.0/scripts/lean_develop.py"
+		# Both compatibility adapters use the same release directory. Never pick latest.
+		return Plugins.parent / "lean-verify" / Package.name / "scripts/lean_develop.py"
 	return Plugins / "lean-verify/scripts/lean_develop.py"
 
 
@@ -311,7 +313,7 @@ def run(Root, Args):
 			Data.setdefault("revisions",[]).append(dict(previous=Current,reason=Reason))
 		if(Args.output):
 			if(not verifier().is_file()):
-				raise ValueError("run from math-research-workflow with its paired lean-verify 2.10.0; no compiler started")
+				raise ValueError("use MathDesk or install the matching lean-verify adapter; no compiler started")
 			Output = Args.output.resolve()
 			if(Output.is_relative_to(Root) or Root.is_relative_to(Output)):
 				raise ValueError("use a separate evidence directory outside the research project")

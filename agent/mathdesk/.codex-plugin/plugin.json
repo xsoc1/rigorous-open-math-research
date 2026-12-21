@@ -1,0 +1,25 @@
+{
+  "name": "mathdesk",
+  "version": "0.9.0",
+  "description": "Use MathDesk from any agent. One small entry point for the installed CLI, project records, Lean and independent review.",
+  "author": {
+    "name": "xsoc1"
+  },
+  "repository": "https://github.com/xsoc1/rigorous-open-math-research",
+  "license": "MITNC-1.0",
+  "keywords": [
+    "mathdesk",
+    "research",
+    "lean"
+  ],
+  "skills": "./skills/",
+  "interface": {
+    "displayName": "MathDesk",
+    "shortDescription": "Research and verify with the MathDesk CLI",
+    "longDescription": "Read the current project and decide what to check next. Use a trusted MathDesk executable or its command-line distribution; no desktop session required.",
+    "developerName": "xsoc1",
+    "category": "Developer Tools",
+    "capabilities": [],
+    "defaultPrompt": "Use $mathdesk to resume the project, confirm the mathematical gap and deliver the requested work with its evidence."
+  }
+}

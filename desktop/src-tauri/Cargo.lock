@@ -1861,7 +1861,7 @@ dependencies = [
 
 [[package]]
 name = "mathdesk"
-version = "0.8.12"
+version = "0.9.0"
 dependencies = [
  "rfd",
  "serde",

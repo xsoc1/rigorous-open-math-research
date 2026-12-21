@@ -1,4 +1,15 @@
-.kit-panel>p{font-size:15px;color:var(--muted);margin:6px 0 16px}
+.kit-join{margin:6px 0 22px}
+.kit-product{display:flex;align-items:center;gap:7px;color:var(--accent);font-weight:600;font-size:14px}
+.kit-join h3{overflow-wrap:anywhere}
+.kit-panel .kit-join h3{font-size:20px;line-height:1.45;margin:8px 0;color:var(--ink)}
+.kit-join p{color:var(--muted);margin:6px 0 16px}
+.kit-join details{margin-top:14px}
+.kit-panel summary{cursor:pointer;color:var(--muted);font-size:14px}
+.kit-panel summary:hover{color:var(--accent)}
+.kit-join code{display:block;border:1px solid var(--rule);padding:10px 12px;margin:10px 0 6px;background:var(--paper);font-size:14px;white-space:pre-wrap;overflow-wrap:anywhere}
+.kit-join small{font-size:14px;color:var(--muted)}
+.kit-legacy{padding-top:14px;border-top:1px solid var(--rule)}
+.kit-legacy[open] summary{margin-bottom:12px}
 .kit-panel h3{display:flex;align-items:center;gap:8px;font-size:16px;letter-spacing:0}
 .kit-panel h3 svg{color:var(--accent)}
 .kit-panel .bar{margin:0;gap:8px;flex-wrap:wrap}
@@ -15,5 +26,4 @@
 .kit-tools button{font-size:15px;border-bottom:1px solid var(--rule);width:100%;padding:8px 0}
 .kit-tools span{font-size:14px;color:var(--muted);font-variant-numeric:tabular-nums;margin-left:auto}
 .kit-tools svg{color:var(--muted)}
-.kit-copy{display:flex;justify-content:flex-end;margin-top:18px}
-.kit-feedback{margin:8px 0 0;font-size:14px;color:var(--muted)}
+.kit-feedback{margin:8px 0 0;font-size:14px;color:var(--accent)}

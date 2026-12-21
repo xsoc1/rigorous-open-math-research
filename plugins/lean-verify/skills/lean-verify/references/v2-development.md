@@ -13,8 +13,9 @@ module graph. Check every root against the original target, not an easier
 subgoal. A host should check definitional equality and binder structure, not
 reject a type only because Lean factored out an auxiliary proof.
 
-In a versioned Codex cache lean-verify 2.10.0 uses workflow 2.30.0 for atomic saves
-and durable jobs. Install the pair together. Source and DSH layouts continue
+Use `mathdesk develop` for proof development. Both the desktop distribution
+and the headless archive include the same tools. In a legacy Codex cache the
+two adapters resolve only their matching release directory. Source and DSH layouts continue
 to use the adjacent workflow component.
 
 The workflow's `lean --claim ID --suspend math` (or `tool`) requires

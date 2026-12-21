@@ -1,9 +1,21 @@
 {
   "name": "math-research",
   "interface": {
-    "displayName": "Math Research (数学研究工作流)"
+    "displayName": "MathDesk · 数学研究"
   },
   "plugins": [
+    {
+      "name": "mathdesk",
+      "source": {
+        "source": "local",
+        "path": "./agent/mathdesk"
+      },
+      "policy": {
+        "installation": "AVAILABLE",
+        "authentication": "ON_INSTALL"
+      },
+      "category": "Developer Tools"
+    },
     {
       "name": "math-research-workflow",
       "source": {

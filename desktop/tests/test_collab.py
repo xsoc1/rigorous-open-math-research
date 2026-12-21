@@ -10,7 +10,7 @@ from unittest.mock import patch
 
 DESK = Path(__file__).resolve().parents[1]
 WORKFLOW = DESK.parent/"plugins/math-research-workflow/scripts"
-sys.path[:0] = [str(DESK/"core"),str(WORKFLOW)]
+sys.path[:0] = [str(Path(__file__).resolve().parents[2]/"core"),str(DESK/"core"),str(WORKFLOW)]
 import agent_review as wire
 import collab
 import pr_review as gh

@@ -1,5 +1,9 @@
 # Release history
 
+## 2.31.0 · MathDesk 0.9.0 (2026-12-21)
+
+MathDesk submission and development commands use the bundled verification and review tools. The compatibility adapter resolves only the matching workflow directory. Root, axiom, source and independent review checks are unchanged.
+
 ## 2.10.0 (2026-12-21)
 
 Compose deterministic proof terms for pinned goals from named declarations.

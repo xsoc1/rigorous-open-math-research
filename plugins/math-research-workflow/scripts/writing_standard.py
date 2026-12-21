@@ -41,6 +41,16 @@ def preview(Cache):
 	return options(Folder,json.loads(Raw) if Raw else {})
 
 
+def for_project(Root):
+	# Only a registered project may see local choices. Others get the built-in text.
+	if(Root is not None):
+		import agent_review
+		Cache = agent_review.registered_workspace(Root)
+		if(Cache is not None):
+			return active(Cache)
+	return dict(source="builtin",file=str(REFERENCES/"writing-language.md"))
+
+
 def active(Cache):
 	View = preview(Cache)
 	Key = View["selected"]

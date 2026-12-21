@@ -17,6 +17,7 @@ struct Registry
 pub struct Workspace
 {
 	pub dir: PathBuf,
+	inbox: PathBuf,
 	registry: Registry,
 }
 
@@ -111,7 +112,7 @@ impl Workspace
 		validate(&registry).map_err(|e| format!("{}: {e}",file.display()))?;
 		backup(&dir, MANIFEST, &serde_json::to_vec_pretty(&registry).map_err(|e| e.to_string())?)?;
 		if !configured { replace(&locator,dir.to_string_lossy().as_bytes())?; }
-		Ok(Self { dir, registry })
+		Ok(Self { dir, registry, inbox:home.join("project-inbox") })
 	}
 
 	pub fn contains(&self, path: &Path) -> bool
@@ -170,15 +171,51 @@ impl Workspace
 		Ok(result)
 	}
 
-	pub fn catalog(&self, example: &Path) -> Value
+	fn pick_up_projects(&mut self) -> Result<(),String>
 	{
+		// Only an explicit local "init --workspace" may queue a directory.
+		// The desktop stays the sole writer of the registry, preferences and backups.
+		if !exists(&self.inbox)? { return Ok(()); }
+		let mut next = self.registry.clone();
+		let mut received = Vec::new();
+		let mut skipped = 0;
+		for item in fs::read_dir(&self.inbox).map_err(|e| e.to_string())?
+		{
+			let entry = item.map_err(|e| e.to_string())?;
+			let file = entry.path();
+			let id = file.file_stem().and_then(|s| s.to_str()).unwrap_or("");
+			if file.extension().and_then(|s| s.to_str()) != Some("json") || id.len()!=32
+				|| !id.bytes().all(|b| b.is_ascii_hexdigit())
+				|| !entry.file_type().map_err(|e| e.to_string())?.is_file()
+			{ continue; }
+			let Ok(path) = read_json::<PathBuf>(&file) else { skipped += 1; continue; };
+			if !path.is_absolute() || path.is_symlink() || !path.join(".git").is_dir()
+				|| !path.join("research/modules.json").is_file()
+			{
+				skipped += 1;
+				continue;
+			}
+			if !next.projects.contains(&path) { next.projects.push(path); }
+			received.push(file);
+		}
+		self.save(next)?;
+		for file in received { fs::remove_file(&file).map_err(|e| e.to_string())?; }
+		if skipped>0 { return Err(format!("{skipped} 个待加入的项目无法读取，请核对目录或重新打开文件夹")); }
+		Ok(())
+	}
+
+	pub fn catalog(&mut self, example: &Path) -> Value
+	{
+		let mut warnings = Vec::new();
+		if let Err(reason) = self.pick_up_projects() { warnings.push(reason); }
 		let mut result = json!({"roots": self.registry.projects, "example": example, "workspace": self.dir,
 			"lastProject": self.registry.last_project, "preview": self.registry.statement_preview});
 		match self.observations()
 		{
 			Ok(notes) => result["observations"] = notes,
-			Err(error) => result["warning"] = json!(format!("无法载入研究记录: {error}"))
+			Err(error) => warnings.push(format!("无法载入研究记录: {error}"))
 		}
+		if !warnings.is_empty() { result["warning"] = json!(warnings.join(" · ")); }
 		result
 	}
 }

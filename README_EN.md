@@ -1,10 +1,18 @@
-# Math Research
+# MathDesk
 
 [中文](README.md) | [Use and migration](docs/v2.0-guide.md) | [Implementation and validation](docs/v2.0-implementation-status.md)
 
-**[Download MathDesk 0.8.12 · Windows x64](https://github.com/xsoc1/rigorous-open-math-research/releases/download/mathdesk-v0.8.12/MathDesk.exe)** · [Release notes](https://github.com/xsoc1/rigorous-open-math-research/releases/tag/mathdesk-v0.8.12) · For personal research and study.
+**[Download MathDesk 0.9.0 · Windows x64](https://github.com/xsoc1/rigorous-open-math-research/releases/download/mathdesk-v0.9.0/MathDesk.exe)** · [Headless CLI](https://github.com/xsoc1/rigorous-open-math-research/releases/download/mathdesk-v0.9.0/MathDesk-CLI.zip) · [Release notes](https://github.com/xsoc1/rigorous-open-math-research/releases/tag/mathdesk-v0.9.0) · For personal research and study.
 
-Use MathDesk to follow a claim to its proof, prerequisites and review evidence. Codex or another assistant can research, write and verify results in the same project.
+Researchers read proofs, choose routes and review contributions. External agents use the same project files and evidence checks without starting the desktop, installing separate skills or connecting an MCP server.
+
+The Windows executable includes the full command line. For a terminal-only machine, extract [MathDesk CLI](cli/README.md) and use Python 3.10+. No project migration is needed.
+
+```sh
+python3 -I -B -X utf8 cli/mathdesk.py brief --project "/path/to/project" --compact
+```
+
+On Windows use `MathDesk.exe --cli` instead of the Python entry. Omit `--compact` for the full brief. Both modes check the same evidence.
 
 - **Read a proof.** Run `MathDesk.exe` and try the cycle graph example, or open a project folder. Coming from 0.8.5 or earlier? Quit from the system tray and replace the EXE once. Later releases install through **更新并重启** (Update and restart) without resetting your workspace. [Quick start (Chinese)](desktop/README.md#开始阅读)
 - **Find the next gap.** In 研究地图 → 追踪主问题, switch between goals and hover over a route to see its conditions. Compare a counterexample with the exact statement it challenges in 反例对照. [Share a reduction](plugins/math-research-workflow/skills/math-research-workflow/references/topic-pr.md#可核验的拆题)
@@ -12,11 +20,11 @@ Use MathDesk to follow a claim to its proof, prerequisites and review evidence. 
 - **Check a result.** Open 复核附录 → 核验对照 to jump from an exact statement to the corresponding proof. Supplements can be verified separately. The combined paper still requires independent review.
 - **Prepare a review.** On a draft PR, check unregistered targets and blocked premises. Hand off eligible papers locally, then use separate frozen packets for [blind readback and comparison](desktop/README.md#委托审阅).
 - **Collaborate.** Finish changes locally and open a draft PR from a topic branch. Triage research proposals and reviews, compare hypotheses and find affected proofs. GitHub evidence checks are opt-in. Hand a claimed issue to your local assistant or invite collaborators to review published proofs on GitHub. Read each claim’s review status and evidence at the PR revision. Maintainers can confirm merges and fast-forward a clean default branch. [Compare versions and request review](desktop/README.md#github).
-- **Use an assistant.** The executable includes all four plugins. Under 插件 → 语言标准, check for [math-writing](https://github.com/xsoc1/math-writing) updates or import your own Markdown or text style guide. Copy the project instructions for an assistant with local file access. No separate skills or MCP setup required. The [public digest](https://github.com/xsoc1/math-frontier-digest) provides leads to assistants only. Readers see sources checked and recorded in the project.
+- **Connect an agent.** Use 接入助手 → 复制接入说明, or give the agent the command and the task. The same panel lets you select a text-only [writing standard](https://github.com/xsoc1/math-writing). The [public digest](https://github.com/xsoc1/math-frontier-digest) is a discovery source for agents, not a verdict.
 
 ## Start with a question
 
-> Use $math-research-workflow to start an independent project on a uniform spectral gap for a given graph family. Survey and map the dependencies first. Stop before solving.
+> Use MathDesk to start an independent project on a uniform spectral gap for a given graph family. Survey and map the dependencies first. Stop before solving.
 
 **New projects** start with a focused survey before solving. For a short survey, read first and create the local Git repository and pages in one pass. For a longer investigation, initialize first to save progress. Read `README.md` for the answer and scope, `research_map.md` for dependencies, `literature/survey.md` for sources and `state/RESUME.md` for the next step. No automatic remote, commit or publication.
 
@@ -30,7 +38,7 @@ Use MathDesk to follow a claim to its proof, prerequisites and review evidence. 
 
 For a [research handoff](plugins/math-research-workflow/skills/math-research-workflow/references/delivery.md), ask for a brief, standalone arguments, a dependency map and replayable evidence. These share one selection of results. Ordinary questions do not run the exporter.
 
-## What the plugins support
+## Research tasks
 
 | Research need | Support |
 | --- | --- |
@@ -48,7 +56,7 @@ Expand the review package to inspect the definitions and source excerpts include
 
 ## Choose a component
 
-Components can be installed and used independently.
+Use `mathdesk guide` for the short entry. Request one of `workflow`, `methods`, `assets`, `lean` or `writing` as needed. Older skill names still work.
 
 | Plugin / Skill | Use it for |
 | --- | --- |
@@ -61,21 +69,16 @@ Example:
 
 > Use $manage-math-research-program to extract reusable tools from these proofs and failed approaches. Preserve their conditions and evidence pointers, and update our understanding of the problem.
 
-## Install plugins separately in Codex
+## Optional Codex entry
 
-MathDesk 0.8.12 includes workflow `2.30.0`, rigorous `2.1.3`, manage `2.5.0` and [lean-verify](plugins/lean-verify/skills/lean-verify/references/v2-submission.md) `2.10.0`. Upgrade workflow and lean-verify together to save proofs and resume jobs. New projects require Git with `git init --initial-branch`.
+Once MathDesk is available on the host, Codex can use one short guide. It does not install another runtime. Give the assistant the absolute path to a trusted launcher if it is not on PATH.
 
 ```bash
 codex plugin marketplace add xsoc1/rigorous-open-math-research
-codex plugin add math-research-workflow@math-research
-codex plugin add rigorous-open-math-research@math-research
-codex plugin add manage-math-research-program@math-research
-codex plugin add lean-verify@math-research
+codex plugin add mathdesk@math-research
 ```
 
-For routine work install only what you need. Formal submission uses both Lean and manage for independent review. To upgrade, run `codex plugin marketplace upgrade math-research`, then reinstall the desired components. Start a new task after installation to load the updated skills and tools, as described in the [official plugin documentation](https://learn.chatgpt.com/docs/plugins). Tools use Python 3.10+; library indexing uses PyYAML; Lean operations use the project's pinned Lean/Lake environment.
-
-Install the whole plugin rather than copying `SKILL.md` alone: executable helpers also live under the plugin's `scripts/` and `runtime/` directories. The [DSH adaptation](https://github.com/xsoc1/math-research-dsh) consumes this repository through a one-way synchronization process.
+**Upgrading.** Keep existing checkouts, `MathDesk.exe --cli`, `--plugin-root` and all four legacy plugin IDs. Update the application once. Users of the independent Codex cache can upgrade the marketplace and reinstall individual IDs; use the same release of the workflow and Lean adapters for formal work and include manage for independent review. [Version manifest](mathdesk.json) · [DSH adaptation](https://github.com/xsoc1/math-research-dsh).
 
 ## Research outcome repository
 
@@ -104,7 +107,9 @@ The [Fuse / Prove2Me report](docs/lean-verification-platform-research-2026-09-09
 When cloning with Git on Windows, enable long paths for archived review packets: `git -c core.longpaths=true clone https://github.com/xsoc1/rigorous-open-math-research.git`. CI sets the same option through the Git process environment.
 
 ```bash
+python3 -X utf8 scripts/release_version.py
 python3 -X utf8 scripts/validate_all.py
+python3 -X utf8 tests/test_mathdesk.py
 python3 -X utf8 tests/test_project_start.py
 python3 -X utf8 tests/test_delivery.py
 python3 -X utf8 tests/test_research_state.py
@@ -114,7 +119,9 @@ python3 -X utf8 tests/test_research_state.py
 
 | Path | Contents |
 | --- | --- |
-| [`desktop/`](desktop/README.md) | Windows app, CLI, built-in example and single-file packaging |
+| `core/`, [`cli/`](cli/README.md) | Shared project reader, evidence and command-line entry |
+| [`agent/mathdesk/`](agent/mathdesk/skills/mathdesk/SKILL.md) | Optional host guidance |
+| [`desktop/`](desktop/README.md) | Windows interface, workspace, example and single-file packaging |
 | `plugins/` | Installable components, concise entries and on-demand helpers |
 | `tests/`, `scripts/` | Behavior checks, maintenance tools and experiment harnesses |
 | `docs/` | Guides, implementation evidence, research and historical designs |

@@ -8,7 +8,7 @@ import unittest
 from unittest.mock import patch
 
 DESK = Path(__file__).resolve().parents[1]
-sys.path[:0] = [str(DESK/"core"),str(DESK.parent/"plugins/math-research-workflow/scripts")]
+sys.path[:0] = [str(Path(__file__).resolve().parents[2]/"core"),str(DESK/"core"),str(DESK.parent/"plugins/math-research-workflow/scripts")]
 import agent_review as wire
 import github_board as board
 import pr_review as gh

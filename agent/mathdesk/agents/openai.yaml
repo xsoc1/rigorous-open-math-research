@@ -1,0 +1,11 @@
+interface:
+  display_name: "MathDesk"
+  short_description: "Work on a mathematics project with the MathDesk CLI"
+  default_prompt: "Use $mathdesk to start or resume my mathematics project."
+policy:
+  products:
+  - chatgpt
+  - codex
+  - api
+  - atlas
+  allow_implicit_invocation: true

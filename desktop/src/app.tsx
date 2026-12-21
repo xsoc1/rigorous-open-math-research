@@ -12,7 +12,7 @@ import {ReviewBatch} from "./reviews"
 import {use_directory} from "./directory"
 import {Workspace} from "./workspace"
 import {Toolkit} from "./toolkit"
-import {Blocks,ArrowLeftRight} from "lucide-react"
+import {Terminal,ArrowLeftRight} from "lucide-react"
 import {Board} from "./board"
 import {AppUpdate,BuildLabel} from "./updates"
 import {Collab,ReviewSeed} from "./collab"
@@ -189,7 +189,7 @@ function App()
 		<aside className="rail">
 			<Brand open={()=>setModal("update")}/>
 			<button className="project" title={root} onClick={()=>setModal("projects")}><FolderOpen/><span>{project||"选择项目"}</span><ChevronDown/></button>
-			<div className="section">项目目录<button title="插件与语言标准" disabled={!data} onClick={()=>setModal("kit")}><Blocks/>插件</button></div>
+			<div className="section">项目目录<button title="接入助手与写作" disabled={!data} onClick={()=>setModal("kit")}><Terminal/>接入助手</button></div>
 			<nav aria-label="项目目录">{pages.map(({id,label,icon:Icon,section})=><div key={id}>
 				{section&&<div className="section">{section}</div>}
 				<button aria-current={page===id?"page":undefined} onClick={()=>go(id)}><Icon/>{label}</button></div>)}</nav>

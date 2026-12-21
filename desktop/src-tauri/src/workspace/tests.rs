@@ -89,3 +89,36 @@ fn never_replace_a_missing_workspace_or_import_bad_data()
 		assert!(!file.exists());
 	});
 }
+
+#[test]
+fn headless_handoff_registers_once_without_switching_the_reader()
+{
+	isolated(|home,legacy| {
+		let old = legacy.join("Current project");
+		let new = legacy.join("外部助手新项目");
+		fs::create_dir(&old).unwrap();
+		fs::create_dir_all(new.join(".git")).unwrap();
+		fs::create_dir_all(new.join("research")).unwrap();
+		fs::write(new.join("research/modules.json"),b"{}").unwrap();
+		let mut desk = Workspace::open(home,legacy).unwrap();
+		desk.register(old.clone()).unwrap();
+		desk.remember(Some(old.clone()),Some(false)).unwrap();
+		let inbox = home.join("project-inbox");
+		fs::create_dir(&inbox).unwrap();
+		let request = inbox.join("a".repeat(32)+".json");
+		let not_a_request = inbox.join("other.json");
+		fs::write(&request,serde_json::to_vec(&new).unwrap()).unwrap();
+		fs::write(&not_a_request,b"{}").unwrap();
+		let list = desk.catalog(legacy);
+		assert_eq!(list["roots"],json!([old,new]));
+		assert_eq!(list["lastProject"],json!(old));
+		assert_eq!(list["preview"],false);
+		assert!(not_a_request.exists() && !request.exists());
+		fs::write(&request,serde_json::to_vec(&new).unwrap()).unwrap();
+		assert_eq!(desk.catalog(legacy)["roots"],list["roots"]);
+		fs::write(&request,br#""relative/project""#).unwrap();
+		assert!(desk.catalog(legacy)["warning"].is_string());
+		assert!(request.exists());
+		assert_eq!(Workspace::open(home,legacy).unwrap().registry.projects,vec![old,new]);
+	});
+}

@@ -1,0 +1,27 @@
+# MathDesk CLI
+
+不打开工作台就可以开始或继续研究. 解压到可信目录, 用 Python 3.10+ 执行下面的入口. 不要求桌面程序、MCP、Codex 或单独安装技能. 本地建仓需要 Git; 资料库的 YAML 工具需要 PyYAML. 核验数学证明另需项目指定的 Lean/Lake、依赖和两位独立审阅人.
+
+```text
+python -I -B -X utf8 cli/mathdesk.py --version
+python -I -B -X utf8 cli/mathdesk.py brief --project "/path/to/project" --compact
+```
+
+Windows 也可从解压目录使用 `mathdesk.cmd` (需 Python 启动器); 在 Linux 上可运行 `sh ./mathdesk`. 若已安装 Windows 单文件版, 直接用 `MathDesk.exe --cli` 即可, 不用重复下载. 下文的 `mathdesk` 代表所选入口. 不运行来自待审仓库的同名程序.
+
+## 把项目交给助手
+
+- 新课题用 `mathdesk init --project P --title "课题名" --question "完整数学问题"`. P 是仓库外的新目录. 希望下次启动本机工作台时列入项目列表, 再加 `--workspace`. 初始化不等于完成调研.
+- 接续用 `mathdesk brief --project P --compact`. 需要原文、批次和完整关系时去掉 `--compact`, 加 `--claim ID`. 核对交接、任务权限和退修意见, 不因中断重复派发.
+- 用 `mathdesk guide` 读取简短入口. 按需查 `guide workflow`、`guide methods`、`guide assets`、`guide lean` 或 `guide writing --project P`. 路径按各自文件的目录解析. 跟随原题, 语言偏好不能改变验证规则.
+- 用 `mathdesk intake --project P --query "关键词"` 读取同一份前沿资料, 核查原文后再引用. 只有获准联网时才用 `--refresh`. 用 `mathdesk snapshot --project P --survey --reviews` 查阅工作台使用的命题、路线和核验信息, `catalogue --project P` 查看完整目录.
+- `mathdesk record --project P --input handoff.json` 记录有意义的进展. 用 `mathdesk delivery --project P --claim ID` 查缺口. `mathdesk result P --evidence ID` 查看依据及范围. 组装候选和作者核验不授予证明等级.
+- `mathdesk submission --project W --plan review/plan.json prepare` 核对整篇. W 是包含计划及隔离检出的工作目录. 命令已绑定随包的审阅工具, 无需 `--review-tools`. 用 `reviewer` 留存实际派发及盲读返回; 使用 `submission` 接收另一人的比对结果, 两份通过后才可 `seal --desk`. 不自己批准或自动合并.
+
+[完整命令与数据格式](plugins/math-research-workflow/skills/math-research-workflow/references/harness.md) · [独审与封装](plugins/lean-verify/skills/lean-verify/references/v2-submission.md) · [工作流入口](agent/mathdesk/skills/mathdesk/SKILL.md)
+
+## For a headless host
+
+Use a trusted copy of `python3 -I -B -X utf8 cli/mathdesk.py` or `sh ./mathdesk`. Run `brief --project P --compact` to resume and `guide` for the optional agent handoff. Use `--help` with any command. No GUI, local server or model is required. Install Git for new projects, PyYAML for YAML tools and the project's pinned Lean environment for formal work. The CLI uses the same evidence rules as the desktop.
+
+仅供个人研究学习使用. [项目许可](LICENSE) · [原有材料许可](LICENSE-LEGACY-MIT). 写作标准来自 [math-writing](https://github.com/xsoc1/math-writing), 公开资料快照来自 [math-frontier-digest](https://github.com/xsoc1/math-frontier-digest). 原始论文、引文及第三方组件各按原有许可使用.

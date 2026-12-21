@@ -13,7 +13,7 @@ using System.Windows.Forms;
 [assembly: AssemblyTitle("MathDesk")]
 [assembly: AssemblyDescription("数学研究台 · 仅供个人研究学习使用")]
 [assembly: AssemblyProduct("MathDesk")]
-[assembly: AssemblyVersion("0.8.12.0")]
+[assembly: AssemblyVersion("0.9.0.0")]
 
 static class Launcher
 {
@@ -40,7 +40,8 @@ static class Launcher
 		var root = Path.Combine(local, "MathDesk", "bin");
 		var target = Path.Combine(root, version+"-"+id);
 		if(File.Exists(Path.Combine(target,".ready")) && File.Exists(Path.Combine(target,"MathDesk.exe"))
-			&& File.Exists(Path.Combine(target,"runtime","python.exe"))) return target;
+			&& File.Exists(Path.Combine(target,"runtime","python.exe"))
+			&& File.Exists(Path.Combine(target,"cli","mathdesk.py"))) return target;
 		Directory.CreateDirectory(root);
 		var stage = Path.Combine(root,"unpack-"+Guid.NewGuid().ToString("N").Substring(0,12));
 		Directory.CreateDirectory(stage);
@@ -69,7 +70,9 @@ static class Launcher
 	[STAThread]
 	static int Main(string[] args)
 	{
-		bool cli = args.Length>0 && (args[0]=="--cli" || args[0]=="--plugin-root" || args[0]=="--help");
+		// A typo or a missing CLI flag must never pop up a window in an agent job.
+		bool folder = args.Length==1 && Path.IsPathRooted(args[0]) && Directory.Exists(args[0]);
+		bool cli = args.Length>0 && !folder;
 		if(cli && GetStdHandle(-11)==IntPtr.Zero) AttachConsole(UInt32.MaxValue);
 		try
 		{
@@ -94,7 +97,7 @@ static class Launcher
 				return 0;
 			}
 			start.FileName=Path.Combine(dir,"runtime","python.exe");
-			start.Arguments="-I -B -X utf8 "+quote(Path.Combine(dir,"plugins","math-research-workflow","scripts","math_harness.py"))
+			start.Arguments="-I -B -X utf8 "+quote(Path.Combine(dir,"cli","mathdesk.py"))
 				+" "+String.Join(" ",args.Skip(args[0]=="--cli"?1:0).Select(quote));
 			start.CreateNoWindow=true;
 			start.RedirectStandardOutput=start.RedirectStandardError=true;

@@ -4,14 +4,44 @@ from http.client import HTTPException
 from pathlib import Path
 import json
 import os
+import re
 import tempfile
 import time
 from urllib.parse import urlsplit
 
 SOURCE = "https://raw.githubusercontent.com/xsoc1/math-frontier-digest/main/stories.js"
-BUNDLED = Path(__file__).resolve().parents[3]/"core/stories.js"
 CACHE = Path(os.getenv("LOCALAPPDATA") or Path.home()/".mathdesk")/"MathDesk/public/stories.js"
 LIMIT = 24*1024*1024
+
+
+def bundled():
+	"""Locate an offline release as data only. Never import code from a user's cache."""
+	Own = Path(__file__).resolve().parents[3]/"core/stories.js"
+	Bin = CACHE.parent.parent/"bin"
+	if(Own.is_file() or not Bin.is_dir()):
+		return Own
+	# The standalone compatibility plugins have no copy of the desktop archive.
+	# Only consider completed single-file extractions, not staging directories.
+	Available = []
+	try:
+		for Folder in Bin.iterdir():
+			Match = re.fullmatch(r"(\d{1,5}\.\d{1,5}\.\d{1,5})-[a-f0-9]{12}",Folder.name)
+			if(Match):
+				Available.append((tuple(map(int,Match[1].split("."))),Folder))
+	except OSError:
+		return Own
+	for Version,Folder in sorted(Available,reverse=True):
+		try:
+			File = Folder/"core/stories.js"
+			if(File.is_file() and File.resolve().is_relative_to(Bin.resolve())
+				and (Folder/".ready").read_bytes()==".".join(map(str,Version)).encode()):
+				return File
+		except OSError:
+			continue
+	return Own
+
+
+BUNDLED = bundled()
 
 
 def parse(Raw):
@@ -59,15 +89,12 @@ def local():
 	return Best
 
 
-def default_feed():
+def default_feed(*, Parsed=False):
 	Override = os.getenv("MATH_RESEARCH_FEED")
 	if(Override):
 		return Path(Override)
-	if(BUNDLED.is_file()):
-		Best = local()
-		if(Best):
-			return Best[0]
-	return None
+	Best = local()
+	return Best[1 if Parsed else 0] if Best else None
 
 
 def download():

@@ -25,18 +25,25 @@ if(Test-Path -LiteralPath "$Binary/WebView2Loader.dll")
 {
 	Copy-Item -LiteralPath "$Binary/WebView2Loader.dll" -Destination $Out
 }
-# Only version-controlled application inputs. Never glob a checkout or a workspace.
-$Files=git -C $Parent -c core.quotepath=false ls-files -- .agents/plugins/marketplace.json plugins desktop/core desktop/template desktop/example
-if($LASTEXITCODE -or !($Files -contains "desktop/core/desk.py")){throw "Build from the release Git checkout"}
-if(!($Files -contains "$Workflow/skills/math-research-workflow/references/research-standards.md")){throw "Missing bundled research standards"}
-foreach($Required in "scripts/writing_standard.py","skills/math-research-workflow/references/writing-language.md","scripts/project_modules.py","scripts/research_check.py","scripts/claim_changes.py","assets/collaboration/LICENSE","assets/collaboration/mathdesk.yml","assets/collaboration/zh/.github/ISSUE_TEMPLATE/research-proposal.md","assets/collaboration/en/.github/ISSUE_TEMPLATE/research-proposal.md","assets/collaboration/zh/CONTRIBUTING.md","assets/collaboration/zh/.github/pull_request_template.md","assets/collaboration/en/CONTRIBUTING.md","assets/collaboration/en/.github/pull_request_template.md")
+# Both entry points ship the same kernel, official adapters, guidance and data.
+if(!$DigestFile)
 {
-	if(!($Files -contains "$Workflow/$Required")){throw "Missing collaboration input: $Required"}
+	$DigestFile="$Out.stories.js"
+	Invoke-WebRequest "https://raw.githubusercontent.com/xsoc1/math-frontier-digest/main/stories.js" -OutFile $DigestFile
 }
+$CliPackage="$Out-CLI.zip"
+& "$Out/runtime/python.exe" -I -B -X utf8 "$Parent/scripts/package_cli.py" --out $CliPackage --digest-file $DigestFile
+if($LASTEXITCODE){throw "Cannot build the headless MathDesk distribution"}
+Add-Type -AssemblyName System.IO.Compression.FileSystem
+[IO.Compression.ZipFile]::ExtractToDirectory($CliPackage,$Out)
+# Desktop-only adapters stay outside the command-line distribution.
+$Files=git -C $Parent -c core.quotepath=false ls-files -- desktop/core desktop/template desktop/example
+if($LASTEXITCODE -or !($Files -contains "desktop/core/desk.py")){throw "Build from the release Git checkout"}
 foreach($File in $Files)
 {
 	$Rel=$File -replace '^desktop/',''
 	$Dest=Join-Path $Out $Rel
+	if(Test-Path -LiteralPath $Dest){throw "Conflicting desktop and shared inputs: $File"}
 	$null=New-Item -ItemType Directory -Force -Path (Split-Path $Dest)
 	Copy-Item -LiteralPath "$Parent/$File" -Destination $Dest
 }
@@ -47,12 +54,6 @@ foreach($Name in "CONTRIBUTING.md",".github/pull_request_template.md",".github/I
 	$null=New-Item -ItemType Directory -Force -Path (Split-Path $Dest)
 	Copy-Item -LiteralPath "$Out/$Workflow/assets/collaboration/zh/$Name" -Destination $Dest
 }
-if(!$DigestFile)
-{
-	$DigestFile="$Out/core/stories.js"
-	Invoke-WebRequest "https://raw.githubusercontent.com/xsoc1/math-frontier-digest/main/stories.js" -OutFile $DigestFile
-}
-else { Copy-Item -LiteralPath $DigestFile -Destination "$Out/core/stories.js" }
 function vendor_zip($InputZip,$Url,$Digest,$Destination)
 {
 	$Download=!$InputZip
@@ -64,10 +65,9 @@ function vendor_zip($InputZip,$Url,$Digest,$Destination)
 	if((Get-FileHash -LiteralPath $InputZip -Algorithm SHA256).Hash -ne $Digest){throw "Vendor integrity check failed: $Url"}
 	[IO.Compression.ZipFile]::ExtractToDirectory($InputZip,$Destination)
 }
-Add-Type -AssemblyName System.IO.Compression.FileSystem
 vendor_zip $GitZip 'https://github.com/git-for-windows/git/releases/download/v2.56.1.windows.2/MinGit-2.56.1.2-64-bit.zip' 'e9a9cad9be796c049d2bf709aadb728d85615011675b8e0c67548bda66f30d28' "$Out/git"
 vendor_zip $YamlZip 'https://files.pythonhosted.org/packages/23/20/bb6982b26a40bb43951265ba29d4c246ef0ff59c9fdcdf0ed04e0687de4d/pyyaml-6.0.3-cp314-cp314-win_amd64.whl' '4a2e8cebe2ff6ab7d1050ecd59c25d4c8bd7e6f400f5f82b96557ac0abafd0ac' "$Out/runtime"
-Copy-Item -LiteralPath "$Parent/LICENSE","$Parent/LICENSE-LEGACY-MIT","$PSScriptRoot/mathdesk.cmd" -Destination $Out
+Copy-Item -LiteralPath "$PSScriptRoot/mathdesk.cmd" -Destination "$Out/mathdesk.cmd" -Force
 if(Test-Path "$PSScriptRoot/README.md"){
 	[IO.File]::WriteAllText("$Out/README.md",[IO.File]::ReadAllText("$PSScriptRoot/README.md").Replace("](../plugins/","](plugins/"))
 }
@@ -83,9 +83,11 @@ if(Test-Path "$PSScriptRoot/README.md"){
 	"..\plugins\manage-math-research-program\skills\manage-math-research-program\assets\blueprint-accepted-knowledge\tools"
 	"..\plugins\math-research-workflow\skills\math-research-workflow\scripts"
 ) | Set-Content "$Out/runtime/python314._pth" -Encoding ascii
+# Load Lean first in a fresh process. Importing the reader first would leave
+# already-loaded workflow modules outside the verifier's source binding.
 & "$Out/runtime/python.exe" -I -B -X utf8 -c "import lean_develop, lean_routes, proof_assembly, route_credit, research_assets, blueprint_query, performance_alert, writing; lean_develop.workflow_module()"
 if($LASTEXITCODE){throw "Bundled plugin imports or Lean workflow pairing failed"}
-& "$Out/runtime/python.exe" -I -B -X utf8 -c "from pathlib import Path; import sys,research_notes,public_digest,yaml; public_digest.read(public_digest.BUNDLED); research_notes.apply(Path(sys.argv[1]).resolve(),{'sync':'*'}); Path(sys.argv[2]).write_bytes(research_notes.public_delivery.DEFAULTS.encode())" "$Out/example" "$Out/template/.gitignore"
+& "$Out/runtime/python.exe" -I -B -X utf8 -c "from pathlib import Path; import sys,desk_runtime,project_view,research_notes,public_digest,yaml; public_digest.read(public_digest.BUNDLED); research_notes.apply(Path(sys.argv[1]).resolve(),{'sync':'*'}); Path(sys.argv[2]).write_bytes(research_notes.public_delivery.DEFAULTS.encode())" "$Out/example" "$Out/template/.gitignore"
 if($LASTEXITCODE){throw "Cannot prepare the built-in reader example"}
 & "$Out/runtime/python.exe" -I -B -X utf8 "$PSScriptRoot/notices.py" "$Out/third-party.txt" $Modules
 if($LASTEXITCODE){throw "Failed to collect third party notices"}

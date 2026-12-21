@@ -621,11 +621,14 @@ def run_gate(Args, Review):
 		output=str(Out) if Args.action == "seal" else None)
 
 
-def main():
+def main(ReviewTools=None):
 	Parser = argparse.ArgumentParser(description=__doc__)
 	Parser.add_argument("--project", type=Path, required=True)
 	Parser.add_argument("--plan", required=True, help="project-relative coverage plan")
-	Parser.add_argument("--review-tools", type=Path, required=True, help="trusted manage skill scripts directory")
+	if(ReviewTools is None):
+		Parser.add_argument("--review-tools", type=Path, required=True, help="trusted manage skill scripts directory")
+	else:
+		Parser.set_defaults(review_tools=ReviewTools)
 	Commands = Parser.add_subparsers(dest="action", required=True)
 	Commands.add_parser("prepare", help="preview statements and proof locations without compiling or authorizing review")
 	Commands.add_parser("readback")

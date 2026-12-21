@@ -1,10 +1,18 @@
-# Math Research
+# MathDesk
 
 [English](README_EN.md) | [使用与迁移](docs/v2.0-guide.md) | [实施与验证](docs/v2.0-implementation-status.md)
 
-**[下载 MathDesk 0.8.12 · Windows x64 单文件版](https://github.com/xsoc1/rigorous-open-math-research/releases/download/mathdesk-v0.8.12/MathDesk.exe)** · [版本说明](https://github.com/xsoc1/rigorous-open-math-research/releases/tag/mathdesk-v0.8.12) · 仅供个人研究学习使用.
+**[下载 MathDesk 0.9.0 · Windows x64 单文件版](https://github.com/xsoc1/rigorous-open-math-research/releases/download/mathdesk-v0.9.0/MathDesk.exe)** · [纯命令行版](https://github.com/xsoc1/rigorous-open-math-research/releases/download/mathdesk-v0.9.0/MathDesk-CLI.zip) · [版本说明](https://github.com/xsoc1/rigorous-open-math-research/releases/tag/mathdesk-v0.9.0) · 仅供个人研究学习使用.
 
-用 MathDesk 阅读数学项目, 从命题追到证明、直接前提和复核依据. 也可以让 Codex 或其他助手在同一项目中调研、写作和核验.
+研究者在工作台上读证明、判断路线和协作. 助手通过同一套内核建仓、调研、记录进展和核验. 关闭窗口或完全退出后, 助手仍能工作; Git 仓库保留可独立读取的原件.
+
+**只需一个入口**. Windows 单文件版包含全部命令. 无图形环境可选 [MathDesk CLI](cli/README.md) (Python 3.10+), 不依赖 Codex、MCP、常驻进程或另装技能. Lean 核验使用项目指定的 Lean/Lake 环境.
+
+```powershell
+.\MathDesk.exe brief --project "D:\Research\Cycle" --compact | Out-Host
+```
+
+把路径换成要接续的项目. 参数 `--compact` 只缩短简报, 不减少核验. 新课题用 `init`, 原项目不必迁移. 双击 EXE 打开工作台.
 
 - **读一篇证明**: 双击 `MathDesk.exe`, 试读“环图的谱隙”, 或点“打开文件夹”选择已有项目. 从 0.8.5 或更早版本迁移, 须先退出托盘并替换一次 EXE. 此后可从左上角“检查更新 → 更新并重启”, 原工作区继续使用. [快速开始](desktop/README.md#开始阅读)
 - **还缺哪一步**: 点“研究地图 → 追踪主问题”, 切换不同问题, 悬停一条路线查看它需要的条件. 用“反例对照”核对原断言与反例. [把一条归约交给合作者](plugins/math-research-workflow/skills/math-research-workflow/references/topic-pr.md#可核验的拆题)
@@ -12,11 +20,11 @@
 - **查一条结论的依据**: 打开“复核附录 → 核验对照”, 按数学陈述跳到本版证明. 同一篇文章补证时只单独核验新增目标, 整稿仍需独立复核.
 - **准备独审**: 在草稿 PR 查看哪些证明可先审、哪些还缺补充目标. 点[本机准备独审](desktop/README.md#委托审阅)把清单交给协调者, 再分别盲读和比对.
 - **协作**: [在本地完成, 通过草稿 PR 提议合入](plugins/math-research-workflow/skills/math-research-workflow/references/topic-pr.md). 在“协作动态”处理提案、退修和待审成果. 从变动的假设追到受影响的证明, 按需开启 GitHub 交付检查. 认领后把任务留给本机助手. 可通过 GitHub 邀请合作者审阅, 在 PR 上逐项核对外部复核等级和依据. 维护者可手动合并并快进本地主线. [比较与审阅](desktop/README.md#github)
-- **交给助手**: EXE 内置四个插件. 在“插件 → 语言标准”检查 [math-writing](https://github.com/xsoc1/math-writing) 更新或导入个人 Markdown / TXT, 再点“复制项目接入说明”, 交给能读本机文件的助手, 无需另装技能或配置 MCP. [数学日报](https://github.com/xsoc1/math-frontier-digest)只供助手查线索, 工作台展示经核对并登记的文献.
+- **交给助手**: 点“接入助手 → 复制接入说明”, 或直接给出命令和任务. 在同一处更新 [math-writing](https://github.com/xsoc1/math-writing) 或导入个人标准. [数学日报](https://github.com/xsoc1/math-frontier-digest)只供助手找线索, 工作台展示经核对的文献.
 
 ## 从一个问题开始
 
-> 用 $math-research-workflow 在工作区新开独立项目, 研究一个给定图族能否有统一的谱隙下界. 先调研并画出依赖, 暂不求解.
+> 用 MathDesk 在工作区新开独立项目, 研究一个给定图族能否有统一的谱隙下界. 先调研并画出依赖, 暂不求解.
 
 **新项目先调研, 再求解.** 短开题先读材料, 一次创建本地 Git 仓库和文档. 长调研先建仓, 随查随记. 从 `README.md` 了解结论及范围, 从 `research_map.md` 看依赖图, 从 `literature/survey.md` 找原文, 从 `state/RESUME.md` 接手. 不自动创建远端、提交或发布.
 
@@ -48,7 +56,7 @@
 
 ## 选择组件
 
-四个组件可以分别安装和调用, 无须强制串联.
+一般使用不必选择组件. 输入 `mathdesk guide` 读取简短入口, 需要具体方法时再指定 `workflow`、`methods`、`assets`、`lean` 或 `writing`. 兼容入口仍可按原名调用.
 
 | 插件 / Skill | 适合的工作 |
 | --- | --- |
@@ -63,27 +71,22 @@
 
 > 使用 $rigorous-open-math-research 继续这个问题. 根据当前数学进展选择方法, 有必要时使用文献或 Lean, 并保留能够帮助下一次研究的信息.
 
-## 在 Codex 中单独安装插件
+## Codex 可选入口
 
-MathDesk 0.8.12 内置工作流 `2.30.0`、数学论证 `2.1.3`、项目管理 `2.5.0` 和 [Lean 核验](plugins/lean-verify/skills/lean-verify/references/v2-submission.md) `2.10.0`. 使用 Lean 保存证明或接续任务时, 请将工作流和 Lean 插件一起升级.
+已有可信的 MathDesk 后, 可选装一个短引导. 它不再复制一套研究运行环境. 若命令不在 PATH, 告知助手入口的绝对路径.
 
 ```bash
 codex plugin marketplace add xsoc1/rigorous-open-math-research
-codex plugin add math-research-workflow@math-research
-codex plugin add rigorous-open-math-research@math-research
-codex plugin add manage-math-research-program@math-research
-codex plugin add lean-verify@math-research
+codex plugin add mathdesk@math-research
 ```
 
-平时可只安装需要的组件. 正式提交数学成果还需安装 Lean 和 manage, 以便独立审查. 已安装时先运行 `codex plugin marketplace upgrade math-research`, 再重新安装目标组件. 安装后新开任务以加载新版技能与工具, 参见 [OpenAI 插件说明](https://learn.chatgpt.com/docs/plugins). 工具需要 Python 3.10+; 建仓需要支持 `git init --initial-branch` 的 Git; 文献索引使用 PyYAML; Lean 功能使用项目固定的 Lean/Lake 环境.
-
-安装完整插件, 不单独复制 `SKILL.md`: 部分可执行工具位于插件的 `scripts/` 和 `runtime/` 下. DSH 用户使用单向适配仓库 [math-research-dsh](https://github.com/xsoc1/math-research-dsh).
+**从旧版升级**. 旧的 `MathDesk.exe --cli`、`--plugin-root`、四个组件 ID 及现有项目格式继续可用. 正式发行只需更新 MathDesk. 仍使用独立 Codex 缓存时, 用 `codex plugin marketplace upgrade math-research` 后按原 ID 重新安装所需组件, 新会话生效. 独立的工作流和 Lean 兼容入口应来自同一版, 正式封装还要配套 manage. 兼容版本见 [发行清单](mathdesk.json). [DSH 适配](https://github.com/xsoc1/math-research-dsh)独立维护.
 
 ## 成果仓库
 
-[Sturm-Liouville theory research](https://github.com/Zhongshan-Big-Jun/Sturm-Liouville-theory-research) 是使用本插件开展长期人机协作研究的成果仓库, 包含谱理论证明, 开放问题, 失败路线, 工具卡, 计算证书与部分 Lean 工程.
+[Sturm-Liouville theory research](https://github.com/Zhongshan-Big-Jun/Sturm-Liouville-theory-research) 是使用本工具开展长期人机协作研究的成果仓库, 包含谱理论证明, 开放问题, 失败路线, 工具卡, 计算证书与部分 Lean 工程.
 
-插件协助研究的组织, 探索和核验. 数学成果的具体贡献, 严格性和适用范围以该仓库的证明与审计记录为准; 使用插件不等于所有结论已经形式化验证.
+MathDesk 协助研究的组织、探索和核验. 数学成果的具体贡献, 严格性和适用范围以该仓库的证明与审计记录为准; 使用工作台不等于所有结论已经形式化验证.
 
 ## 验证与已知范围
 
@@ -106,7 +109,9 @@ Fuse / Prove2Me 的方法调研见 [报告](docs/lean-verification-platform-rese
 Windows 使用 Git 克隆本仓库时, 深层归档检验包需要启用长路径: `git -c core.longpaths=true clone https://github.com/xsoc1/rigorous-open-math-research.git`. CI 通过 Git 进程环境设置同一选项.
 
 ```bash
+python3 -X utf8 scripts/release_version.py
 python3 -X utf8 scripts/validate_all.py
+python3 -X utf8 tests/test_mathdesk.py
 python3 -X utf8 tests/test_project_start.py
 python3 -X utf8 tests/test_delivery.py
 python3 -X utf8 tests/test_research_state.py
@@ -116,7 +121,9 @@ python3 -X utf8 tests/test_research_state.py
 
 | 路径 | 内容 |
 | --- | --- |
-| [`desktop/`](desktop/README.md) | Windows 桌面端、命令行、内置示例和单文件打包 |
+| `core/`、[`cli/`](cli/README.md) | 跨入口的项目视图、证据与目录, 无界面命令 |
+| [`agent/mathdesk/`](agent/mathdesk/skills/mathdesk/SKILL.md) | 可选的轻量助手入口 |
+| [`desktop/`](desktop/README.md) | Windows 界面、工作区、内置示例和单文件打包 |
 | `plugins/` | 四个可安装组件, 简短入口及按需工具与参考 |
 | `tests/`, `scripts/` | 行为验证, 维护工具和独立实验装置 |
 | `docs/` | 2.0 指南, 实施结果, 方法调研和历史设计 |

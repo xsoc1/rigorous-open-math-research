@@ -203,8 +203,12 @@ def record(Root, Note):
 			Added = research_routes.connect(Root,Map,Materials)
 		else:
 			Added = dict(links_added=link(Root,Materials)) if Materials else {}
+		if("revision" in Added):
+			# Handoff revisions are integers; the proposal has its own optimistic edit token.
+			Added["map_revision"] = Added.pop("revision")
+		Response = result(status="recorded",id=Key,revision=len(Entries)+1,head=len(Entries)+1,**Added)
 		state.atomic_write(Target, Data, None)
-		return result(status="recorded", id=Key, revision=len(Entries) + 1, head=len(Entries) + 1, **Added)
+		return Response
 
 
 def history(Root, Limit=10, Before=None, Capture=None):
@@ -322,8 +326,8 @@ def find(Catalog, Query, Limit=3, Manage=None, Root=None):
 	return result(discovery=Data, verdict="leads_only")
 
 
-def run():
-	Parser = argparse.ArgumentParser(description=__doc__)
+def parser(Program=None):
+	Parser = argparse.ArgumentParser(prog=Program,description=__doc__)
 	Sub = Parser.add_subparsers(dest="action", required=True)
 	Hint = Sub.add_parser("hint", help="read one optional research hint, without a project")
 	Hint.add_argument("topic", choices=start_project.TOPICS)
@@ -345,6 +349,7 @@ def run():
 			P.add_argument("--limit", type=int, default=10 if Action == "history" else 3)
 		if(Action == "init"):
 			P.add_argument("--title", type=start_project.one_line, required=True)
+			P.add_argument("--workspace",action="store_true",help="also queue this new project for the local MathDesk project list")
 			P.add_argument("--question", type=start_project.one_line, required=True)
 			P.add_argument("--lang", choices=("en", "zh"), default="zh")
 			P.add_argument("--background", type=start_project.one_line)
@@ -362,6 +367,7 @@ def run():
 			P.add_argument("--show",action="store_true",help="include the transient reader indexes; never write them back")
 		elif(Action=="brief"):
 			P.add_argument("--claim",help="inspect this result and its proof dependencies against current originals")
+			P.add_argument("--compact",action="store_true",help="short resumption; omit page bodies and long lists, not evidence checks")
 		elif(Action=="intake"):
 			P.add_argument("--feed",type=Path,help="local stories.js, digest.sqlite3 or JSON list; MathDesk defaults to its offline public archive")
 			P.add_argument("--refresh",action="store_true",help="update the bundled public archive if due; never send queries or override a local feed")
@@ -417,7 +423,15 @@ def run():
 			P.add_argument("--out", required=True, type=Path)
 		elif(Action == "mcp"):
 			P.add_argument("--allow-record", action="store_true")
-	Args = Parser.parse_args()
+	return Parser,Sub
+
+
+def run():
+	Parser,_ = parser()
+	return execute_scoped(Parser.parse_args())
+
+
+def execute_scoped(Args):
 	if(Args.action in ("brief","modules","delivery")):
 		import project_modules
 		with project_modules.snapshot():
@@ -438,9 +452,18 @@ def execute(Args):
 		return result(local_only=True,pr=Check,template=Files[start_project.PR_TEMPLATE],
 			scope="仅预检分支和公开范围。用 delivery --base 对照待审清单，用 ci --base 核对正式交付。")
 	if(Args.action == "init"):
-		Files = start_project.opening_files(Args.title, Args.question, Args.lang,Background=Args.background)
-		Root = start_project.start_project(Args.project, Files)
-		return result(project=str(Root), survey_status="NOT_STARTED", revision=0)
+		Root = start_project.initialize(Args.project,Args.title,Args.question,Args.lang,Args.background)
+		Created = result(project=str(Root), survey_status="NOT_STARTED", revision=0)
+		if(Args.workspace):
+			import uuid
+			try:
+				Home = Path.home()/".mathdesk"
+				Request = state.inside(Home,"project-inbox/"+uuid.uuid4().hex+".json")
+				state.atomic_write(Request,state.json_bytes(str(Root)),None)
+				Created["workspace"] = "queued"
+			except (OSError,ValueError) as Error:
+				Created.update(workspace="not_queued",warning="Project created; use Open Folder. "+str(Error))
+		return Created
 	if(Args.action == "find"):
 		return find(Args.catalog, Args.query, Args.limit, Args.manage_scripts)
 	if(Args.action == "board"):
@@ -450,11 +473,11 @@ def execute(Args):
 		import intake, public_digest
 		Roots = [project(P) for P in Args.project]
 		Status = {}
-		if(Args.refresh and not Args.feed and not os.getenv("MATH_RESEARCH_FEED") and public_digest.BUNDLED.is_file()):
+		if(Args.refresh and not Args.feed and not os.getenv("MATH_RESEARCH_FEED")):
 			Info = public_digest.archive(Update=True)
-			Args.feed = public_digest.BUNDLED if Info["bundled"] else public_digest.CACHE
+			Args.feed = Info["rows"]
 			Status = dict(latest=Info["rows"][0][0],warning=Info["warning"])
-		Args.feed = Args.feed or public_digest.default_feed()
+		Args.feed = Args.feed or public_digest.default_feed(Parsed=True)
 		if(not Args.feed):
 			raise ValueError("Supply --feed or use the MathDesk public archive")
 		return result(discovery=intake.discover(Roots,Args.feed,
@@ -558,7 +581,7 @@ def execute(Args):
 		Report["warnings"].append("Could not read local workspace context: "+str(Error))
 	# Only the CLI host can opt into recent local leads. Never follow a project-supplied feed.
 	import public_digest
-	Feed = public_digest.default_feed()
+	Feed = public_digest.default_feed(Parsed=True)
 	if(Feed):
 		from datetime import date,timedelta
 		import intake
@@ -569,17 +592,44 @@ def execute(Args):
 				Report["new_leads"] = New
 		except (ValueError,OSError,KeyError,TypeError,AttributeError,sqlite3.Error) as Error:
 			Report["warnings"].append("Could not read the local digest: "+str(Error))
+	return compact(Report) if Args.compact else Report
+
+
+def compact(Report):
+	"""Shorten navigation only, after running the same checks as the full brief."""
+	Report["compact"] = True
+	Report["entry_points"] = list(Report.pop("pages"))
+	Report.pop("hint_topics",None)
+	for Entry in Report["entries"]:
+		Entry["note"] = {K:V for K,V in Entry["note"].items() if K in ("id","topic","kind","finding","next")}
+	for Field in ("job_ids","drafts"):
+		if(len(Report[Field])>3):
+			Report["other_"+Field] = len(Report[Field])-3
+			Report[Field] = Report[Field][:3]
+	Book = Report.get("research",{})
+	for Route in Book.get("routes",{}).get("alternatives",[]):
+		for Key in ("statement","gaps","test"):
+			Route.pop(Key,None)
+	if(Report.get("new_leads")):
+		Report["new_leads"] = [{K:I[K] for K in ("title","url","date","claim")} for I in Report["new_leads"]]
 	return Report
 
 
-if(__name__ == "__main__"):
+def main(Command=run):
 	try:
-		Data = run()
+		Data = Command()
 		if(Data is not None):
-			print(json.dumps(Data, ensure_ascii=True))
+			if(Data.get("compact")):
+				print(json.dumps(Data,ensure_ascii=False,separators=(",",":")))
+			else:
+				print(json.dumps(Data,ensure_ascii=True))
 			if(Data.get("lean",{}).get("status")=="incomplete" or Data.get("pr",{}).get("hold")
 				or Data.get("assembly",{}).get("state")=="incomplete" or not Data.get("ci",{}).get("ok",True)):
 				sys.exit(1)
 	except (OSError, ValueError, TypeError, KeyError, AttributeError, ImportError, RuntimeError, sqlite3.Error) as Error:
 		print(json.dumps(result(error=str(Error)), ensure_ascii=True))
 		sys.exit(1)
+
+
+if(__name__ == "__main__"):
+	main()

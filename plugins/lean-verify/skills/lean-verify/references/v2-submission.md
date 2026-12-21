@@ -169,6 +169,11 @@ submission check. Keep that failure and use the new build manifest.
 
 ## 3. Dispatch two fresh reviewers, then seal
 
+With MathDesk, replace `python scripts/lean_submission.py` by
+`mathdesk submission`, omit `--review-tools M` and use `mathdesk reviewer` for
+`python M/research_review.py`. Both commands use the trusted distribution,
+even if the project contains similarly named files. No approval is automatic.
+
 Let `M` be the trusted manage skill's scripts directory containing
 `research_review.py`. Run commands with the same P, plan and M throughout:
 

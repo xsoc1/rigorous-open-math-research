@@ -15,7 +15,10 @@ INBOX = ".research-state/intake.json"
 
 
 def feed(Path, Since):
-	if(Path.suffix in (".sqlite3",".db")):
+	if(isinstance(Path,list)):
+		# Already validated in public_digest. Do not reopen a different snapshot.
+		Data = {"stories":Path}
+	elif(Path.suffix in (".sqlite3",".db")):
 		# Only a trusted local math-digest archive. No mail, notes or archive paths.
 		Db = sqlite3.connect(Path.resolve(strict=True).as_uri()+"?mode=ro",uri=True)
 		try:
@@ -26,8 +29,9 @@ def feed(Path, Since):
 		finally:
 			Db.close()
 		return
-	Text = Path.read_text(encoding="utf-8-sig").strip()
-	Data = json.loads(Text.removeprefix("window.DIGEST=").removesuffix(";"))
+	else:
+		Text = Path.read_text(encoding="utf-8-sig").strip()
+		Data = json.loads(Text.removeprefix("window.DIGEST=").removesuffix(";"))
 	if(isinstance(Data,dict) and "stories" in Data):
 		for Day,Slot,Pos,Title,_,Body,Urls,*Rest in Data["stories"]:
 			yield Day,f"{Day}-{Slot}-{Pos}",Title,Body,Urls

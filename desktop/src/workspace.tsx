@@ -37,7 +37,7 @@ function instruction({api,config,info}:Props,key?:string)
 		JSON.stringify({local:api.root,repo:config.repo,repository:config.repository,base:config.base,...pin,claim:key}),
 		"核实仓库身份、分支、提交及未提交内容；有变化先重新对照。保留工作树、暂存区和未跟踪文件。",
 		"只在已获授权的范围内操作。合并、推送或覆盖未获授权时止于给出方案。需整合时用隔离副本和共同起点，按稳定编号合并，冲突或撤回停下报告。",
-		"按工程规范从实际合入版本核对陈述、证明、直接前提、复核范围和外引。用可信插件的 merged_results.py --project <目录> "+
+		"按工程规范从实际合入版本核对陈述、证明、直接前提、复核范围和外引。用受信任的 mathdesk merged --project <目录> "+
 		(key?"--claim "+JSON.stringify(key):"--search \"\"")+" 复查。未核验稿仅供研究；检查受影响的下游、材料、地图与综述。回报实际版本、验证和未决项。"].join("\n")
 }
 
