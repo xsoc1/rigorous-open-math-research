@@ -108,3 +108,14 @@ class ReviewEvidence(unittest.TestCase):
 		self.assertFalse(evidence.proof_sheet(self.Row,P,dict(Votes,review={"claim_results":[]})))
 		T["proof_files"]["body.md"]="unrelated"
 		self.assertFalse(evidence.proof_sheet(self.Row,P,Votes))
+
+	def test_formal_limits_distinguish_type_and_manuscript_scopes(self):
+		import review_evidence as evidence
+		P = dict(readback="r",review="m",roots={"A":dict(declaration="a")},declarations=[dict(declaration="a",axioms=[])])
+		Row = dict(formal=dict(root="A",declaration="a",coverage="partial"),files=[
+			dict(path="r-first/report.json",role="readback"),dict(path="m-second/report.json",role="review")])
+		Out = dict(reports=[],runs=[],limits=[])
+		def read(Record):
+			return json.dumps(dict(readback="type",claim_results=[],limitations=[Record["role"]+" only"]))
+		evidence.formal(Row,P,dict(path="LEAN.json"),Out,read)
+		self.assertEqual(Out["limits"],["类型盲读 · readback only","独立比对 · review only"])

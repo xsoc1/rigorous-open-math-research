@@ -201,6 +201,10 @@ def formal(Row, Packet, File, Out, Read):
 		for Role,Title in (("readback","类型盲读"),("review","独立比对")):
 			Record = next(F for F in Row["files"] if F["role"]==Role and Path(F["path"]).parent.name.startswith(Packet[Role]+"-"))
 			Reports[Role] = Review = json.loads(Read(Record))
+			Limits = Review.get("limitations",[])
+			if(not isinstance(Limits,list)):
+				raise ValueError("复核范围记录格式不正确")
+			Out["limits"].extend(Title+" · "+S for S in Limits if isinstance(S,str) and S.strip())
 			Reason = Review["readback"] if Role=="readback" else "\n\n".join(
 				I.get("reason","") for I in Review["claim_results"] if I["id"] in {"fact:"+Spec["root"],"premises:"+Spec["root"],"reduction:"+Spec["root"],"challenges:"+Spec["root"],"coverage"} or I["id"] in {"citation:"+N for N in Names})
 			Out["reports"].append(reference(Title,Spec["declaration"],Record["path"],Detail=Reason))

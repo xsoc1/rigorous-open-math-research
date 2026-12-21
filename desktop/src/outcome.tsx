@@ -22,7 +22,7 @@ export function Review({row,api}:{row:Claim,api:Actions})
 			{detail&&<span className="lean-detail">{detail}</span>}
 			<AppendixButton row={row} api={api} key={row.id}/>
 		</div>
-		{info.scope&&<Markdown text={info.scope}/>}
+		{info.scope&&info.scope.trim()!==row.text.trim()&&<Markdown text={info.scope}/>}
 	</div>
 }
 
