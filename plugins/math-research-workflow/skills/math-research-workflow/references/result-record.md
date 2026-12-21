@@ -39,6 +39,10 @@ Use `needs` only for direct proof inputs; reverse references are automatic.
 Optional `links` take objects like `{"type":"question","id":"main"}`.
 Other types are `source`, `related`, `specializes`, `generalizes`,
 `refutes`, `corrects` and `part` (uses a local step). None makes a premise.
+Save a [route](topic-pr.md#可核验的拆题) or the exact target of a counterexample
+on its own record. Reverse links come from the current catalogue. A proposed
+route uses `proposed_route` on an `open` note instead of a proved result. The [CLI](harness.md#map)
+can add missing links during the usual handoff.
 
 Register in MathDesk, or after writing a new row run from the plugin root:
 

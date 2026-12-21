@@ -263,6 +263,14 @@ def survey(Root, Data, Rows, Sync=None, Writes=None, Impact=None):
 			Old = read(Root,Split[Title])
 			Before = json.loads(Old) if Old is not None else {}
 			Current["text"] = state.digest(state.json_bytes([Title,Body]))
+		# Earlier surveys predate map tracking. Activate per chapter when actually read.
+		if("map" in Before or (Sync and Title in Sync)):
+			import research_routes
+			Stamp = research_routes.relation_inputs(Rows,Seen,Corrections,Affected)
+			if(Stamp):
+				Current["map"] = Stamp
+			if("map" in Before and Stamp!=Before["map"] and not (Sync and Title in Sync)):
+				Problems.append("路线的目标、条件、实例或反例有变化")
 		if(Sync and Title in Sync):
 			if(Problems):
 				raise ValueError(Title+": "+Problems[0])
@@ -303,9 +311,13 @@ def summary(Root, Data=None, Rows=None, Book=None, *, Focus=None):
 		affected=View["affected"],topics=list(View["topics"])[:4],
 		leads=[K for K,V in View["sources"].items() if V["status"]=="lead"][:4],
 		survey=PAPER if Book else None,revisit=[S["title"] for S in Book["sections"] if S["issues"]] if Book else [])
-	if(any("route" in R for R in Rows.values())):
+	Unlinked = [K for K,R in Rows.items() if R["kind"]=="counterexample" and
+		not any(L["type"]=="refutes" for L in R.get("links",[])) and (not Focus or Focus==K)]
+	if(Unlinked):
+		Result["unlinked_counterexamples"] = Unlinked[:3]
+	if(any("proposed_route" in R or "route" in R for R in Rows.values()) or (Focus and any(R["kind"]=="counterexample" for R in Rows.values()))):
 		import research_routes, result_record
-		Routes = research_routes.brief(Root,result_record.catalog(Root),Focus,View["affected"])
+		Routes = research_routes.brief(Root,result_record.catalog(Root),Focus,View["affected"],View["frontier"])
 		if(Routes):
 			Result["routes"] = Routes
 	return Result

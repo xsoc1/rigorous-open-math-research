@@ -51,6 +51,15 @@ class CollaborationTests(unittest.TestCase):
 	def save(self):
 		self.write("state/claims.json",dict(schema="mathdesk/claims-v1",claims=self.Rows))
 
+	def test_map_links_with_angle_brackets_remain_project_relative(self):
+		(self.Root/"source (1).md").write_text("Evidence")
+		Page = self.Root/"docs"/"routes.md"
+		Page.parent.mkdir(exist_ok=True)
+		Page.write_text("[source](<../source (1).md>)\n[bad](<../../missing.md>)\n[other](<absent file.md>)")
+		Checks = ci.check(self.Root,"HEAD")["checks"]
+		self.assertEqual(Checks["files"]["state"],"pass")
+		self.assertEqual([I["locator"] for I in Checks["links"]["issues"]],["L2","L3"])
+
 	def test_quantifier_order_both_graphs_and_no_title_noise(self):
 		self.example()
 		self.Rows[0]["text"] = r"\forall x,\exists C, f(x) ≤ C"

@@ -4,6 +4,7 @@ import {Claim,Route,kinds} from "./model"
 import {Proposition} from "./links"
 
 type Side={ids:string[],label:string,context:boolean}
+type Highlight={ids:Set<string>,hover:(id:string)=>void}
 type Chart={rows:Map<string,Claim>,routes:Route[],name:(id:string)=>string,choose:(k:string)=>void}
 type State={note:string,tone?:"gap"|"ready"|"stop"}
 
@@ -24,27 +25,31 @@ function neighborhood(row:Claim,rows:Map<string,Claim>,routes:Route[]):[Side,Sid
 			paths.length?of(paths,"需要它的路线",true):of(ties(row),"所属问题",true)
 	]
 }
-function Fan({side,right=false,choose,name,status}:{side:Side,right?:boolean,choose:Chart["choose"],name:Chart["name"],status?:(k:string)=>State|undefined}){
+function Fan({side,right=false,choose,name,status,highlight}:{side:Side,right?:boolean,choose:Chart["choose"],
+	name:Chart["name"],status?:(k:string)=>State|undefined,highlight?:Highlight}){
 	const [page,step]=useState(0)
-	const pages=Math.ceil(side.ids.length/3)
+	const size=highlight?5:3
+	const pages=Math.ceil(side.ids.length/size)
 	const at=Math.min(page,Math.max(pages-1,0))
-	const shown=side.ids.slice(at*3,at*3+3)
+	const shown=side.ids.slice(at*size,(at+1)*size)
 	if(!shown.length)return <div/>
-	return <div className={"flow-fan"+(right?" out":"")}>
+	return <div className={"flow-fan"+(right?" out":"")+(shown.length>3?" dense":"")}>
 		<div className="flow-label"><span>{side.label} · {side.ids.length}</span>
 			{pages>1&&<><button disabled={!at} aria-label={side.label+"上一页"} onClick={()=>step(at-1)}><ChevronLeft/></button>
 				<button disabled={at===pages-1} aria-label={side.label+"下一页"} onClick={()=>step(at+1)}><ChevronRight/></button></>}
 		</div>
 		<div className="flow-branches">{shown.map(k=>{
 			const meta=status?.(k)
-			return <button key={k} data-claim={k} onClick={()=>choose(k)}>{name(k)}
+			return <button key={k} data-claim={k} onClick={()=>choose(k)} data-linked={highlight?.ids.has(k)||undefined}
+				onPointerEnter={()=>highlight?.hover(k)} onPointerLeave={()=>highlight?.hover("")}
+				onFocus={()=>highlight?.hover(k)} onBlur={()=>highlight?.hover("")}>{name(k)}
 				{meta&&<small className={meta.tone}>{meta.note}</small>}
 			</button>
 		})}
 			<svg viewBox="0 0 100 100" preserveAspectRatio="none" aria-hidden="true">
 				{shown.map((k,i)=>{
 					const y=(i+.5)*100/shown.length
-					return <path key={k} d={"M0 "+y+" C40 "+y+" 60 50 100 50"} stroke="currentColor" vectorEffect="non-scaling-stroke"
+					return <path key={k} data-linked={highlight?.ids.has(k)||undefined} d={"M0 "+y+" C40 "+y+" 60 50 100 50"} stroke="currentColor" vectorEffect="non-scaling-stroke"
 						strokeWidth="1.6" strokeDasharray={side.context?"4 4":undefined} fill="none"/>
 				})}
 			</svg>
@@ -67,19 +72,27 @@ export function Flow({item,rows,routes,name,choose}:Chart&{item:Claim}){
 }
 
 // A project overview is editorial. Even reviewed results need not imply the goal.
-export function Directions({goal,title,problems,results,name,choose,status,explicit}:{
+export function Directions({goal,title,problems,results,name,choose,status,choices}:{
 	goal?:Claim,title:string,problems:string[],results:string[],name:Chart["name"],choose:Chart["choose"],
-	status:(k:string)=>State|undefined,explicit:boolean
+	status:(k:string)=>State|undefined,choices:Route[]
 }){
+	const [point,hover]=useState("")
+	const explicit=choices.length>0
+	const ids=new Set<string>()
+	if(point)for(const r of choices){
+		if(r.via===point)for(const k of r.conditions)ids.add(k)
+		if(r.conditions.includes(point))ids.add(r.via)
+	}
+	const highlight=explicit?{ids,hover}:undefined
 	const left={label:explicit?"可选路线":"研究问题",ids:problems,context:true}
 	const right={label:explicit?"所需条件":"主线成果",ids:results,context:true}
 	return <div className="reading-flow directions">
 		<div className="flow-grid">
-			<Fan side={left} choose={choose} name={name} status={status}/>
+			<Fan side={left} choose={choose} name={name} status={status} highlight={highlight}/>
 			<div className="flow-hub"><small>研究目标</small>
 				{goal?<Proposition id={goal.id}>{name(goal.id)}</Proposition>:<strong>{title}</strong>}
 			</div>
-			<Fan side={right} right choose={choose} name={name} status={status}/>
+			<Fan side={right} right choose={choose} name={name} status={status} highlight={highlight}/>
 		</div>
 	</div>
 }

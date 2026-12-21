@@ -1,6 +1,6 @@
-# MathDesk 0.8.9 · Windows 数学研究台
+# MathDesk 0.8.10 · Windows 数学研究台
 
-**[下载 MathDesk 0.8.9 · Windows x64](https://github.com/xsoc1/rigorous-open-math-research/releases/download/mathdesk-v0.8.9/MathDesk.exe)** · [0.8.9 版本说明](https://github.com/xsoc1/rigorous-open-math-research/releases/tag/mathdesk-v0.8.9) · 仅供个人研究学习使用.
+**[下载 MathDesk 0.8.10 · Windows x64](https://github.com/xsoc1/rigorous-open-math-research/releases/download/mathdesk-v0.8.10/MathDesk.exe)** · [0.8.10 版本说明](https://github.com/xsoc1/rigorous-open-math-research/releases/tag/mathdesk-v0.8.10) · 仅供个人研究学习使用.
 
 直接运行这一个文件, 即可离线阅读内置示例或打开已有项目. 从 0.8.5 或更早版本升级时, 先右键托盘图标选 **退出 MathDesk**, 再用下载的 EXE 替换原文件. 从 0.8.6 起, 可在软件内更新到后续正式版.
 
@@ -50,7 +50,7 @@
 
 首次启动将版本文件释放到 `%LOCALAPPDATA%\MathDesk\bin`, 更新后的公开资料在同级 `public` 目录. 本地项目和独立工作区不会随 EXE 复制. 使用 Windows 10/11 x64 的 WebView2 和 .NET Framework 4.8. 自带隔离 Python、PyYAML 和备用 MinGit; 优先用现有 Git. GitHub 操作另需用户授权的 gh, 编译证明另需相应版本 Lean/Lake. 运行程序不需要安装 Node 或 Rust.
 
-[项目许可及适用范围](https://github.com/xsoc1/rigorous-open-math-research/tree/mathdesk-v0.8.9#许可与来源)见仓库首页. 程序包同时附带 LICENSE 和 LICENSE-LEGACY-MIT. 第三方组件保留原许可, 见随包 third-party.txt、runtime/LICENSE.txt 及 git/LICENSE.txt. [MinGit 上游和源码](https://github.com/git-for-windows/git/releases/tag/v2.56.1.windows.2)与[构建脚本](https://github.com/git-for-windows/build-extra). 研究地图移植自 [math-notes 的绘图实现](https://github.com/xsoc1/math-notes/blob/46e9960/.github/pages/graph.js), 只使用当前项目的命题与实际登记的关系.
+[项目许可及适用范围](https://github.com/xsoc1/rigorous-open-math-research/tree/mathdesk-v0.8.10#许可与来源)见仓库首页. 程序包同时附带 LICENSE 和 LICENSE-LEGACY-MIT. 第三方组件保留原许可, 见随包 third-party.txt、runtime/LICENSE.txt 及 git/LICENSE.txt. [MinGit 上游和源码](https://github.com/git-for-windows/git/releases/tag/v2.56.1.windows.2)与[构建脚本](https://github.com/git-for-windows/build-extra). 研究地图移植自 [math-notes 的绘图实现](https://github.com/xsoc1/math-notes/blob/46e9960/.github/pages/graph.js), 只使用当前项目的命题与实际登记的关系.
 
 ## GitHub
 
@@ -180,6 +180,8 @@
 ## 从主问题找到下一步
 
 打开 **研究地图 → 追踪主问题**. 先读主问题, 再从图两侧选择一个方向. 已有主线和前沿的项目直接展示研究问题和主线成果, 不需要补填拆题记录. 登记了多条归约时, 选其中一条查看它需要同时满足的条件, 有进一步拆法的条件可以继续“追踪子问题”.
+
+多个主问题可以直接切换. 悬停一条路线时, 右侧高亮它需要的条件; 悬停条件可反查哪些路线要用它. 选“反例对照”查看被检验的完整陈述, 再点反例标题读证明. 反例的复核等级和它对当前陈述的适用性分开显示.
 
 点两侧节点把它移到中央, 下方显示该命题的陈述和复核依据. 点中央题名阅读原文, 也可关掉悬停预览. 点“查看证明依赖”在全图中定位, 再点“返回主问题”回到刚才的路线. 实线表示推导中直接使用的前提, 虚线只表示归属或备选关系.
 

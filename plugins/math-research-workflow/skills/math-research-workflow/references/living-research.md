@@ -54,6 +54,7 @@ python scripts/math_harness.py research --project P --input change.json
 
 - `main` 与 `frontier` 分别替换整份选择. 主线含其前提, 前沿标记仍缺的具体命题;
   用 state/claims.json 的 text、gap、needs、links 表达数学内容. 重要旁支保留在全部视图.
+  路线与反例[随命题登记](topic-pr.md#可核验的拆题), 不抄进研究索引. 在实际论证处链接路线或反例本身, 同步该节后也会跟踪对应目标、条件与实例的版本.
   不标完成比例. 没有选择时全图仍可用.
 - 其余三组按键替换整条, 不传的保留. 可传 `base` 对照 research 的 revision.
   传 null 移除误选的索引项, 不删原件; 有依赖的引文保留. 路径相对项目根.

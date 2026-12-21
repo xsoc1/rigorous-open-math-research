@@ -93,13 +93,19 @@ def local_links(Root, Names, Identifiers):
 			for Kind,Key in notes.LINK.findall(Line):
 				if(Key not in Identifiers[Kind]):
 					yield Name,"L"+str(I),"#"+Kind+"-"+Key
-			for M in re.finditer(r"\]\(([^()\s]+)\)",Line):
-				Url = urlsplit(M[1])
-				if(not Url.path or Url.scheme or Url.netloc or Url.path.startswith("/")):
-					continue
-				Ref = normpath(join(dirname(Name),unquote(Url.path)))
-				if(Ref!="." and (Ref==".." or Ref.startswith("../") or not reading.local(Root,Ref).exists())):
-					yield Name,"L"+str(I),M[1]
+			for M in re.finditer(r"\]\((?:<([^<>\n]+)>|([^()\s]+))\)",Line):
+				Dest = M[1] or M[2]
+				try:
+					Url = urlsplit(Dest)
+					if(not Url.path or Url.scheme or Url.netloc or Url.path.startswith("/")):
+						continue
+					Ref = normpath(join(dirname(Name),unquote(Url.path)))
+					if(Ref=="." or (Ref!=".." and not Ref.startswith("../") and reading.local(Root,Ref).exists())):
+						continue
+				except (ValueError,OSError):
+					# Keep the location of an invalid local link and inspect the rest.
+					pass
+				yield Name,"L"+str(I),Dest
 
 
 def check(Root, Base=None):
@@ -217,6 +223,8 @@ def inspect(Root, Base):
 				note("lean","没有与整项陈述及前提对应的 Lean 复核: "+Info["label"],R)
 			if("route" in R and not Info.get("routeReviewed")):
 				note("review","归约与本版目标、条件的对应关系尚未独审, 保留为拟议路线",R,Warn=True)
+			if("challenges" in R and not Info.get("challengesReviewed")):
+				note("review","反例与本版原陈述的对应关系尚未独审, 仅作线索",R,Warn=True)
 			if(Info["tier"]=="lean"):
 				Receipt = next(F for F in R["files"] if F["role"]=="build" and F["path"].endswith("LEAN.json"))
 				Reviewers = json.loads(reading.local(Root,Receipt["path"]).read_bytes())["reviewers"]

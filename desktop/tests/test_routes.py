@@ -128,3 +128,120 @@ class RouteTests(unittest.TestCase):
 
 	def test_trusted_reader_gets_the_same_parser(self):
 		self.assertIn(".github/mathdesk/research_routes.py",start_project.ci_files())
+
+	def test_same_handoff_registers_relation_once_and_tracks_its_target(self):
+		self.R.pop("route")
+		self.R.pop("files")
+		self.R["kind"] = "open"
+		self.Refute["links"] = [dict(type="related",id="B")]
+		self.save()
+		self.assertEqual(math_harness.brief(self.Root)["research"]["unlinked_counterexamples"],["Negative"])
+		Item = dict(base=0,id="reduce",topic="Q",kind="reduction",finding="conditional",next="Check A",
+			evidence=["paper.md"],map=dict(claim="First",route=dict(goal="Q",conditions=["A"],test="Which case?")))
+		Old = result_record.signature(self.R)
+		self.assertTrue(math_harness.record(self.Root,Item)["map_changed"])
+		self.assertEqual(math_harness.record(self.Root,Item)["status"],"replayed")
+		self.assertEqual(math_harness.history(self.Root)["entries"][0]["files"]["paper.md"],"same")
+		Saved = next(R for R in result_record.catalog(self.Root)["claims"] if R["id"]=="First")
+		self.assertEqual(result_record.signature(Saved),Old)
+		self.assertEqual(Saved["proposed_route"],Item["map"]["route"])
+		self.assertNotIn("route",Saved)
+		Bad = dict(Item,map=dict(claim="First",route=self.S["route"]))
+		with self.assertRaises(ValueError):
+			math_harness.record(self.Root,Bad)
+		with self.assertRaises(ValueError):
+			math_harness.record(self.Root,dict(Bad,id="other",base=1))
+		self.assertEqual(math_harness.history(self.Root)["revision"],1)
+		Map = dict(claim="Negative",refutes=["A"])
+		math_harness.record(self.Root,dict(Item,id="objection",base=1,kind="counterexample",map=Map))
+		Book = math_harness.brief(self.Root)["research"]
+		self.assertEqual(Book["routes"]["focus"],"Negative")
+		self.assertEqual(math_harness.brief(self.Root,Claim="Q")["research"]["routes"]["focus"],"Q")
+		self.assertNotIn("unlinked_counterexamples",Book)
+		self.assertEqual(Book["routes"]["refutes"],["A"])
+		[Branch] = Book["routes"]["alternatives"]
+		self.assertTrue(Branch["proposed"])
+		self.assertEqual(Branch["signalsByTarget"],dict(A=["Negative"]))
+		self.assertFalse(Branch["objections"] or Branch["verified"])
+		S = desk.dispatch(dict(op="snapshot",root=str(self.Root),summary=True),self.Root/"cache")
+		Rows = {R["id"]:R for R in S["claims"]}
+		self.assertIn(dict(label="采用此条件",id="First"),Rows["A"]["context"])
+		self.assertIn(dict(label="相关结果",id="B"),Rows["Negative"]["context"])
+		self.assertEqual(Rows["First"]["closure"],["First"])
+		self.assertNotIn("First",[D["id"] for D in S["lean"]["debt"]])
+		self.assertFalse(routes.connect(self.Root,Map)["map_changed"])
+		File = self.Folder/"claims.json"
+		Body = File.read_bytes()
+		for Change in (dict(claim="Negative",refutes=["B"]),dict(claim="A",refutes=["Q"]),
+				dict(claim="Negative",refutes=["bad"]),dict(claim="A",route=dict(goal="A",conditions=["Q"],test="test"))):
+			with self.assertRaises(ValueError):
+				routes.connect(self.Root,Change)
+			self.assertEqual(File.read_bytes(),Body)
+
+	def test_map_link_preserves_module_material_and_identity(self):
+		import json
+		self.R.pop("route")
+		self.Data["claims"].remove(self.R)
+		self.save()
+		Home = self.Root/"research"
+		File = Home/"results"/"First"/"claim.json"
+		File.parent.mkdir(parents=True)
+		Marker = Home/"modules.json"
+		Marker.write_bytes(research_state.json_bytes({"schema":"mathdesk/modules-v1"}))
+		File.write_bytes(research_state.json_bytes(dict(self.R,research=dict(symbols={"x":dict(name="x",meaning="input")}))))
+		Shared = (self.Folder/"claims.json").read_bytes()
+		Record = dict(id="join",topic="Q",kind="reduction",finding="First",next="A",base=0,
+			materials=[dict(path="paper.md",title="Reading",usage="Example",claims=["First"],group="手稿")],
+			map=dict(claim="First",route=dict(goal="Q",conditions=["A"],example="X")))
+		math_harness.record(self.Root,Record)
+		R = json.loads(File.read_bytes())
+		self.assertEqual(R["route"],Record["map"]["route"])
+		self.assertEqual(R["research"]["symbols"]["x"]["meaning"],"input")
+		self.assertEqual(R["materials"][0]["path"],"paper.md")
+		self.assertEqual(Shared,(self.Folder/"claims.json").read_bytes())
+		self.assertFalse((self.Folder/"materials.json").exists())
+		self.assertEqual(math_harness.record(self.Root,Record)["status"],"replayed")
+
+	def test_sync_only_related_sections_and_keep_separate_goals(self):
+		import research_notes
+		self.S["route"]["goal"]="Other"
+		self.Data["claims"].append(self.Row("Other","question"))
+		self.save()
+		Paper = self.Root/"docs/living-survey.md"
+		Paper.parent.mkdir()
+		Paper.write_text("# Guide\n\nCurrent topics\n\n## First\n\n[Argument](#claim-First)\n\n## Second\n\n[Other](#claim-Second)\n")
+		research_notes.apply(self.Root,dict(sync="*",frontier=["Other","Q"]))
+		View = math_harness.brief(self.Root)["research"]
+		self.assertEqual(View["routes"]["focus"],"Other")
+		self.assertEqual({R["id"] for R in View["routes"]["goals"]},{"Other","Q"})
+		# Only the text of an indirectly mentioned condition changes.
+		self.A["text"]="A revised condition"
+		(self.Folder/"claims.json").write_bytes(research_state.json_bytes(self.Data))
+		self.assertEqual(math_harness.brief(self.Root)["research"]["revisit"],["First"])
+		research_notes.apply(self.Root,dict(sync=["First"]))
+		self.assertFalse(math_harness.brief(self.Root)["research"]["revisit"])
+		self.Refute["text"]="A different counterexample"
+		(self.Folder/"claims.json").write_bytes(research_state.json_bytes(self.Data))
+		self.assertEqual(math_harness.brief(self.Root)["research"]["revisit"],["First"])
+
+	def test_move_between_two_inputs_invalidates_only_the_attached_route(self):
+		import research_notes
+		self.save()
+		Paper = self.Root/"docs/living-survey.md"
+		Paper.parent.mkdir()
+		Paper.write_text("# Front\n\nSurvey\n\n## Reduction\n\n[read](#claim-First)\n\n## Other\n\n[read](#claim-Second)\n")
+		research_notes.apply(self.Root,dict(sync="*"))
+		self.Refute["links"][0]["id"] = "B"
+		(self.Folder/"claims.json").write_bytes(research_state.json_bytes(self.Data))
+		V = math_harness.brief(self.Root,Claim="Negative")["research"]
+		self.assertEqual(V["routes"]["alternatives"][0]["signalsByTarget"],{"B":["Negative"]})
+		self.assertEqual(V["revisit"],["Reduction"])
+
+	def test_counterexample_without_a_route_can_be_found_from_either_end(self):
+		self.Data["claims"] = [self.A,self.Refute]
+		self.save()
+		(self.Folder/"research.json").unlink()
+		for K in ("A","Negative"):
+			View = math_harness.brief(self.Root,Claim=K)["research"]["routes"]
+			self.assertEqual(View["alternatives"],[])
+			self.assertEqual(View["counterexamples"],[dict(id="Negative",targets=["A"],verified=False)])

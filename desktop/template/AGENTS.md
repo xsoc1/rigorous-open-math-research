@@ -8,6 +8,8 @@
 
 2026-12-17. 先补有价值的旧成果, 优先后续依赖的前提. 保留成果时按原陈述实际跑 Lean, 检查类型和公理. 受阻用 lean --suspend 保存目标、原因和恢复条件, 不作已证前提. 可继续独立或明确条件性的探索. 调研和试算不要求形式化.
 
+保留路线时随条件命题登记 route (open 设想用 proposed_route): 目标、同时所需的条件、一条待检问题或实例. 反例用 refutes 只指向实际否定的原陈述; 尝试失败只记障碍. 改动后用 brief --claim ID 看相关路线和综述节.
+
 自由选路. 首次调研后建立 docs/living-survey.md. 有实质变化才更新前沿、完整专题证明与综述相关节, 附记号和实际引文. 接续时留意外部进展, 先核原文再吸纳. mathdesk.cmd research 按章节同步, intake 可查本机日报, 获准联网调研时加 --refresh 更新公开副本. 见随包 references/living-research.md.
 
 本机材料放 research/work/local/, 其他私有文件用 research --local-only 逐项忽略. Git 仓只写一份综述, 同步后检查 research.github, README 链到 docs/survey-github.md. 获准发布才按路径选稿并核对公开原件.

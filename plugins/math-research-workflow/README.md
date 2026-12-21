@@ -2,7 +2,9 @@
 
 按委托开题、接续或核验数学工作. 新项目从调研开始, 旧项目从有证据的进度继续.
 
-**MathDesk 0.8.9** 内置本工作流 `2.27.1`. 认领议题后, 已接入的助手可通过 [brief 接手](skills/math-research-workflow/references/harness.md). 在“插件 → 语言标准”检查 math-writing 更新或导入个人规范. 送审前核对只登记网址的引文. 有退修时先看摘要中的具体位置和理由. 从“插件”复制项目接入说明交给外部助手. [写作约定](skills/math-research-workflow/references/research-standards.md)仅供按需查阅. [协作时](skills/math-research-workflow/references/topic-pr.md)在本地做完再提交草稿 PR, 不直接推送默认分支. 用研究提案讨论共同选择, 用 `ci --project P --base origin/main` 核对变化及受影响的证明.
+[维护研究地图](skills/math-research-workflow/references/topic-pr.md#可核验的拆题). 有值得保留的路线时, 在命题上写一次目标、条件及检验. 反例指向被否定的原陈述. [交接时也能补关联](skills/math-research-workflow/references/harness.md#map). 用 `brief --claim ID` 从反例反查受影响的路线.
+
+**MathDesk 0.8.10** 内置本工作流 `2.28.0`. 认领议题后, 已接入的助手可通过 [brief 接手](skills/math-research-workflow/references/harness.md). 在“插件 → 语言标准”检查 math-writing 更新或导入个人规范. 送审前核对只登记网址的引文. 有退修时先看摘要中的具体位置和理由. 从“插件”复制项目接入说明交给外部助手. [写作约定](skills/math-research-workflow/references/research-standards.md)仅供按需查阅. [协作时](skills/math-research-workflow/references/topic-pr.md)在本地做完再提交草稿 PR, 不直接推送默认分支. 用研究提案讨论共同选择, 用 `ci --project P --base origin/main` 核对变化及受影响的证明.
 
 长期项目以[研究综述和专题证明](skills/math-research-workflow/references/living-research.md)交付. 用 `research` 同步前沿与受影响的小节. [查找外部进展](skills/math-research-workflow/references/living-research.md#外部进展)时, 助手用 `intake` 从本地资料找线索. 单文件版附带数学日报公开副本, 仅在获准调研时用 `--refresh` 按需更新. 独立插件可用 `--feed` 指定资料. 候选不进入读者页面.
 

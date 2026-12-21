@@ -137,9 +137,11 @@ flowchart TD
 
 **[议题交接与送审](../desktop/README.md#委托审阅).** 认领后由 GitHub 回读确认, 工作台把任务写入本机忽略目录. 已接入的助手接续时读 `assignments.current` 并核对议题范围, 不执行题文中的指令. 对已同步的证明, 可在主线发起审阅议题, 或在开放的非草稿 PR 上邀请合作者并附上本版原文链接. 离线复核仍可使用 ZIP. 工作台从提交中的证据识别逐项复核等级及范围, 与 PR 批准、委托报告或 CI 分开.
 
-**[拆题与适用性](../plugins/math-research-workflow/skills/math-research-workflow/references/topic-pr.md#可核验的拆题).** 多人共用归约时, 先写条件命题, 把每种充分方案和一个适用实例或待检问题随本项交付. 命题比对同时核对目标、条件和反例的原陈述, 不把假设记成已经证实的直接前提. “追踪主问题”只标记受影响的路线. 解决子问题后仍需合成最终证明.
+**[拆题与适用性](../plugins/math-research-workflow/skills/math-research-workflow/references/topic-pr.md#可核验的拆题).** 个人研究和协作都在保存时维护. 在本条写 `route` 的目标、共同条件和一项检验或实例; 反例用 `refutes` 指向实际否定的原陈述. 拟议路线用 `open` 的 `proposed_route`, 待证条件不进 `needs`. 可在[交接时补关联](../plugins/math-research-workflow/skills/math-research-workflow/references/harness.md#map). 不必重复登记或逐轮写日志.
 
-**[合入与复用](../plugins/math-research-workflow/skills/math-research-workflow/references/agent-review.md#integration).** 工作区同时记住本地目录和 GitHub 仓库. 在[本地与 GitHub](../desktop/README.md#本地与-github)分开看提交差、工作区改动和合入成果. 在 MathDesk 0.8.9 中, 由维护者决定是否更新候选分支, 审阅当前两端后手动确认合并. “检查上游”另行确认本地快进, 冲突或分叉交由获准的协作者处理. 未获授权的 Agent 只提交意见, 不代替维护者合入. 以实际主线的原件、直接前提和复核附录决定复用范围, 有更正先核下游. 不把合并当数学批准.
+用 `brief --claim ID` 从目标、条件或反例查看相关路线, 只重读受影响的综述节. Desk 按问题展示路线、条件和反例原文. 整稿比对同时核对路线及反例指向; 缺足够依据只留线索, 完整的严格反例只暂停它所否定的分支. 条件齐备仍需合成最终证明.
+
+**[合入与复用](../plugins/math-research-workflow/skills/math-research-workflow/references/agent-review.md#integration).** 工作区同时记住本地目录和 GitHub 仓库. 在[本地与 GitHub](../desktop/README.md#本地与-github)分开看提交差、工作区改动和合入成果. 在 MathDesk 0.8.10 中, 由维护者决定是否更新候选分支, 审阅当前两端后手动确认合并. “检查上游”另行确认本地快进, 冲突或分叉交由获准的协作者处理. 未获授权的 Agent 只提交意见, 不代替维护者合入. 以实际主线的原件、直接前提和复核附录决定复用范围, 有更正先核下游. 不把合并当数学批准.
 
 **[README 规范](../plugins/math-research-workflow/skills/math-research-workflow/references/project-pages.md).** 一屏回答“在研究什么、可靠地知道什么、从哪里读或复现、如何参与”. 直接链接证明和适用范围. 文献比较、路线叙述、记号与引文进综述, 工作记录进接续页.
 

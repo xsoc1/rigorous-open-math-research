@@ -8,7 +8,7 @@ export type Appendix = {coverage?:ProofEntry[],reviews:Citation[],limits:string[
 type Reference={id:string,text:string}
 export type Reduction={goal:Reference,conditions:Reference[],example?:Reference}
 export type Route={goal:string,via:string,conditions:string[],example?:string,test?:string,verified:boolean,
-	missing:string[],objections:Record<string,string[]>,sample:boolean,signals:string[],exampleIssues:string[]}
+	missing:string[],objections:Record<string,string[]>,sample:boolean,signals:string[],signalsByTarget?:Record<string,string[]>,proposed?:boolean,exampleIssues:string[]}
 export type StatementParts={inputs:string[],output:string}
 export type Claim = {interface?:StatementParts,id:string, title:string,text:string,purpose?:string,kind:string,gap:string,next:string,needs:string[],closure:string[],issues:string[],files:Material[],origin?:string,check?:{label:string,code:string,analysis:string,tier?:string,tierLabel?:string,natural?:boolean,appendix?:Appendix,scope?:string,assumptions?:string[]},context?:{id:string,label:string}[]}
 export type Document = {path:string, related?:{claims:string[],title:string,usage:string,group:string}, group:string, groups?:string[], external?:boolean, hidden?:boolean, stamp:string, size:number}
@@ -21,7 +21,7 @@ export type Batch = {title:string,implicit:boolean,items:ReviewItem[]}
 export type Source = {title:string,claims:string[],status:string,impact:string,url?:string,path?:string,version?:string,locator?:string}
 export type Survey = {sections:{title:string,text:string,issues:string[]}[],symbols:Record<string,{name:string,meaning:string}>,
 	sources:Record<string,Source>,updated:string,synced?:string,history:{key:string,date:string}[]}
-export type Research = {routes?:Route[],main:string[],frontier:string[],affected:string[],revisit:string[],hasSurvey:boolean,
+export type Research = {routes?:Route[],goals?:string[],counterexamples?:{id:string,targets:string[],verified:boolean}[],main:string[],frontier:string[],affected:string[],revisit:string[],hasSurvey:boolean,
 	sources:Record<string,Source>,topics:Record<string,{title:string,path:string,claims:string[],obstacle?:string,revisit?:string}>}
 type CurrentEvidence={focus:string,inspect?:string,omitted?:number,chain?:{total:number,strict:number,external:number,needs_check:number},closure:Record<string,{
 	code:string,same?:number,files?:number,unbound?:number,issue?:string,other?:{role:string,state:string,path:string}[]}>}

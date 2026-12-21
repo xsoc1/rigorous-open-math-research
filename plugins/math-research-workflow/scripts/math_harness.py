@@ -161,19 +161,25 @@ def link(Root, Materials):
 def record(Root, Note):
 	# Keep the v1 note readable by existing clients. Only explicit CLI requests
 	# carry supplemental links; the immutable ticket retains the replay input.
-	Materials = []
-	if(isinstance(Note,dict) and "materials" in Note):
-		Note = Note.copy()
-		Materials = Note.pop("materials")
-		if(not isinstance(Materials,list)):
-			raise ValueError("expected a materials array")
+	if(not isinstance(Note,dict)):
+		raise ValueError("expected a handoff object")
+	Note = Note.copy()
+	Materials = Note.pop("materials",[])
+	if(not isinstance(Materials,list)):
+		raise ValueError("expected a materials array")
+	Map = None
+	if("map" in Note):
+		Map = Note.pop("map")
+		Field = {"reduction":"route","counterexample":"refutes"}.get(Note.get("kind"))
+		if(not isinstance(Map,dict) or not Field or Field not in Map):
+			raise ValueError("attach a route to a reduction or refutes to a counterexample")
 	validate(Note)
 	with state.writer_lock(local(Root, ".research-state/harness.lock")):
 		Entries = ledger(Root)
 		Key = Note["id"]
 		if(Key in Entries):
 			Ticket = load_entry(Entries[Key])
-			if(Ticket["note"] != Note or Ticket.get("materials",[])!=Materials):
+			if(Ticket["note"] != Note or Ticket.get("materials",[])!=Materials or Ticket.get("map")!=Map):
 				raise ValueError("id already belongs to a different handoff")
 			return result(status="replayed", id=Key, revision=Note["base"] + 1, head=len(Entries))
 		if(Note["base"] != len(Entries)):
@@ -184,13 +190,19 @@ def record(Root, Note):
 		Row = result(note=Note, at=state.utc_now(), inputs=state.input_snapshot(Root, Paths))
 		if(Materials):
 			Row["materials"] = Materials
+		if(Map):
+			Row["map"] = Map
 		Target = local(Root, "state/handoffs/" + filename(Note))
 		Data = state.json_bytes(Row)
 		if(len(Data) > 100_000):
 			raise ValueError("shorten the handoff to 100 KB; cite longer documents as evidence")
 		# Commit the idempotent links first: interruption cannot acknowledge
 		# a handoff with missing references. Retry the same request.
-		Added = dict(links_added=link(Root,Materials)) if Materials else {}
+		if(Map):
+			import research_routes
+			Added = research_routes.connect(Root,Map,Materials)
+		else:
+			Added = dict(links_added=link(Root,Materials)) if Materials else {}
 		state.atomic_write(Target, Data, None)
 		return result(status="recorded", id=Key, revision=len(Entries) + 1, head=len(Entries) + 1, **Added)
 
@@ -217,7 +229,11 @@ def history(Root, Limit=10, Before=None, Capture=None):
 				Checks[Name] = "same" if Current[Name] == Original["sha256"] else "changed"
 			except (OSError, ValueError):
 				Checks[Name] = "unavailable"
-		Rows.append(dict(revision=Note["base"] + 1, at=Data["at"], note=Note, files=Checks, verdict="draft"))
+		Entry = dict(revision=Note["base"] + 1, at=Data["at"], note=Note, files=Checks, verdict="draft")
+		# Keep only the cursor. Conditions, refutations and grades come from the live catalogue.
+		if(isinstance(Data.get("map"),dict) and isinstance(Data["map"].get("claim"),str)):
+			Entry["map_claim"] = Data["map"]["claim"]
+		Rows.append(Entry)
 	return result(revision=len(Files), entries=Rows, before=Start + 1 if Start else None)
 
 
@@ -233,11 +249,16 @@ def brief(Root, Count=1, Capture=None, *, Claim=None):
 	Rows = None
 	try:
 		Rows = reading_materials.manifest_rows(Root,"state/claims.json",1_000_000,"mathdesk/claims-v1","claims")
-		if(any("route" in R for R in Rows) or any(local(Root,K).is_file()
+		if(any("proposed_route" in R or "route" in R or R.get("kind")=="counterexample" for R in Rows) or any(local(Root,K).is_file()
 			for K in ("state/research.json","docs/living-survey.md",".research-state/intake.json","research/modules.json"))):
 			import research_notes, intake
 			Data = research_notes.load(Root)[1]
-			Report["research"] = research_notes.summary(Root,Data,Focus=Claim)
+			Focus = Claim
+			if(not Focus and Report["entries"]):
+				Key = Report["entries"][0].get("map_claim")
+				if(Key and any(R["id"]==Key and R.get("kind")!="withdrawn" for R in Rows)):
+					Focus = Key
+			Report["research"] = research_notes.summary(Root,Data,Focus=Focus)
 			Report["research"]["inbox"] = intake.inbox(Root,Data)[:3]
 			if((Root/".git").exists() and Report["research"]["survey"] and not Report["research"]["revisit"]
 				and not local(Root,public_delivery.PAGE).is_file()):
@@ -480,8 +501,11 @@ def execute(Args):
 			except AttributeError as Error:
 				raise ValueError("invalid review or binding: "+str(Error)) from Error
 		if(Args.action=="link"):
+			if(isinstance(Request,dict) and set(Request)=={"map"}):
+				import research_routes
+				return result(**research_routes.connect(Root,Request["map"]))
 			if(not isinstance(Request,dict) or set(Request)!={"materials"}):
-				raise ValueError("expected an object containing only materials")
+				raise ValueError("expected materials or a single map link")
 			return result(links_added=link(Root,Request["materials"]))
 		return record(Root,Request)
 	if(Args.action == "read"):

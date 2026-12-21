@@ -16,7 +16,9 @@ survey. Update only pages whose answers change.
   literature comparisons, notation, timelines and Agent tasks off this page.
 - **research_map.md**: stable IDs for questions, results and gaps. Solid arrow
   = input → consumer; dashed = proposed route. Give status in words, not just
-  color. Split large branches into linked submaps.
+  color. Split large branches into linked submaps. The interactive map reads
+  [routes and counterexamples](topic-pr.md#可核验的拆题) from their claims.
+  Preserve historical maps pinned to old reviews.
 - **literature/survey.md**: source comparisons and search gaps.
 - **docs/living-survey.md**: the [reader's survey](living-research.md). First actual reading
   starts it. Maintain affected sections, not a diary. **state/research.json** links

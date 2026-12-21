@@ -221,6 +221,9 @@ def assess(Rows, Read):
 			Direct, Reverse = LINKS[Link["type"]]
 			Row["context"].append(dict(label=Direct,id=Other["id"]))
 			Other["context"].append(dict(label=Reverse,id=Row["id"]))
+	if(any("route" in R for R in Rows)):
+		import research_routes
+		research_routes.context(Rows)
 
 
 ROLES = {"proof":"证明", "source":"来源", "lean":"Lean 声明", "build":"编译回执",
@@ -276,8 +279,12 @@ def records(Data, CheckPath=None):
 		if("author_ids" in Record):
 			check(isinstance(Record["author_ids"],list) and all(isinstance(V,str) and V.strip() for V in Record["author_ids"]))
 		Row.update({K:Record[K] for K in ("formal","binding","links","aliasOf","author_ids") if K in Record})
-		if("route" in Record and Row["kind"]!="withdrawn"):
-			Row["route"] = Record["route"]
+		if(Row["kind"]!="withdrawn" and ("route" in Record or "proposed_route" in Record)):
+			# Older readers require route to belong to a theorem. A proposal stays an open note.
+			Field = "proposed_route" if Row["kind"]=="open" else "route"
+			if(Field not in Record or ("route" in Record and "proposed_route" in Record)):
+				raise ValueError(Key+" · open 用 proposed_route, 条件命题用 route, 仅写一处")
+			Row["route"] = Record[Field]
 		if("interface" in Record):
 			from claim_changes import interface
 			Row["interface"] = interface(Record)

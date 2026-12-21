@@ -11,6 +11,8 @@ type View={api:Actions,hidden:boolean,locate:(id:string)=>void}
 
 function label(r:Route){
 	if(Object.keys(r.objections).length)return "存在反例，暂缓"
+	if(r.signals.length)return "有反例线索待核对"
+	if(r.proposed)return r.conditions.length+" 项条件 · 待论证"
 	if(!r.verified)return "归约待审"
 	if(r.exampleIssues.length)return "适用实例有反例"
 	return [r.missing.length?r.missing.length+" 项条件待核":"",!r.sample?"适用性待核":""].filter(Boolean).join(" · ")||"待整合"
@@ -22,9 +24,10 @@ export function Trace({api,hidden,locate}:View){
 	const routes=book?.routes||[]
 	const name=(k:string)=>reading[k]?.title||rows.get(k)?.title||k
 	const questions=claims.filter(r=>["question","open"].includes(r.kind))
-	const nested=new Set(routes.flatMap(r=>r.conditions))
-	const roots=routes.filter(r=>!nested.has(r.goal))
-	const primary=roots.find(r=>r.goal==="Q1")?.goal||roots[0]?.goal||
+	const goals=book?.goals||[]
+	const many=goals.length>1
+	const [choice,changeGoal]=useState("")
+	const primary=(goals.includes(choice)?choice:goals[0])||
 		(rows.get("Q1")?.kind==="question"?"Q1":api.data.intro?"":questions[0]?.id)
 	const [trail,set]=useState<{id:string,picked:string,path:string[]}[]>([])
 	const [picked,select]=useState("")
@@ -33,8 +36,8 @@ export function Trace({api,hidden,locate}:View){
 	const goal=rows.get(active)
 	const choices=routes.filter(r=>r.goal===active)
 	const branch=choices.find(r=>r.via===picked)||choices.find(r=>!Object.keys(r.objections).length)||choices[0]
-	const alternatives=roots.filter(r=>r.goal!==active)
-	const topics=[...new Set([...(book?.frontier||[]),...alternatives.map(r=>r.goal),...questions.map(r=>r.id)])]
+
+	const topics=[...new Set([...(book?.frontier||[]),...goals,...questions.map(r=>r.id)])]
 		.filter(k=>rows.has(k)&&k!==active)
 	const focus=rows.get(picked)||rows.get(topics[0])
 	const resultIds=(book?.main||[]).filter(k=>rows.has(k)&&k!==active)
@@ -55,8 +58,9 @@ export function Trace({api,hidden,locate}:View){
 		const r=choices.find(r=>r.via===k)
 		if(r)return {note:label(r),tone:Object.keys(r.objections).length?"stop" as const:"gap" as const}
 		if(choices.some(r=>r.objections[k]))return {note:"有反例",tone:"stop" as const}
+		if(choices.some(r=>r.signalsByTarget?.[k]?.length))return {note:"有反例线索",tone:"gap" as const}
 		const item=rows.get(k)
-		if(choices.some(r=>r.missing.includes(k)))return {note:"条件待核",tone:"gap" as const}
+		if(choices.some(r=>r.missing.includes(k)))return {note:item?.check?.tierLabel||"条件待核",tone:"gap" as const}
 		if(!item||item.kind==="question"||item.kind==="open")return
 		if(item.kind==="withdrawn")return {note:"已撤回",tone:"stop" as const}
 		if(item.issues.length||book?.affected.includes(k))return {note:"需重新核对",tone:"gap" as const}
@@ -74,6 +78,9 @@ export function Trace({api,hidden,locate}:View){
 	function open(id:string){
 		return <Proposition id={id}>{name(id)}</Proposition>
 	}
+	function hints(k:string,r?:Route){
+		return r?.signalsByTarget?.[k]?.map(id=><div className="route-stop" key={id}>反例指向待核对：{open(id)}</div>)
+	}
 	function line(k:string,r?:Route){
 		const item=rows.get(k)
 		if(!item)return null
@@ -84,8 +91,9 @@ export function Trace({api,hidden,locate}:View){
 			<div className="route-point">
 				<div className="route-line">{open(k)}{routes.some(v=>v.goal===k)&&<button className="link" onClick={()=>navigate(k)}>追踪子问题<ArrowRight/></button>}</div>
 				{pending&&item.text&&<Markdown text={item.text}/>}
-				{pending&&item.gap&&<p className="route-gap">{item.gap}</p>}
+				{pending&&item.gap&&<div className="route-gap"><Markdown text={item.gap}/></div>}
 				{item.check?.tier&&<small>{item.check.tierLabel}{item.check.code==="external"?" · 依赖外引公理":""}</small>}
+				{hints(k,r)}
 				{blocked.map(x=><div key={x} className="route-stop">反例：{open(x)}</div>)}
 			</div>
 		</div>
@@ -94,21 +102,32 @@ export function Trace({api,hidden,locate}:View){
 		return <>
 			<h2>{open(item.id)}</h2>
 			{item.text&&<Markdown text={item.text}/>}
-			{item.gap&&<p className="route-gap">{item.gap}</p>}
+			{item.gap&&<div className="route-gap"><Markdown text={item.gap}/></div>}
 			<Review api={api} row={item}/>
 		</>
 	}
 	const statement=goal?.text||api.data.intro?.goal||goal?.title||""
-	if(showMap)return <div className="trace floating compass" hidden={hidden}>
-		<article>
-			<div className="route-goal"><h3>主问题</h3><Markdown text={statement}/></div>
+	if(showMap)return <div className={"trace floating compass"+(many?" multi":"")} hidden={hidden}>
+		{many&&<nav aria-label="切换研究问题"><h3>研究问题 · {goals.length}</h3>
+			<select aria-label="当前研究问题" value={primary} onChange={e=>changeGoal(e.target.value)}>
+				{goals.map(k=><option key={k} value={k}>{name(k)}</option>)}
+			</select>
+			{goals.map(k=>{
+				const group=routes.filter(r=>r.goal===k)
+				return <button key={k} className="route-choice" aria-pressed={primary===k} onClick={()=>changeGoal(k)}>
+					{name(k)}<small>{group.length} 条路线</small>
+				</button>
+			})}
+		</nav>}
+		<article key={primary}>
+			<div className="route-goal"><h3>{many?"当前问题":"主问题"}</h3><Markdown text={statement}/></div>
 			<Directions goal={goal} title={api.data.title} name={name} choose={start} status={status}
-				explicit={!!choices.length} problems={choices.length?choices.map(r=>r.via):topics} results={choices.length?inputs:resultIds}/>
-			<div className="compass-legend"><span/>虚线表示{choices.length?"备选路线及其条件，各条路线分别核对":"研究方向，不代表证明依赖"}</div>
+				choices={choices} problems={choices.length?choices.map(r=>r.via):topics} results={choices.length?inputs:resultIds}/>
+			<div className="compass-legend"><span/>{choices.length>1?"悬停路线或条件，查看虚线对应的另一侧":choices.length?"虚线表示备选路线及其条件":"虚线表示研究方向，不代表证明依赖"}</div>
 		</article>
 	</div>
 	const inBranch=choices.length>0
-	const others=topics.filter(k=>routes.some(r=>r.goal===k)&&!trail.some(t=>t.id===k)&&k!==primary)
+	const others=topics.filter(k=>!goals.includes(k)&&routes.some(r=>r.goal===k)&&!trail.some(t=>t.id===k)&&k!==primary)
 	return <div className="trace floating" hidden={hidden}>
 		<nav aria-label="选择路线">
 			{trail.length>0?<button className="link" onClick={back}><ArrowLeft/>返回上一级</button>:
@@ -127,7 +146,7 @@ export function Trace({api,hidden,locate}:View){
 		</nav>
 		<article key={JSON.stringify([active,picked,node?.id])}>
 			{(goal||api.data.intro)&&<div className="route-goal">
-				<h3>{trail.length?"当前问题":"主问题"}</h3><Markdown text={statement}/>
+				<h3>{trail.length||many?"当前问题":"主问题"}</h3><Markdown text={statement}/>
 			</div>}
 			{node&&<button className="link flow-back" onClick={()=>follow(path.slice(0,-1))}><ArrowLeft/>
 				{path.length>1?"回到"+name(path[path.length-2]):!picked&&!trail.length?"方向总览":"回到"+name(branch?.via||focus?.id||primary)}</button>}
@@ -135,10 +154,10 @@ export function Trace({api,hidden,locate}:View){
 				<Flow item={current} rows={rows} routes={routes} name={name} choose={k=>follow([...path,k])}/>
 				<section>
 					<div className="route-line">
-						{route?<strong className="route-kind"><GitFork/>{route.verified?"归约已复核":"拟议归约 · 对应关系待审"}</strong>:
+						{route?<strong className="route-kind"><GitFork/>{route.proposed?"拟议路线":route.verified?"归约已复核":"拟议归约 · 对应关系待审"}</strong>:
 							routes.some(r=>r.goal===current.id)&&current.id!==active?
 								<button className="link" onClick={()=>navigate(current.id)}>追踪子问题<ArrowRight/></button>:<span/>}
-						<button className="link" onClick={()=>locate(current.id)}>查看证明依赖<ArrowRight/></button>
+						<button className="link" onClick={()=>locate(current.id)}>{current.needs.length?"查看证明依赖":"查看关联"}<ArrowRight/></button>
 					</div>
 					{header(current)}
 					{route?<>
@@ -146,22 +165,74 @@ export function Trace({api,hidden,locate}:View){
 						{route.objections[current.id]?.map(k=><p className="route-stop" key={k}>这条归约有反例：{open(k)}</p>)}
 						<h3>需要同时满足的条件</h3>
 						{route.conditions.map(k=>line(k,route))}
-						{route.signals.map(k=><p className="route-gap" key={k}>待核实的反例线索：{open(k)}</p>)}
-						<h3>适用性</h3>
+						{hints(route.goal,route)}{hints(route.via,route)}
+						<h3>{route.test?"如何检验":"适用实例"}</h3>
 						{route.test?<Markdown text={route.test}/>:route.example&&<>
 							<div className="route-line">{open(route.example)}<small>{route.sample?"实例已复核":"实例待核"}</small></div>
+							{hints(route.example,route)}
 							{route.exampleIssues.map(k=><p className="route-stop" key={k}>实例受到质疑：{open(k)}</p>)}
+						</>}
+						{current.context?.some(c=>c.label==="相关结果")&&<>
+							<h3>相关成果</h3>
+							{current.context.filter(c=>c.label==="相关结果").map(c=><div className="route-node" key={c.id}>{open(c.id)}</div>)}
 						</>}
 						{route.verified&&route.sample&&!route.missing.length&&!Object.keys(route.objections).length&&
 							<p className="route-gap">前提已有复核依据。主问题仍需完整的合并证明。</p>}
 					</>:<>
 						{choices.flatMap(r=>r.objections[current.id]||[]).filter((k,i,a)=>a.indexOf(k)===i)
 							.map(k=><p className="route-stop" key={k}>反例：{open(k)}</p>)}
+						{choices.flatMap(r=>r.signalsByTarget?.[current.id]||[]).filter((k,i,a)=>a.indexOf(k)===i)
+							.map(k=><div className="route-stop" key={k}>反例指向待核对：{open(k)}</div>)}
 						{!!current.needs.length&&<><h3>直接前提</h3>{current.needs.map(k=>line(k))}</>}
 					</>}
 				</section>
 			</>}
 
+		</article>
+	</div>
+}
+
+export function Counterexamples({api}:{api:Actions}){
+	const {claims,research:book,reading}=api.data
+	const [selected,pick]=useState("")
+	const items=book?.counterexamples||[]
+	const current=items.find(c=>c.id===selected)||items[0]
+	const rows=new Map(claims.map(r=>[r.id,r]))
+	const row=current&&rows.get(current.id)
+	const title=(k:string)=>reading[k]?.title||rows.get(k)?.title||k
+	if(!row)return <div className="floating blank">当前没有登记反例。</div>
+	const consumers=book?.routes?.filter(r=>current.targets.some(k=>r.goal===k||r.via===k||r.conditions.includes(k)))||[]
+	return <div className="trace floating comparison">
+		<nav aria-label="选择反例"><h3>反例 · {items.length}</h3>
+			{items.map(c=><button key={c.id} className="route-choice" aria-pressed={c===current} onClick={()=>pick(c.id)}>
+				{title(c.id)}
+			</button>)}
+		</nav>
+		<article key={row.id}>
+			<div className="route-goal">
+				<h3>被检验的原陈述</h3>
+				{current.targets.map(k=>{
+					const target=rows.get(k)
+					return target&&<div key={k}>
+						<Proposition id={k}>{title(k)}</Proposition>
+						<Markdown text={target.text}/>
+						{target.purpose&&<div className="scope-note"><Markdown text={target.purpose}/></div>}
+					</div>
+				})}
+			</div>
+			<section>
+				<div className="route-line"><strong className="route-kind"><OctagonAlert/>反例</strong>
+					<small>{current.verified?"反例与原陈述的对应已复核":"反例指向待核对"}</small>
+				</div>
+				<h2><Proposition id={row.id}>{title(row.id)}</Proposition></h2>
+				<Markdown text={row.text}/>
+				<Review row={row} api={api}/>
+				{row.files.some(f=>f.role==="proof")&&<Proposition className="link proof-jump" id={row.id}>阅读证明<ArrowRight/></Proposition>}
+				{consumers.length>0&&<>
+					<h3>{current.verified?"受阻的路线":"需要对照的路线"}</h3>
+					{consumers.map(r=><div key={r.via} className="route-node"><Proposition id={r.via}>{title(r.via)}</Proposition></div>)}
+				</>}
+			</section>
 		</article>
 	</div>
 }

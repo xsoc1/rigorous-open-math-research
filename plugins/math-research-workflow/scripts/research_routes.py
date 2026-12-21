@@ -17,11 +17,13 @@ def bind(Rows):
 		Key = Row["id"]
 		if(not isinstance(R,dict) or set(R) not in ({"goal","conditions","test"},{"goal","conditions","example"})
 			or not isinstance(R["conditions"],list) or not R["conditions"]
-			or Row["kind"] not in ("result","lemma","method") or Row.get("aliasOf") or not Row["text"].strip()):
+			or Row["kind"] not in ("result","lemma","method","open") or Row.get("aliasOf") or not Row["text"].strip()):
 			raise ValueError(Key+" · 路线需要条件命题、目标、非空条件及一个实例或待检验的问题")
+		if(Row["kind"]=="open" and (Row.get("formal") or any(F["role"]=="proof" for F in Row["files"]))):
+			raise ValueError(Key+" · 拟议路线不能充当证明; 成稿后用独立的条件命题交付")
 		Target = R["goal"]
 		Inputs = R["conditions"]
-		Refs = [Target,*Inputs]+([R["example"]] if "example" in R else [])
+		Refs = targets(R)
 		if(any(not isinstance(K,str) or K not in Index or Index[K].get("aliasOf") or not Index[K]["text"].strip() for K in Refs)
 			or len(set(Refs+[Key])) != len(Refs)+1 or set([Target,*Inputs]).intersection(Row["needs"])):
 			raise ValueError(Key+" · 路线引用须有明确陈述, 不得重复、自引或把待证条件当作证明前提")
@@ -52,17 +54,23 @@ def reviewed(Row):
 		and not Check.get("appendix",{}).get("missing"))
 
 
+def objections(Rows, Affected=()):
+	Disputed = set(Affected)
+	for R in Rows:
+		if(R.get("challenges")):
+			Active = (reviewed(R) and R["check"]["code"]=="strict" and
+				bool(R["check"].get("challengesReviewed")) and R["id"] not in Disputed)
+			yield dict(id=R["id"],targets=[C["id"] for C in R["challenges"]],verified=Active)
+
+
 def outline(Rows, Affected=()):
 	"""One branch per sufficient condition. A refutation stops only its consumers."""
 	Index = {R["id"]:R for R in Rows}
 	Disputed = set(Affected)
 	Refuted, Questions = {}, {}
-	for R in Rows:
-		if(R.get("challenges")):
-			Active = (reviewed(R) and R["check"]["code"]=="strict" and
-				R["check"].get("challengesReviewed") and R["id"] not in Disputed)
-			for Challenge in R["challenges"]:
-				(Refuted if Active else Questions).setdefault(Challenge["id"],[]).append(R["id"])
+	for Note in objections(Rows,Disputed):
+		for K in Note["targets"]:
+			(Refuted if Note["verified"] else Questions).setdefault(K,[]).append(Note["id"])
 	def ready(K):
 		return K not in Disputed and reviewed(Index[K])
 	Out = []
@@ -76,40 +84,200 @@ def outline(Rows, Affected=()):
 		Checked = ready(Key) and Row["check"].get("routeReviewed") is True
 		Witness = R.get("example")
 		Sample = bool(Witness and ready(Witness) and Witness not in Refuted)
-		Out.append(dict(R,via=Key,verified=Checked,missing=Missing,objections=Stops,
-			signals=sorted({Q for K in [*Ids,Witness] for Q in Questions.get(K,[])}),
-			sample=Sample,exampleIssues=Refuted.get(Witness,[])))
+		Signals = {K:Questions[K] for K in [*Ids,Witness] if K in Questions}
+		Item = dict(R,via=Key,verified=Checked,missing=Missing,objections=Stops,
+			signals=sorted({Q for Notes in Signals.values() for Q in Notes}),
+			sample=Sample,exampleIssues=Refuted.get(Witness,[]))
+		if(Signals):
+			Item["signalsByTarget"] = Signals
+		if(Row["kind"]=="open"):
+			Item["proposed"] = True
+		Out.append(Item)
 	return Out
 
 
-def brief(Root, Catalogue, Focus, Affected):
-	"""Bound the handoff to the current question, including relevant objections."""
+def relation_inputs(Rows, Seen, Corrections, Affected):
+	"""The text at the far end of a map edge matters even when the ID is unchanged."""
+	Names = set()
+	for Name in Seen:
+		if(not Name.startswith("claim-")):
+			continue
+		Key = Name[6:]
+		R = Rows.get(Key,{})
+		Route = R.get("proposed_route",R.get("route"))
+		if(Route and R.get("kind")!="withdrawn"):
+			Names.update(targets(Route))
+		if(R.get("kind")=="counterexample"):
+			Names.update(L["id"] for L in R.get("links",[]) if L["type"]=="refutes")
+		Names.update(Corrections.get(Key,[]))
+	Names.update(K for T in list(Names) for K in Corrections.get(T,[]))
+	if(not Names):
+		return None
+	import research_state as state
+	# Moving the same counterexample from A to B changes the edge, even if
+	# this chapter already mentions both A and B and neither text changed.
+	Inputs = []
+	for K in sorted(Names & Rows.keys()):
+		Row = Rows[K]
+		Inputs.append([K,Row.get("kind"),Row.get("text"),Row.get("binding",{}).get("content"),
+			K in Affected,sorted(Corrections.get(K,[]))])
+	return state.digest(state.json_bytes(Inputs))
+
+
+def roots(Links, Frontier=()):
+	"""Goals nested as conditions are reached from their parent, not sibling projects."""
+	Inputs = {K for R in Links for K in R["conditions"]}
+	Goals = list(dict.fromkeys(R["goal"] for R in Links if R["goal"] not in Inputs))
+	Keys = set(Goals)
+	return list(dict.fromkeys(K for K in ("Q1",*Frontier,*Goals) if K in Keys))
+
+
+def targets(Rule):
+	return [Rule["goal"],*Rule["conditions"]]+([Rule["example"]] if "example" in Rule else [])
+
+
+def context(Rows):
+	"""Backlinks are a reading aid. Do not materialize them in either claim."""
+	Index = {R["id"]:R for R in Rows}
+	for R in Rows:
+		if("route" not in R):
+			continue
+		Rule = R["route"]
+		for K in targets(Rule):
+			if(K not in Index):
+				continue
+			if(K==Rule["goal"]):
+				Label,Back = "指向问题","备选路线"
+				# An explicit question link already connects this pair. Use its
+				# more specific description in the reader, not two identical links.
+				if(any(L["type"]=="question" and L["id"]==K for L in R.get("links",[]))):
+					continue
+			elif(K==Rule.get("example")):
+				Label,Back = "适用实例","检验路线"
+			else:
+				Label,Back = "所需条件","采用此条件"
+			R["context"].append(dict(label=Label,id=K))
+			Index[K]["context"].append(dict(label=Back,id=R["id"]))
+
+
+def connect(Root, Update, Materials=None):
+	"""Add one explicit relation to its owner, never rewrite an existing choice."""
+	import json
+	import project_modules as modules
+	import reading_materials as reading
+	import research_state as state
+	import result_record as results
+
+	if(not isinstance(Update,dict) or set(Update) not in ({"claim","route"},{"claim","refutes"})
+		or not isinstance(Update["claim"],str)):
+		raise ValueError("supply a registered claim and either route or refutes")
+	Key = Update["claim"]
+	with state.writer_lock(reading.local(Root,".research-state/claims.lock")):
+		Name = "state/claims.json"
+		LegacyFile = reading.local(Root,Name)
+		if(LegacyFile.is_file() and LegacyFile.stat().st_size>1_000_000):
+			raise ValueError("invalid "+Name)
+		Old = state.read_optional(LegacyFile)
+		Legacy = json.loads(Old,object_pairs_hook=modules.unique) if Old is not None else None
+		Files = modules.files(Root)
+		Data = results.catalog(Root,Legacy,Files)
+		Rows = results.records(Data)
+		ById = {R["id"]:R for R in Rows}
+		Row = ById.get(Key)
+		if(not Row or Row.get("aliasOf") or Row["kind"]=="withdrawn" or not Row["text"].strip()):
+			raise ValueError("use a current claim with an explicit statement: "+Key)
+		Raw = next(R for R in Data["claims"] if R["id"]==Key)
+		Modular = modules.RESULTS+Key+"/claim.json"
+		if(Modular in Files):
+			Name,Old = Modular,Files[Modular]
+		elif(not Legacy or not any(R["id"]==Key for R in Legacy["claims"])):
+			raise ValueError("put the relation on the reduction or counterexample, not the project question")
+		if("route" in Update):
+			Field = "proposed_route" if Row["kind"]=="open" else "route"
+			if(Field in Raw and Raw[Field]!=Update["route"]):
+				raise ValueError("existing route differs; review the change in "+Name)
+			Changed = Field not in Raw
+			Raw[Field] = Update["route"]
+		else:
+			Ids = Update["refutes"]
+			if(Row["kind"]!="counterexample" or not isinstance(Ids,list) or not Ids or
+				not all(isinstance(K,str) and K in ById and ById[K]["text"].strip() and not ById[K].get("aliasOf") for K in Ids)
+				or len(set(Ids))!=len(Ids)):
+				raise ValueError("refutes requires a counterexample and distinct, stated targets")
+			Prior = {L["id"] for L in Raw.get("links",[]) if L["type"]=="refutes"}
+			if(Prior and Prior!=set(Ids)):
+				raise ValueError("existing targets differ; review the change in "+Name)
+			Changed = not Prior
+			if(Changed):
+				Raw["links"] = Raw.get("links",[])+[dict(type="refutes",id=K) for K in Ids]
+		# Check the combined graph before writing either the relationship or the reading links.
+		Checked = results.records(Data)
+		if("route" in Update and not any(R["id"]==Key and "route" in R for R in Checked)):
+			raise ValueError("cannot attach a route to a withdrawn goal")
+		Target = reading.local(Root,Name)
+		Report = dict(mapped=Key,map_changed=Changed)
+		if(Materials):
+			Report["links_added"] = reading.merge(Root,Materials)
+		if(Changed):
+			if(Name==Modular):
+				# Reading links may have just updated materials in this same module.
+				Draft = json.loads(Old)
+				if(Report.get("links_added")):
+					Old = state.read_optional(Target)
+					Current = json.loads(Old,object_pairs_hook=modules.unique)
+					if(dict(Current,materials=[])!=dict(Draft,materials=[])):
+						raise ValueError("module changed during save: "+Name)
+					Draft = Current
+				Draft.update(Raw)
+			else:
+				Draft = Legacy
+			# Keep the original key order: a single edge should not reorder an entire project.
+			Body = (json.dumps(Draft,ensure_ascii=False,indent=2)+"\n").encode("utf-8")
+			if(len(Body)>1_000_000):
+				raise ValueError("oversized catalogue: "+Name)
+			state.atomic_write(Target,Body,Old)
+		return Report
+
+
+def brief(Root, Catalogue, Focus, Affected, Frontier=()):
+	"""Focus on one question; a counterexample also finds its targeted routes."""
 	import result_record as results
 	Rows = results.records(Catalogue)
+	ById = {R["id"]:R for R in Rows}
 	Links = [R for R in Rows if "route" in R]
-	if(not Links):
+	Goals = roots([R["route"] for R in Links],Frontier)
+	Goal = Focus or (Goals[0] if Goals else None)
+	Challenged = [C["id"] for C in ById.get(Goal,{}).get("challenges",[])]
+	Scope = {Goal,*Challenged}
+	Chosen = [R for R in Links if Scope.intersection([R["id"],*targets(R["route"])])]
+	Keys = {K for R in Chosen for K in [R["id"],*targets(R["route"])]}
+	Notes = [R["id"] for R in Rows if any(C["id"]==Goal or C["id"] in Keys for C in R.get("challenges",[]))]
+	# A standalone pair is discoverable from either end, even without a route.
+	if(not Chosen and not Notes and not Challenged):
 		return None
-	Goal = Focus or ("Q1" if any(R["route"]["goal"]=="Q1" for R in Links) else Links[0]["route"]["goal"])
-	Chosen = [R for R in Links if Goal in (R["id"],R["route"]["goal"],*R["route"]["conditions"],R["route"].get("example"))]
-	if(not Chosen):
-		return None
-	Keys = set()
-	for R in Chosen:
-		Rule = R["route"]
-		Keys.update([R["id"],Rule["goal"],*Rule["conditions"]])
-		if("example" in Rule):
-			Keys.add(Rule["example"])
-	Notes = [R for R in Rows if R["kind"]=="counterexample" and any(
-		L["type"]=="refutes" and L["id"] in Keys for L in R.get("links",[]))]
-	Checked = results.checked_rows(Root,Catalogue,[*Keys,*(R["id"] for R in Notes)])
+	if(Challenged):
+		Keys.add(Goal)
+	Checked = results.checked_rows(Root,Catalogue,[*Keys,*Notes])
 	Index = {R["id"]:R for R in Checked}
 	Active = {R["id"] for R in Chosen}
 	for Row in Checked:
 		if(Row["id"] not in Active):
 			Row.pop("route",None)
 	Options = outline(Checked,Affected)
-	Options.sort(key=lambda R:(bool(R["objections"]),not R["verified"],len(R["missing"])))
+	Options.sort(key=lambda R:(R["via"]!=Goal and R["goal"] not in Scope,
+		bool(R["objections"]),not R["verified"],len(R["missing"])))
 	for R in Options[:3]:
 		R["statement"] = Index[R["via"]]["text"][:360]
 		R["gaps"] = [(Index[K]["gap"] or Index[K]["text"])[:240] for K in R["missing"][:3]]
-	return dict(focus=Goal,alternatives=Options[:3],other=max(0,len(Options)-3))
+	Answer = dict(focus=Goal,alternatives=Options[:3],other=max(0,len(Options)-3))
+	if(Challenged):
+		Answer["refutes"] = Challenged
+	Pairs = [P for P in objections(Checked,Affected) if P["id"]==Goal or Goal in P["targets"]]
+	if(Pairs):
+		Answer["counterexamples"] = Pairs[:3]
+		if(len(Pairs)>3):
+			Answer["other_counterexamples"] = len(Pairs)-3
+	if(len(Goals)>1):
+		Answer["goals"] = [dict(id=K,title=ById[K]["title"][:90]) for K in Goals[:6]]
+		Answer["other_goals"] = max(0,len(Goals)-6)
+	return Answer

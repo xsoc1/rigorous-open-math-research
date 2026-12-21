@@ -1,5 +1,12 @@
 # Release history
 
+## 2.28.0 (2026-12-21)
+
+Maintain proposed reductions and exact refutation targets in both catalogue
+layouts. The CLI can add missing edges on handoff. Resume from a goal, route,
+condition, example or counterexample; see which survey sections need another
+look. This does not create a proof obligation for scratch work.
+
 ## 2.27.1 (2026-12-20)
 
 Bind staged definitions and comparison excerpts with a sealed claim. The same

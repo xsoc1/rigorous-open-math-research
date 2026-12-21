@@ -23,6 +23,8 @@ With `research/modules.json`, add one `research/results/<ID>/claim.json`, `proof
 
 Update affected claims and dependencies. Revise the relevant survey sections and generate the GitHub edition from the same source. Commit selected paths. In a clean checkout, verify proofs, citations, appendices and reproduction instructions. Inspect **every outgoing commit**, including files later deleted. Keep private notes, credentials, caches, session transcripts and non-redistributable sources local.
 
+Put the goal, joint conditions and one example or test in the reduction’s `route`. Use `proposed_route` on an `open` note for an idea still to be proved. Link each counterexample to the precise statement it refutes with `refutes`. Only actual proof inputs belong in `needs`.
+
 ## Proposing a merge
 
 1. When authorized, push only the topic branch. Match its remote tip to the local candidate. Look for an open PR by source repository, branch and target before opening a draft. Address feedback on the same branch and identify the fixes. Reconcile an uncertain response on GitHub before retrying.

@@ -88,8 +88,8 @@ python scripts/math_harness.py board --project P --out handoff.html
 
 - 正常返回一个 `math-harness/v1` JSON 对象. 非零退出表示请求未成功确认.
   `record` 追加一份 `state/handoffs/00000001-q1-case40.json` 等草稿.
-  CLI 输入带 `materials` 时同时合并延伸阅读. 不提供时仍只追加草稿.
-  交接文件随项目保留. 不覆盖接续页、地图、证书或正式结论.
+  CLI 可带 `materials` 合并延伸阅读或带 [`map`](#map) 补一条关系. 省略它们则只追加草稿.
+  交接文件随项目保留. 不覆盖接续页、手写地图、证书或正式结论.
 - 有研究价值的文献、计算、复核或失败路线随用随记.
   把[材料数组](result-record.md#reading-links)放在交接对象的 `materials`
   字段, 只写与具体命题有关的内容. 与用于核对版本的 `evidence` 分开.
@@ -113,6 +113,24 @@ python scripts/math_harness.py board --project P --out handoff.html
   交接始终是 `draft`. 数学提交仍需 Lean 逐项核验和独立复核.
 - 页码用 `history --before N` (不含 N), N 取上一页的 `before`.
   记录并不等于一次模型请求或一个自动轮次.
+
+## Map
+
+对已有命题, 交接时可顺手补一条路线或反例关系. 例如已登记条件命题 R 及目标 T、输入 A 和 B:
+
+```json
+{"base":0,"id":"try-uniqueness","topic":"T","kind":"reduction","finding":"将存在性与唯一性分开.","next":"查端点.","map":{"claim":"R","route":{"goal":"T","conditions":["A","B"],"test":"两端异号且全区间递增吗?"}}}
+```
+
+把 `base` 换成当前交接版本, 交给 `record`. 若为已登记的反例 C, 用 `kind: counterexample`, 传 `"map":{"claim":"C","refutes":["B"]}`. 如果关系已经在条目中, **无需再传**. 只补关系而不交接, 运行 `python scripts/math_harness.py link --project P --input links.json`, 输入仅为:
+
+```json
+{"map":{"claim":"C","refutes":["B"]}}
+```
+
+命令只向原条目补写显式关系, 不建新命题、不改证明或绑定. 相同请求可重放; 与已有选择冲突会拒绝, 请对照原文后修订. 手写记录、模块和 CLI 共用[一种关系](topic-pr.md#可核验的拆题). `record` 仍可同时带 `materials`. MCP 交接仍只追加草稿, 不获得改写项目条目的权限.
+
+最近一次交接带 `map` 时, `brief` 跟到该条目, 关系和证据仍从当前清单读取. `brief.research.routes` 最多展开三条相关路线. 多个目标看 `goals`, 再按 `--claim ID` 切换. `missing` 是还缺完整复核的条件; `signalsByTarget` 对应待核反例, `objections` 才会暂停使用相应路线. `verified` 只指条件推论, `sample` 只指实例. 用 `research` 同步实际读过的综述节, 不自动确认.
 
 ## Batch review
 
