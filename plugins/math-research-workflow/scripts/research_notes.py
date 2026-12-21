@@ -312,9 +312,12 @@ def summary(Root, Data=None, Rows=None, Book=None, *, Focus=None):
 		leads=[K for K,V in View["sources"].items() if V["status"]=="lead"][:4],
 		survey=PAPER if Book else None,revisit=[S["title"] for S in Book["sections"] if S["issues"]] if Book else [])
 	Unlinked = [K for K,R in Rows.items() if R["kind"]=="counterexample" and
-		not any(L["type"]=="refutes" for L in R.get("links",[])) and (not Focus or Focus==K)]
+		not any(L["type"]=="refutes" for L in R.get("links",[]))]
 	if(Unlinked):
-		Result["unlinked_counterexamples"] = Unlinked[:3]
+		# An unlinked example has no goal to filter by. Keep it visible on resume.
+		Result["unlinked_counterexamples"] = ([Focus] if Focus in Unlinked else Unlinked[:3])
+		if(len(Unlinked)>len(Result["unlinked_counterexamples"])):
+			Result["other_unlinked_counterexamples"] = len(Unlinked)-len(Result["unlinked_counterexamples"])
 	if(any("proposed_route" in R or "route" in R for R in Rows.values()) or (Focus and any(R["kind"]=="counterexample" for R in Rows.values()))):
 		import research_routes, result_record
 		Routes = research_routes.brief(Root,result_record.catalog(Root),Focus,View["affected"],View["frontier"])

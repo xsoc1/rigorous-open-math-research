@@ -141,6 +141,8 @@ class RouteTests(unittest.TestCase):
 		Old = result_record.signature(self.R)
 		self.assertTrue(math_harness.record(self.Root,Item)["map_changed"])
 		self.assertEqual(math_harness.record(self.Root,Item)["status"],"replayed")
+		self.assertEqual(math_harness.brief(self.Root)["research"]["unlinked_counterexamples"],["Negative"])
+		self.assertEqual(math_harness.brief(self.Root,Claim="Q")["research"]["unlinked_counterexamples"],["Negative"])
 		self.assertEqual(math_harness.history(self.Root)["entries"][0]["files"]["paper.md"],"same")
 		Saved = next(R for R in result_record.catalog(self.Root)["claims"] if R["id"]=="First")
 		self.assertEqual(result_record.signature(Saved),Old)
