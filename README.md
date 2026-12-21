@@ -63,7 +63,7 @@
 
 ## 在 Codex 中单独安装插件
 
-MathDesk 0.8.10 内置工作流 `2.28.0`、数学论证 `2.1.3`、项目管理 `2.5.0` 和 [Lean 核验](plugins/lean-verify/skills/lean-verify/references/v2-submission.md) `2.8.1`. 使用 Lean 保存证明或接续任务时, 请将工作流和 Lean 插件一起升级.
+MathDesk 0.8.10 内置工作流 `2.28.1`、数学论证 `2.1.3`、项目管理 `2.5.0` 和 [Lean 核验](plugins/lean-verify/skills/lean-verify/references/v2-submission.md) `2.8.2`. 使用 Lean 保存证明或接续任务时, 请将工作流和 Lean 插件一起升级.
 
 ```bash
 codex plugin marketplace add xsoc1/rigorous-open-math-research

@@ -1,5 +1,10 @@
 # Release history
 
+## 2.28.1 (2026-12-21)
+
+Pair the installed workflow with lean-verify 2.8.2. The portable and versioned
+installations use the same research map and submission checks.
+
 ## 2.28.0 (2026-12-21)
 
 Maintain proposed reductions and exact refutation targets in both catalogue

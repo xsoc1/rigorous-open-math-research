@@ -1,5 +1,10 @@
 # Release history
 
+## 2.8.2 (2026-12-21)
+
+Use workflow 2.28.1 for development and recovery in versioned installations.
+Verification rules and proof formats are unchanged.
+
 ## 2.8.1 (2026-12-20)
 
 Carry shareable definitions and comparison sources from the staged submission
