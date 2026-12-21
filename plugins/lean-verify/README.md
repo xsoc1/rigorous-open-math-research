@@ -7,6 +7,10 @@ transitive axioms, current modules and semantic review separately.
 
 ## Submitting mathematics
 
+For a registered paper, use the workflow's `delivery --claim` to assemble
+its draft. After independent readback and comparison, `seal --desk` includes
+the two original reports and the fields needed to bind a new edition.
+
 Use the [submission guide](skills/lean-verify/references/v2-submission.md)
 to bind each claim to its checked theorem. A fresh reader translates the
 types; a second reviewer checks the mathematics, citations and coverage.
@@ -68,6 +72,6 @@ python scripts/verify_lean_project.py --project <lean-project> --build --output 
 
 ## Version
 
-- 2.8.2, paired with math-research-workflow 2.28.1. See the
+- 2.9.0, paired with math-research-workflow 2.29.0. See the
   [Source38 baseline](#local-source38-integration-224) and
   [release history](skills/lean-verify/references/changelog.md).

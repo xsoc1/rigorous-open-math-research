@@ -182,3 +182,122 @@ class Collaboration(unittest.TestCase):
 		with self.assertRaises(ValueError),patch.object(handoff,"ticket",return_value=self.Read):
 			handoff.save(self.Root,self.Config,9,self.Read)
 		self.assertEqual(File.read_text(),"not a task")
+
+	def targets(self, supplement=False):
+		self.project()
+		self.Row["files"].extend([dict(path="A.lean",role="lean",locator="a"),dict(path="targets.json",role="build",locator="targets")])
+		(self.Root/"A.lean").write_bytes(b"theorem a : True := True.intro\ntheorem b : True := True.intro\n")
+		for Key,Name in [("A","targets.json"),("B","extra-targets.json")]:
+			Data = dict(targets=[dict(id=Key,file="A.lean",declaration=Key.lower(),expected_type="True")])
+			(self.Root/Name).write_bytes(review.state.json_bytes(Data))
+		if(supplement):
+			self.Row["files"].append(dict(path="extra-targets.json",role="build",locator="targets"))
+		for F in self.Row["files"]:
+			F["sha256"] = review.state.file_hash(self.Root/F["path"])
+		review.results.bind(self.Row,{"A":self.Row})
+		self.Index.write_bytes(review.state.json_bytes(dict(schema="mathdesk/claims-v1",claims=[self.Row])))
+		self.git("add","--","A.lean","targets.json","extra-targets.json")
+		self.Head = self.commit("author")
+
+	def test_supplement_requires_registration_for_formal_review(self):
+		self.targets()
+		Query = self.pull()
+		with patch.object(board,"verify",return_value=self.Info):
+			S = snapshot.status(self.Root,self.Config,Query)[0]
+			self.assertEqual(S["inventory"]["unlisted"],["B"])
+			self.assertEqual(S["delivery"]["state"],"targets")
+			with self.assertRaisesRegex(ValueError,"extra-targets.json"):
+				invite.preview(self.Root,self.Config,Query)
+		with self.assertRaisesRegex(ValueError,"extra-targets.json"):
+			review.prepare(self.Root,["A"],"formal")
+		P,_ = review.prepare(self.Root,["A"],"research")
+		self.assertNotIn("extra-targets.json",P["inputs"])
+		import research_check
+		Check = research_check.check(self.Root,self.Base)["checks"]["files"]
+		self.assertTrue(any(F["path"]=="extra-targets.json" for F in Check["issues"]))
+
+	def test_draft_invitation_requires_explicit_coordination_only(self):
+		self.project()
+		Q = dict(self.pull(),draft=True)
+		self.Info["item"]["isDraft"] = True
+		with patch.object(board,"verify",return_value=self.Info):
+			V = invite.preview(self.Root,self.Config,Q)
+			Plan = invite.confirm(self.Config,dict(confirmed=V["plan"],users={"bob":"b"}),V)
+			self.assertTrue(Plan["body"].startswith("@bob\n"))
+			self.assertNotIn("@other",Plan["body"])
+			Comment = dict(id=2,user=self.Alice,body=Plan["body"],html_url="https://github.com/org/lab/pull/4#issuecomment-2")
+			with patch.object(board.gh,"api",side_effect=[Comment,Comment]) as Api:
+				self.assertTrue(invite.perform(Plan)["discussion"])
+				self.assertEqual(Api.call_count,2)
+				self.assertNotIn("requested_reviewers",str(Api.call_args_list))
+			self.Info["item"]["isDraft"] = False
+			with self.assertRaisesRegex(ValueError,"草稿"):
+				invite.preview(self.Root,self.Config,Q)
+
+	def test_preparation_is_not_a_blind_review_or_an_approval(self):
+		import proof_delivery, review_queue
+		self.targets(True)
+		Query = self.pull()
+		self.Info["item"]["isDraft"] = True
+		Home = board.folder(self.Root,self.Dir)
+		Body = review.state.json_bytes(self.Config)
+		review.state.atomic_write(Home/"connection.json",Body)
+		Store = Home/review.state.digest(Body)
+		with patch.object(board,"verify",return_value=self.Info):
+			with patch.object(board.gh,"api",side_effect=AssertionError):
+				Request = dict(Query,config=self.Config,op="board-prepare")
+				Result = board.dispatch(self.Root,Request,self.Dir)
+				self.assertEqual(board.dispatch(self.Root,Request,self.Dir),Result)
+				self.assertEqual(proof_delivery.requests(self.Root,self.Dir)[0]["claims"],["A"])
+				self.assertEqual(review.work(Path(Result["queue"]),[])["state"],"IDLE")
+				self.assertEqual(review.parse(Path(Result["sheet"]).read_bytes())["tasks"]["A"]["unmapped"][0]["id"],"B")
+			self.Info["item"]["headRefOid"] = "8"*40
+			review_queue.refresh(Store,self.Config,dict(items=[self.Info["item"]]))
+			self.assertFalse(proof_delivery.requests(self.Root,self.Dir))
+			with self.assertRaisesRegex(ValueError,"版本"):
+				board.dispatch(self.Root,Request,self.Dir)
+		self.assertFalse(self.Row.get("formal"))
+
+	def test_private_stage_requires_real_anchors_and_never_overwrites(self):
+		import proof_delivery
+		self.targets(True)
+		Out = self.Dir/"stage"
+		R = proof_delivery.focused(self.Root,review.claims(self.Root),["A"])[0]
+		self.assertEqual(proof_delivery.prepare(self.Root,R,Out,{})["status"],"unmapped")
+		self.assertFalse(Out.exists())
+		Ans = dict(facts=dict(B=dict(statement="Second assertion.",proofs={"proof.md":"L1"})))
+		for Place in (self.Root/"outside",self.Dir):
+			with self.assertRaises(ValueError):
+				proof_delivery.prepare(self.Root,R,Place,Ans)
+		with self.assertRaises(ValueError):
+			proof_delivery.prepare(self.Root,R,Out,dict(facts=dict(A=dict(statement="changed"))))
+		Result = proof_delivery.prepare(self.Root,R,Out,Ans)
+		self.assertEqual(set(Result["facts"]),{"A","B"})
+		self.assertEqual(Result["status"],"draft")
+		self.assertFalse((Out/"LEAN.json").exists())
+		with self.assertRaises(ValueError):
+			proof_delivery.prepare(self.Root,R,Out,Ans)
+
+	def test_frozen_task_keeps_independent_input_and_report_identity(self):
+		import collab
+		Raw = b"[]"
+		Packet = dict(schema="research-review-packet/v1",kind="formal-readback",author_ids=["author"],
+			claims=[dict(id="1",declaration="Demo.a")],
+			inputs={"types.json":dict(role="formal-statement",snapshot="inputs/types.json",sha256=review.state.digest(Raw))})
+		def packet():
+			Data = review.state.json_bytes(Packet)
+			Dir = self.Dir/review.state.digest(Data)
+			review.state.atomic_write(Dir/"packet.json",Data)
+			review.state.atomic_write(Dir/"inputs/types.json",Raw)
+			return dict(op="review-frozen-open",frozen=str(Dir/"packet.json"))
+		Args = packet()
+		Reply = collab.isolated(self.Dir/"store",Args)
+		self.assertEqual(Reply["state"],"PENDING")
+		self.assertEqual(Reply,collab.isolated(self.Dir/"store",Args))
+		P,Files = review.unpack(Path(Reply["task"]).read_bytes())
+		self.assertIsNone(P["pr"])
+		self.assertNotIn("author_ids",P)
+		self.assertEqual(Files,{"inputs/types.json":Raw})
+		Packet["inputs"]["types.json"]["role"]="proof"
+		with self.assertRaisesRegex(ValueError,"盲读"):
+			collab.isolated(self.Dir/"store",packet())

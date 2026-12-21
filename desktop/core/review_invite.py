@@ -16,7 +16,7 @@ RULES = {
 WRITE = ("ADMIN","MAINTAIN","WRITE")
 
 
-def participants(Config, Number):
+def participants(Config, Number, Draft=False):
 	"""Use repository members for a PR, and GitHub's assignable users for an issue."""
 	ensure(type(Number)==int and Number>=0,"无效的 PR 编号")
 	if(Number):
@@ -41,7 +41,7 @@ def participants(Config, Number):
 		Item = Data["item"]
 		ensure(Item,"当前仓库没有这个 PR")
 		Pr = queue.pull(Config,Item)
-		ensure(not Pr["draft"],"草稿还不能请求正式审阅。请先标记为可审阅，或用离线审阅包。")
+		ensure(Pr["draft"]==Draft,"草稿与正式审阅分开，请刷新后按本版状态选择")
 		ensure(Config["permission"] in WRITE or Config["account"]==Pr["author"],"请由 PR 作者或维护者邀请审阅人")
 		Users.pop(Pr["author"],None)
 		Requests = Item["reviewRequests"]
@@ -105,7 +105,7 @@ def check_local(Root, Request, Pr):
 
 def preview(Root, Config, Request):
 	Number = Request.get("number",0)
-	Head,Pr,Users,Pending = participants(Config,Number)
+	Head,Pr,Users,Pending = participants(Config,Number,Request.get("draft") is True)
 	if(Pr):
 		ensure((Head,Pr["base"])==(Request["head"],Request["base"]),"PR 已有新版本，请刷新")
 	check_local(Root,Request,Pr)
@@ -116,6 +116,8 @@ def preview(Root, Config, Request):
 	if(Request.get("packet")):
 		ensure(review.identity(P)==Request["packet"],"GitHub 上的证明或前提与本地不同。请先同步所选材料，或改用离线审阅包。")
 	Subject,Body = letter(Config,Head,P)
+	if(Pr and Pr["draft"]):
+		Body = "请协助安排本版的数学独审，不请求合并批准。接触过正文的会话不能担任类型盲读者。请由协调者将冻结的声明和定义交给全新会话盲读，再由另一独立会话比对整篇。\n\n"+Body
 	Plan = dict(config=Config,number=Number,head=Head,pr=Pr,action="inviteReview",title=Subject,body=Body,
 		packet=review.identity(P),goal=P["goal"],selected=P["selected"])
 	return dict(config=Config,users=Users,pending=Pending,plan=Plan)
@@ -129,6 +131,9 @@ def confirm(Config, Request, Result):
 	ensure(isinstance(Users,dict) and 1<=len(Users)<=10 and all(
 		Name in Result["users"] and Result["users"][Name]==Uid for Name,Uid in Users.items()),"请选择仍可接收请求的合作者")
 	ensure(Request["confirmed"]==Plan,"账号、版本或审阅范围已变化，请重新预览")
+	if((Plan.get("pr") or {}).get("draft")):
+		# Only chosen GitHub identities can be mentioned; no repository prose is trusted here.
+		Plan = dict(Plan,body=" ".join("@"+Name for Name in sorted(Users))+"\n\n"+Plan["body"])
 	return dict(Plan,reviewers=dict(sorted(Users.items())))
 
 
@@ -149,6 +154,9 @@ def perform(Plan):
 	ensure(Read["user"]["login"]==Config["account"] and Read["body"].replace("\r\n","\n")==Plan["body"],
 		"送审说明回读不符，停止后续操作")
 	Receipt = dict(action="inviteReview",number=Number or Read["number"],url=Read["html_url"])
+	if((Plan.get("pr") or {}).get("draft")):
+		# A request for coordination, not a GitHub review or an independent verdict.
+		return dict(Receipt,reviewers=Names,discussion=True)
 	if(Number):
 		try:
 			_,Pr,Users,_ = participants(Config,Number)

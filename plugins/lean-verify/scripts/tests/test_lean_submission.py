@@ -211,6 +211,28 @@ class SubmissionTests(unittest.TestCase):
 			self.assertIn("propext",Page)
 			self.assertNotIn("Classical.choice",Page)
 
+	def test_desk_handoff_only_exports_matching_reports(self):
+		Packet = self.Root/"export"
+		Data = dict(catalog_goal="T",roots={"T":{"declaration":"Demo.t","external_axioms":[],"statement":"Scope"}},
+			files={"brief.json":"test"})
+		Reports = {}
+		for Role in ("readback","review"):
+			Data[Role] = Role
+			Dir = self.Root/Role
+			Dir.mkdir()
+			Raw = json.dumps(dict(packet_sha256=Role)).encode()
+			(Dir/"report.json").write_bytes(Raw)
+			(Dir/"receipt.json").write_text(json.dumps(dict(report_sha256=gate.hash_bytes(Raw))))
+			(Dir/"completion.json").write_bytes(b"private")
+			Reports[Role] = Dir/"report.json"
+		gate.desk_attachments(Packet,Data,self.Plan,Reports,review)
+		self.assertFalse(list(Packet.rglob("completion.json")))
+		self.assertEqual(len(list(Packet.rglob("report.json"))),2)
+		self.assertEqual(review.read_json(Packet/"registration.json")["formal"]["declaration"],"Demo.t")
+		Reports["review"].write_text("{}")
+		with self.assertRaisesRegex(ValueError,"changed independent report"):
+			gate.desk_attachments(self.Root/"second",Data,self.Plan,Reports,review)
+
 	def test_premise_requires_body_use_and_exact_compiled_source(self):
 		Pathname = str(self.Root/"lib/Old.olean")
 		F = dict(declaration="Old.bound",file="Old.lean",source_sha256="p",run_id="before")

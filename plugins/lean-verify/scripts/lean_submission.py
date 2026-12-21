@@ -125,7 +125,9 @@ def import_link(Project, Target, Trace, Root):
 		if(N not in Seen):
 			Seen.add(N)
 			Queue.extend(Here["bodies"].get(N,[]))
-	require(Name!=Target and Name in Seen,f"{Target}: no proof-term use of {Name}; check needs")
+	require(Name!=Target and Name in Seen,f"{Target}: no proof-term use of {Name}; check needs. "
+		"If another conclusion uses this premise, register the actual consumer or prove the complete joint statement. "
+		"Do not drop a needed premise or add an unused call.")
 	Module = ".".join(Path(Source).with_suffix("").parts)
 	Artifact = Here["artifacts"].get(Module)
 	require(Artifact and Here["modules"].get(Module)==Artifact["path"],f"{Name}: missing verified module {Module}")
@@ -540,6 +542,29 @@ def receive_comparison(Args, Review):
 	return Receipt
 
 
+def desk_attachments(Packet, Summary, Plan, Reports, Review):
+	"""Collect only the two accepted reports, never coordinator transcripts or a new verdict."""
+	Goal = Summary.get("catalog_goal")
+	require(Goal, "--desk needs a catalog submission")
+	Root = Summary["roots"][Goal]
+	Brief = Plan["brief"]
+	require(Brief in Summary["files"], "missing reviewed facts")
+	Rows = [dict(role="build",path="LEAN.json",locator="roots."+Goal),
+		dict(role="build",path="material/"+Brief,locator="facts")]
+	for Role,File in Reports.items():
+		Raw = File.read_bytes()
+		Receipt = Review.read_json(File.parent/"receipt.json")
+		require(hash_bytes(Raw)==Receipt["report_sha256"] and
+			json.loads(Raw,object_pairs_hook=Review.unique_object)["packet_sha256"]==Summary[Role], "changed independent report")
+		Name = File.parent.name+"/report.json"
+		Review.library.immutable_write(Packet/Name,Raw)
+		Rows.append(dict(role=Role,path=Name,locator="readback" if Role=="readback" else "claim_results"))
+	Spec = dict(root=Goal,declaration=Root["declaration"],coverage="full",scope=Root["statement"],
+		assumptions={N:Summary["citations"][N]["citation"] for N in Root["external_axioms"]})
+	Review.library.immutable_write(Packet/"registration.json",Review.library.json_bytes(
+		dict(id=Goal,files=Rows,formal=Spec,sources=Summary.get("review_sources",[]))))
+
+
 def run_gate(Args, Review):
 	if(Args.action=="receive"):
 		return receive_comparison(Args,Review)
@@ -560,7 +585,7 @@ def run_gate(Args, Review):
 		claims=Claims, inputs=Inputs)
 	if(Args.action == "review"):
 		return Review.create_packet(Project, Comparison)
-	Audit, _ = approved(Project, Review, Comparison, Args.review)
+	Audit, ComparisonReport = approved(Project, Review, Comparison, Args.review)
 	def session(Receipt):
 		return Receipt["reviewer_id"].casefold().removeprefix("external:")
 	require(session(Audit)!=session(Reader), "separate reviewers required")
@@ -584,6 +609,12 @@ def run_gate(Args, Review):
 				Lib.immutable_write(Packet / "material" / Name, Raw)
 			Lib.immutable_write(Packet / "LEAN.json", Lib.json_bytes(Summary))
 			Lib.immutable_write(Packet / "README.md", coverage_page(Summary, Lang))
+			if(getattr(Args,"desk",False)):
+				Source = Review.bound_path(Project,Args.plan)
+				Raw = Source.read_bytes()
+				require(hash_bytes(Raw)==Files[Lib.relative(Project,Source)]["sha256"],"plan changed during seal")
+				Plan = json.loads(Raw, object_pairs_hook=Review.unique_object)
+				desk_attachments(Packet, Summary, Plan, dict(readback=Report,review=ComparisonReport), Review)
 			Packet.rename(Out)
 	return dict(status=Summary["status"], claims=len(Summary["roots"]),
 		external_axioms=sorted(Summary["citations"]), review=Summary["review"],
@@ -608,6 +639,7 @@ def main():
 			Command.add_argument("--review", required=True, help="accepted comparison and citation bundle")
 		if(Action == "seal"):
 			Command.add_argument("--out", type=Path, required=True)
+			Command.add_argument("--desk",action="store_true",help="include accepted reports and a local registration sheet (catalog only)")
 	Args = Parser.parse_args()
 	try:
 		require((Args.review_tools / "research_review.py").is_file(), "trusted review tools missing")

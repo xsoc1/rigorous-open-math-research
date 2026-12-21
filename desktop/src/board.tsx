@@ -20,7 +20,7 @@ export type Item={__typename:string,mergedAt?:string,number:number,title:string,
 	headRefName:string,baseRefName:string,headRefOid:string,baseRefOid:string,reportedBase?:string,changedFiles:number,
 	files?:{nodes:{path:string,additions:number,deletions:number,changeType:string}[]},
 	commits?:{totalCount:number,nodes:{commit:{messageHeadline:string,statusCheckRollup?:{state:string}}}[]}}
-type Job=Partial<ReviewSeed>&{auto?:boolean,paused?:boolean,unchanged?:boolean,queue?:string,path?:string,problem?:string,
+type Job=Partial<ReviewSeed>&{sheet?:string,preparation?:string,auto?:boolean,paused?:boolean,unchanged?:boolean,queue?:string,path?:string,problem?:string,
 	targets?:Record<string,{title:string,proof?:{path:string,locator:string}}>,
 	report?:{verdict:string,claim_results:{id:string,reason:string,verdict:string}[],findings:string[],limitations:string[]}}
 type Assignment={position:number,reason:string}
@@ -62,7 +62,7 @@ function MergeSummary({plan,select}:{plan:Plan,select:(method:string)=>void})
 	</>
 }
 
-export function Board({api,handoff,compareMerged,page}:{api:Actions,page:string,compareMerged:(n:number)=>void,handoff:(s:ReviewSeed)=>void})
+export function Board({api,handoff,compareMerged,page}:{api:Actions,page:string,compareMerged:(n:number)=>void,handoff:(s:ReviewSeed|"independent")=>void})
 {
 	const {root,notify}=api
 	const req=<T,>(op:string,args:object={})=>call<T>(root,"board-"+op,args)
@@ -211,7 +211,7 @@ export function Board({api,handoff,compareMerged,page}:{api:Actions,page:string,
 	const reply=(action:string)=><button key={action} disabled={busy||!!problem} onClick={()=>compose(action)}>{verbs[action]}</button>
 	const chat=[...(d?.comments?.nodes||[]),...(d?.reviews?.nodes||[])].sort((a,b)=>(a.createdAt||a.submittedAt||"").localeCompare(b.createdAt||b.submittedAt||""))
 	const last=d?.commits?.nodes.at(-1)?.commit
-	const jobTitle=job?.problem?"需核对":job?.paused?"已暂停":job?.unchanged?"原件未变，未重复送审":job?.report?verdicts[job.report.verdict]:"待外部审阅"
+	const jobTitle=job?.preparation?"已交接给本机协调者":job?.problem?"需核对":job?.paused?"已暂停":job?.unchanged?"原件未变，未重复送审":job?.report?verdicts[job.report.verdict]:"待外部审阅"
 	return <div className="gb">
 		<div className="heading"><div><h1>{pages[page]}</h1>{config&&<Who c={config}/>}</div>
 			{config&&<div className="gb-actions">
@@ -264,7 +264,13 @@ export function Board({api,handoff,compareMerged,page}:{api:Actions,page:string,
 						<small>{d.headRefOid.slice(0,9)} · {d.commits?.totalCount} 次提交 · {d.changedFiles} 个文件
 							{d.reportedBase?" · 目标分支已更新，请按新基线核对交付。":" · CI "+(states[last?.statusCheckRollup?.state||""]||"无记录")}</small>
 						{last?.messageHeadline}<br/>{job&&<button className="link" onClick={()=>view("review")}>独立审阅 · {jobTitle}</button>}</div>}
-					{pull(d)&&<ProofStatus api={api} record={external} head={d.headRefOid} repo={config.repo}/>}
+					{pull(d)&&<ProofStatus api={api} record={external} head={d.headRefOid} repo={config.repo}
+						busy={busy||!!problem} open={d.state==="OPEN"?openFile:undefined}
+						prepare={d.state==="OPEN"&&!job?keys=>run(async()=>{
+							const j=await req<Job>("prepare",{...pinned,selected:keys})
+							display(v=>v&&({...v,jobs:{...v.jobs,[selected]:j}}))
+							view("review");notify("已准备本版清单，未派发或通知他人")
+						}):undefined}/>}
 					{!pull(d)&&assignment&&<div className="gb-handoff">
 						{assignment.reason?<strong>交接暂停 · {assignment.reason}</strong>:
 							<><strong>{assignment.position===1?"本机接续任务":"本机队列 · 第 "+assignment.position+" 项"}</strong>
@@ -305,6 +311,10 @@ export function Board({api,handoff,compareMerged,page}:{api:Actions,page:string,
 					{tab==="review"&&<>
 						{job&&<div className="gb-progress"><b>{jobTitle} · {job.auto?"跟随新稿":"单次"}</b>
 							{job.problem&&<p>{job.problem}</p>}
+							{job.sheet&&<>
+								<p>本机助手下次接续时将看到这版清单。先补齐声明和证明的对应关系，再由独立会话分别盲读和比对。</p>
+								<div className="gb-actions"><button className="link" onClick={()=>copy(job.sheet!)}>复制交接清单路径</button>
+								<button className="link" onClick={()=>handoff("independent")}>前往整篇独审</button></div></>}
 							{job.path&&<small>只读委托 · 未经独立身份核对的报告仅作建议</small>}
 							{job.report?.claim_results.map(v=>{
 								const target=job.targets?.[v.id], file=target?.proof||variants?.find(i=>i.id===v.id)?.proof
@@ -316,7 +326,7 @@ export function Board({api,handoff,compareMerged,page}:{api:Actions,page:string,
 							{job.path&&<div className="gb-actions"><button onClick={()=>copy(job.path!)}>复制审阅包路径</button>
 								<button onClick={()=>copy(job.queue!)}>复制队列路径</button>
 								<button className="link" disabled={busy||!!problem} onClick={()=>run(async()=>handoff(await req<ReviewSeed>("handoff",{...pinned,packet:job.packet})))}>在本地核对报告</button></div>}
-							<button disabled={busy} onClick={()=>run(async()=>{await req("cancel",pinned);reload()})}>停止委托</button></div>}
+							<button className="outline" disabled={busy} onClick={()=>run(async()=>{await req("cancel",pinned);reload()})}>{job.sheet?"结束交接":"停止委托"}</button></div>}
 						{d.state==="OPEN"&&<>
 							{!!d.reviewRequests?.nodes.some(r=>r.requestedReviewer?.login)&&<p>已邀请：{d.reviewRequests.nodes.flatMap(r=>r.requestedReviewer?.login?["@"+r.requestedReviewer.login]:[]).join("、")}</p>}
 							{!variants?<button className="outline" disabled={busy||!!problem} onClick={changes}><BookOpen/>选择送审命题</button>:<>
@@ -333,8 +343,8 @@ export function Board({api,handoff,compareMerged,page}:{api:Actions,page:string,
 								<CitationNotice sources={Object.fromEntries(variants.filter(v=>keys.includes(v.id))
 									.flatMap(v=>Object.entries(v.linkOnly||{})))}/>
 								<select aria-label="送审要求" value={goal} onChange={e=>standard(e.target.value)}><option value="research">研究稿</option><option value="formal">正式成果</option><option value="strict">严格核验</option></select>
-								{!d.isDraft&&<Invite api={api} config={config} selected={keys} goal={goal} pr={{number:d.number,head:d.headRefOid,base:d.baseRefOid}}
-									disabled={busy||!!problem||!keys.length} lock={block} refresh={reload}/>}
+								<Invite api={api} config={config} selected={keys} goal={goal} pr={{number:d.number,head:d.headRefOid,base:d.baseRefOid,draft:d.isDraft}}
+									disabled={busy||!!problem||!keys.length} lock={block} refresh={reload}/>
 								{!d.isDraft&&<label className="inline"><input type="checkbox" checked={auto} onChange={e=>repeat(e.target.checked)}/>跟随此 PR：只重新送审所选项中依据变动的命题。目标分支变化时重新核对全部所选项。</label>}
 								<button className="primary" disabled={busy||!keys.length||!!problem} onClick={()=>run(async()=>{
 									const j=await req<Job>("watch",{...pinned,selected:keys,goal,auto})

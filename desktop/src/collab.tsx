@@ -19,10 +19,50 @@ type Past={task:Task,current:boolean,raw:string,reportId:string,changes:string[]
 type Verdict={reportId:string,trust:string,action:string,blocks:string[],natural:Record<string,unknown>,
 	report:{verdict:string,claim_results:{id:string,verdict:string,reason:string}[],limitations:string[],findings:string[]}}
 type Preview={account:string,pr:PR,writable:boolean,action:string,body:string}
-const tabs=[["send","准备送审",Send],["receive","核对报告",Inbox],["history","审阅记录",History]] as const
+const tabs=[["send","准备送审",Send],["independent","整篇独审",PackageOpen],["receive","核对报告",Inbox],["history","审阅记录",History]] as const
 const goals:Record<string,string>={research:"研究稿",formal:"正式成果",strict:"严格核验"}
 const names:Record<string,string>={APPROVED:"通过",INCOMPLETE:"待补证",CHANGES_REQUIRED:"需修改",APPROVE:"批准",REQUEST_CHANGES:"请求修改",COMMENT:"仅评论"}
 function link(p:PR|null){return p?"https://github.com/"+p.repo+"/pull/"+p.number:""}
+
+type Isolated = {packet:string,kind:string,count:number,inputs:number,queue:string,output:string,state:string,verdict?:string}
+
+function Independent({api}:{api:Actions})
+{
+	const [task,setTask]=useState<Isolated>(),[busy,wait]=useState(false),[error,fail]=useState("")
+	const blind=task?.kind==="formal-readback",returned=task?.state==="RETURNED"
+	async function open(action:"open"|"status"|"export")
+	{
+		wait(true);fail("")
+		try{
+			if(action==="export"){
+				const to=await call<string|null>(api.root,"review-frozen-export",{packet:task?.packet})
+				if(to)api.notify("已保存 "+to)
+			}else{
+				const next=await call<Isolated|null>(api.root,"review-frozen-"+action,{packet:task?.packet})
+				if(next)setTask(next)
+			}
+		}catch(e){fail(String(e))}finally{wait(false)}
+	}
+	const copy=async(s:string)=>{
+		try{await navigator.clipboard.writeText(s);api.notify("已复制路径")}catch(e){fail(String(e))}
+	}
+	return <section className="panel co-frozen">
+		<div className="bar"><h3><PackageOpen/> {task?(blind?"类型盲读":"整篇比对"):"接入独审任务"}</h3>
+			<button className={task?"outline":"primary"} disabled={busy} onClick={()=>open("open")}><FileInput/>{task?"切换任务":"选择 packet.json"}</button></div>
+		{error&&<p role="alert" className="alert">{error}</p>}
+		{!task?<><p>选择协调者用 Lean 复核工具生成的任务文件。没有任务文件时，先到研究贡献里准备本版材料。</p>
+			<dl><dt>类型盲读</dt><dd>新会话只从实际声明、定义和环境还原数学陈述，不接触作者原稿。</dd>
+				<dt>整篇比对</dt><dd>接收盲读结果后，由另一独立会话逐项核对正文、前提和引文。</dd></dl></>:
+			<><p>{task.count} 项核对 · {task.inputs} 份原件 · <code>{task.packet.slice(0,12)}</code></p>
+				<p>{blind?"只交给未读过原稿的独立会话。不要附上 PR 讨论或结论。":"请交给不同于作者和盲读者的全新会话。核对整篇，不沿用已有裁决。"}</p>
+				<div className="co-actions"><button className="primary" disabled={busy} onClick={()=>open("export")}><Archive/>导出独审包</button>
+					<button className="outline" onClick={()=>copy(task.queue)}><Copy/>复制本机队列路径</button></div>
+				<div className="bar"><strong role="status">{returned?"已回传 · "+names[task.verdict!]:"等待报告"}</strong>
+					<button className="link" disabled={busy} onClick={()=>open("status")}>刷新</button>
+					<button className="link" onClick={()=>copy(task.output)}>复制报告路径</button></div>
+				<small>回传只表示收到材料。协调者还须核实独立身份、执行记录和原件版本，再交原验收工具接收。</small></>}
+	</section>
+}
 
 function AttachedFiles({packet,api}:{packet:Packet,api:Actions})
 {
@@ -65,14 +105,14 @@ function ReviewRecord({past,fresh,choose,resume}:{past:Past,fresh:boolean,choose
 	</div>
 }
 
-export function Collab({api,seed,revision}:{api:Actions,seed?:ReviewSeed,revision:number})
+export function Collab({api,seed,revision,independent}:{api:Actions,seed?:ReviewSeed,revision:number,independent?:boolean})
 {
 	const {data,root,notify}=api
 	const eligible=data.claims.filter(c=>["lemma","result","method","counterexample"].includes(c.kind)&&c.files.some(f=>f.role==="proof"))
 	const first=eligible.find(c=>c.id===api.claim?.id)||eligible[0]
 	const [selected,select]=useState<string[]>(seed?.selected||(first?[first.id]:[]))
 	const [goal,setGoal]=useState(seed?.goal||"research"),[url,setUrl]=useState(link(seed?.pr||null)),[pr,setPr]=useState<PR|null>(seed?.pr||null)
-	const [query,filter]=useState(""),[page,show]=useState(seed?"receive":"send"),[packet,setPacket]=useState<Packet>()
+	const [query,filter]=useState(""),[page,show]=useState(independent?"independent":seed?"receive":"send"),[packet,setPacket]=useState<Packet>()
 	const [raw,setRaw]=useState(""),[result,setResult]=useState<Verdict>(),[preview,setPreview]=useState<Preview>()
 	const [choice,choose]=useState<Choice>({})
 	const [records,setRecords]=useState<RecordPage & {revision:number,choice:Choice}>()
@@ -110,10 +150,10 @@ export function Collab({api,seed,revision}:{api:Actions,seed?:ReviewSeed,revisio
 	useEffect(()=>{
 		let live=true
 		setPacket(undefined);fail("");clearReport()
-		if(selected.length&&(!url||pr))
+		if(page!=="independent"&&selected.length&&(!url||pr))
 			call<Packet>(root,"review-preview",{selected,goal,pr}).then(p=>{if(live)setPacket(p)}).catch(e=>{if(live)fail(String(e))})
 		return ()=>{live=false}
-	},[selected,goal,pr,url,root])
+	},[selected,goal,pr,url,root,page==="independent"])
 	function change(id:string)
 	{
 		select(selected.includes(id)?selected.filter(k=>k!==id):[...selected,id])
@@ -164,10 +204,10 @@ export function Collab({api,seed,revision}:{api:Actions,seed?:ReviewSeed,revisio
 			<div className="co-tabs">{tabs.map(([id,label,Icon])=>
 				<button key={id} aria-pressed={page===id} disabled={busy} onClick={()=>view(id)}><Icon/>{label}</button>)}</div>
 		</div>
-		<PurposeLine api={api} here="collab">{page==="send"?"选择证明，请合作者在 GitHub 复查，或导出材料交给独立审阅人。":page==="receive"?"导入审阅意见，核对版本与覆盖范围。报告先保存在本地，发布到 GitHub 需另行确认。":"按送审时的版本查看原件和历次意见。原稿有改动时，需要重新送审。"}</PurposeLine>
+		<PurposeLine api={api} here="collab">{page==="independent"?"独审使用已冻结的任务包。一次只交给一位审阅人，按原版材料回传。":page==="send"?"选择证明，请合作者在 GitHub 复查，或导出材料交给独立审阅人。":page==="receive"?"导入审阅意见，核对版本与覆盖范围。报告先保存在本地，发布到 GitHub 需另行确认。":"按送审时的版本查看原件和历次意见。原稿有改动时，需要重新送审。"}</PurposeLine>
 		{error&&<div role="alert" className="alert">{error}</div>}
 		{busy&&<div className="muted" role="status">正在核对…</div>}
-		{page==="history"?<div className="co-grid">
+		{page==="independent"?<Independent api={api} key={root}/>:page==="history"?<div className="co-grid">
 			<section className="panel co-left"><h3>本项目的审阅记录</h3>
 				{!fresh&&<small role="status">正在刷新审阅记录…</small>}
 				{fresh&&!records.error&&!records.rows.length&&<p>尚无记录。导出审阅包或导入报告后会保存在本机工作区。</p>}
@@ -199,7 +239,7 @@ export function Collab({api,seed,revision}:{api:Actions,seed?:ReviewSeed,revisio
 					<Markdown text={c.text}/>{c.files.filter(f=>f.role==="proof").map(f=><button className="link" key={f.path} onClick={()=>api.open(f.path)}><FileText/>阅读证明 {f.locator}</button>)}</details>)}
 				<div className="co-label">通过审阅需要什么？</div>
 				<div className="co-goals">{Object.entries(goals).map(([k,v])=><button key={k} disabled={busy} onClick={()=>setGoal(k)} aria-pressed={k===goal}>{k===goal&&<Check/>}{v}</button>)}</div>
-				<small>{{research:"核对完整证明及引文，需独立自然语言复核或整项 Lean 复核。",formal:"要求整项 Lean 复核，逐一列明外部公理及依据。",strict:"要求整项 Lean 复核，且不使用额外公理。"}[goal]}</small>
+				<small>{{research:"核对完整证明及引文。要进行 Lean 类型盲读，请转到「整篇独审」。",formal:"检查已有的整项 Lean 封装与外部公理依据。",strict:"检查已有的整项 Lean 封装，且不使用额外公理。"}[goal]}</small>
 				<details className="co-pr"><summary><GitPullRequest/>关联 GitHub PR <small>可选</small></summary>
 					<div className="inline"><input aria-label="PR 链接" placeholder="https://github.com/…/pull/…" value={url} disabled={busy} onChange={e=>{setUrl(e.target.value.trim());setPr(null)}}/>
 						<button className="outline" disabled={busy||!url} onClick={()=>run(async()=>setPr(await call<PR>(root,"review-pin",{url})))}>读取版本</button></div>
@@ -214,7 +254,7 @@ export function Collab({api,seed,revision}:{api:Actions,seed?:ReviewSeed,revisio
 					{packet.attention.map((f,i)=><p key={i}>{f.question} <button className="link" title={f.path} onClick={()=>api.open(f.path)}>{f.path.split("/").pop()} · L{f.line}</button></p>)}
 				</details>}
 				{url&&!pr&&<small>先读取 PR 版本，或清空链接改为本地送审。</small>}
-				<Invite api={api} selected={selected} goal={goal} packet={packet?.packet} pr={pr} disabled={busy||!packet||!!pr?.draft} lock={wait}/>
+				<Invite api={api} selected={selected} goal={goal} packet={packet?.packet} pr={pr} disabled={busy||!packet} lock={wait}/>
 				<div className="co-offline">离线送审</div>
 				<div className="co-actions"><button className="outline" disabled={busy||!packet} onClick={()=>run(()=>save())}><Archive/>导出 ZIP 审阅包</button>
 					<button className="outline" disabled={busy||!packet} onClick={()=>run(async()=>copy(await call<string>(root,"review-prompt",request)))}><Copy/>复制送审内容</button>

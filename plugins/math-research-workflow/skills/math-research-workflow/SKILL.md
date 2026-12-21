@@ -35,13 +35,12 @@ Pick [hints by question](references/research-hints.md). Save findings first.
 
 Use `$rigorous-open-math-research` for arguments,
 `$manage-math-research-program` for sources and reuse, `$lean-verify` for Lean.
-Work directly unless authorized [collaboration](references/collaboration.md) helps. Self-checks are not independent.
+Use [collaboration](references/collaboration.md) only when authorized.
 
-**Check as you go.** For retained results, fix the full conclusions first.
-Work back in [Lean](references/harness.md#lean). Check flagged lines,
-prove missing lemmas, then return to their consumer and review the whole proof.
-Save the smallest blocker, attempt and way back. Distinguish tooling, missing premises and math gaps.
-Surveys, scratch and conjectures need no check.
+**Check retained conclusions** in [Lean](references/harness.md#lean). Reconnect lemmas.
+Keep the first blocker and way back. After author checks use [delivery](references/harness.md#从作者核验到独审)
+for missing targets and proof locations. For `brief.prepare_reviews` confirm both
+PR versions and authority first. No paperwork for exploration.
 
 [Link materials](references/result-record.md#reading-links) as saved; check
 `unlinked_materials` on resume. For premises record original, version,

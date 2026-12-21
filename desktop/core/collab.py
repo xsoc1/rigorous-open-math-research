@@ -91,9 +91,47 @@ def recall(Root, Store, Request):
 		gaps=Gaps,blocks=list(dict.fromkeys(Blocks))[:5])
 
 
+def isolated(Store, Request):
+	"""Transport a coordinator-frozen packet unchanged. Only its original receiver can approve it."""
+	Base = Store/"isolated"
+	Op = Request["op"]
+	if(Op=="review-frozen-open"):
+		File = Path(Request["frozen"])
+		ensure(File.is_absolute() and File.name=="packet.json","请选择由可信复核工具生成的 packet.json")
+		P,Files = review.frozen(File)
+		ensure(P["kind"] in ("formal-readback","mathematics"),"请选择类型盲读或整篇比对任务")
+		Key = checked_id(review.identity(P))
+		Place = Base/Key
+		with state.writer_lock(Place/"queue.lock"):
+			Job = Place/Key
+			File = Job/"review.zip"
+			if(File.exists()):
+				ensure(review.unpack(review.read(File,review.LIMIT+14_000_000))==(P,Files),"离线包与原任务不一致")
+			else:
+				state.atomic_write(File,review.archive(P,Files))
+			state.preserve_blob(Place/"active.json",state.json_bytes(dict(packet=Key,pr=None)))
+	else:
+		Key = checked_id(Request["packet"])
+		Place = Base/Key
+		File = review.local(Place,Key+"/review.zip")
+		P,_ = review.unpack(review.read(File,review.LIMIT+14_000_000))
+		ensure(review.identity(P)==Key and P.get("frozen")==Key,"任务版本不符")
+		if(Op=="review-frozen-export"):
+			Out = Path(Request["output"])
+			ensure(Out.is_absolute() and Out.suffix.lower()==".zip","请选择新的 ZIP 文件")
+			review.fresh_file(Out,review.read(File,review.LIMIT+14_000_000))
+			return str(Out)
+	Status = review.work(Place,[])
+	ensure(Status["state"] in ("PENDING","RETURNED") and Status["packet"]==Key,"队列已变化")
+	return dict(Status,kind=P["kind"],count=len(P["claims"]),inputs=len(P["inputs"]),queue=str(Place),
+		output=str(File.parent/"report.json"))
+
+
 def dispatch(Root, Request, Cache):
 	Op = Request["op"][7:]
 	Store = folder(Cache,Root)
+	if(Op in ("frozen-open","frozen-status","frozen-export")):
+		return isolated(Store,Request)
 	if(Op=="list"):
 		return history(Store)
 	if(Op=="history"):

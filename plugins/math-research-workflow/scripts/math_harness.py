@@ -333,7 +333,7 @@ def run():
 	PR.add_argument("--project",type=Path)
 	PR.add_argument("--remote",help="local name of target remote, not necessarily the push remote")
 	PR.add_argument("--base",help="confirmed GitHub default branch, e.g. trunk")
-	for Action in ("init", "brief", "record", "link", "history", "read", "job", "reuse", "find", "board", "mcp", "lean", "review","research","intake","modules","ci"):
+	for Action in ("init", "brief", "record", "link", "history", "read", "job", "reuse", "find", "board", "mcp", "lean", "review","research","intake","modules","ci","delivery"):
 		P = Sub.add_parser(Action,description="Start a manuscript batch with items, or update the current id with audit, paper, registered, decision and report. Resume with brief." if Action=="review" else None)
 		if(Action != "find"):
 			P.add_argument("--project", type=Path, required=True, action="append" if Action in ("board","intake") else "store")
@@ -348,6 +348,12 @@ def run():
 			P.add_argument("--question", type=start_project.one_line, required=True)
 			P.add_argument("--lang", choices=("en", "zh"), default="zh")
 			P.add_argument("--background", type=start_project.one_line)
+		elif(Action=="delivery"):
+			Select = P.add_mutually_exclusive_group()
+			Select.add_argument("--claim", help="one registered result")
+			Select.add_argument("--base", help="affected claims since this Git revision")
+			P.add_argument("--prepare",type=Path,help="new private directory beside the project for an unapproved submission")
+			P.add_argument("--input",type=Path,help="trusted coordinator sheet: missing facts and batch paths")
 		elif(Action=="ci"):
 			Choice = P.add_mutually_exclusive_group()
 			Choice.add_argument("--base",help="compare this local Git revision with the current project")
@@ -400,7 +406,7 @@ def run():
 		elif(Action == "mcp"):
 			P.add_argument("--allow-record", action="store_true")
 	Args = Parser.parse_args()
-	if(Args.action in ("brief","modules")):
+	if(Args.action in ("brief","modules","delivery")):
 		import project_modules
 		with project_modules.snapshot():
 			return execute(Args)
@@ -417,7 +423,8 @@ def execute(Args):
 		if(not (Args.project and Args.remote and Args.base)):
 			raise ValueError("for a local preview specify --project, --remote and --base together")
 		Check = public_delivery.pr_preview(project(Args.project),Args.remote,Args.base)
-		return result(local_only=True,pr=Check,template=Files[start_project.PR_TEMPLATE])
+		return result(local_only=True,pr=Check,template=Files[start_project.PR_TEMPLATE],
+			scope="仅预检分支和公开范围。用 delivery --base 对照待审清单，用 ci --base 核对正式交付。")
 	if(Args.action == "init"):
 		Files = start_project.opening_files(Args.title, Args.question, Args.lang,Background=Args.background)
 		Root = start_project.start_project(Args.project, Files)
@@ -441,6 +448,9 @@ def execute(Args):
 		return result(discovery=intake.discover(Roots,Args.feed,
 			Args.since,Args.query,Args.limit,Args.save),verdict="leads_only",**Status)
 	Root = project(Args.project)
+	if(Args.action=="delivery"):
+		import proof_delivery
+		return result(delivery=proof_delivery.run(Root,Args))
 	if(Args.action=="ci"):
 		if(Args.install):
 			return result(**start_project.install_ci(Root,Args.install))
@@ -523,6 +533,10 @@ def execute(Args):
 				Note = agent_review.current_return(Root,Focus,Cache)
 				if(Note):
 					Report["review_return"] = Note
+			import proof_delivery
+			Requests = proof_delivery.requests(Root,Cache)
+			if(Requests):
+				Report["prepare_reviews"] = Requests
 			import writing_standard
 			Report["writing_standard"] = writing_standard.active(Cache)
 	except (ValueError,OSError,KeyError,TypeError,AttributeError) as Error:

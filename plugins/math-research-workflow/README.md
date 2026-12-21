@@ -4,7 +4,7 @@
 
 [维护研究地图](skills/math-research-workflow/references/topic-pr.md#可核验的拆题). 有值得保留的路线时, 在命题上写一次目标、条件及检验. 反例指向被否定的原陈述. [交接时也能补关联](skills/math-research-workflow/references/harness.md#map). 用 `brief --claim ID` 从反例反查受影响的路线.
 
-**MathDesk 0.8.10** 内置本工作流 `2.28.1`. 认领议题后, 已接入的助手可通过 [brief 接手](skills/math-research-workflow/references/harness.md). 在“插件 → 语言标准”检查 math-writing 更新或导入个人规范. 送审前核对只登记网址的引文. 有退修时先看摘要中的具体位置和理由. 从“插件”复制项目接入说明交给外部助手. [写作约定](skills/math-research-workflow/references/research-standards.md)仅供按需查阅. [协作时](skills/math-research-workflow/references/topic-pr.md)在本地做完再提交草稿 PR, 不直接推送默认分支. 用研究提案讨论共同选择, 用 `ci --project P --base origin/main` 核对变化及受影响的证明.
+**MathDesk 0.8.11** 内置本工作流 `2.29.0`. 认领议题后, 已接入的助手可通过 [brief 接手](skills/math-research-workflow/references/harness.md). 在“插件 → 语言标准”检查 math-writing 更新或导入个人规范. 送审前核对只登记网址的引文. 有退修时先看摘要中的具体位置和理由. 从“插件”复制项目接入说明交给外部助手. [写作约定](skills/math-research-workflow/references/research-standards.md)仅供按需查阅. [协作时](skills/math-research-workflow/references/topic-pr.md)在本地做完再提交草稿 PR, 不直接推送默认分支. 用研究提案讨论共同选择, 用 `ci --project P --base origin/main` 核对变化及受影响的证明.
 
 长期项目以[研究综述和专题证明](skills/math-research-workflow/references/living-research.md)交付. 用 `research` 同步前沿与受影响的小节. [查找外部进展](skills/math-research-workflow/references/living-research.md#外部进展)时, 助手用 `intake` 从本地资料找线索. 单文件版附带数学日报公开副本, 仅在获准调研时用 `--refresh` 按需更新. 独立插件可用 `--feed` 指定资料. 候选不进入读者页面.
 
@@ -46,11 +46,13 @@
 失败先修, 中断后用 `brief` 接续. 受阻用 `--suspend` 留下原因与恢复条件, 允许独立探索,
 用 `--resume` 恢复原组. 直接用 Lean 也遵循同样规则.
 
+作者完成核验后, 用 [delivery](skills/math-research-workflow/references/harness.md#从作者核验到独审) 核对目标清单、等待的前提和可先独审的稿件.
+
 正文另有结论时, 保留原组, 只补核新增目标. [合并核对整篇](../lean-verify/skills/lean-verify/references/v2-submission.md#supplement-a-paper)时仍要核对原件并独立复审.
 
 Git 项目保存研究索引时自动维护本机忽略规则和 [GitHub 版综述](skills/math-research-workflow/references/living-research.md#github). 只改一份正文, 不自动上传.
 
-需要协作时, 从[实际合入版本](skills/math-research-workflow/references/agent-review.md#integration)核对整合和复用范围. README 只作[仓库入口](skills/math-research-workflow/references/project-pages.md). 调研、试算和普通手记不加手续. CLI 配套 lean-verify 2.8.2, 无需 MCP 或后台服务.
+需要协作时, 从[实际合入版本](skills/math-research-workflow/references/agent-review.md#integration)核对整合和复用范围. README 只作[仓库入口](skills/math-research-workflow/references/project-pages.md). 调研、试算和普通手记不加手续. CLI 配套 lean-verify 2.9.0, 无需 MCP 或后台服务.
 
 命题绑定时自动显示[复核分级与附录](skills/math-research-workflow/references/result-record.md#review-appendix).
 用 `python scripts/result_record.py PROJECT --evidence ID` 查看外引原文、核验范围和公理, 不重新启动 Lean.
@@ -82,7 +84,7 @@ codex plugin marketplace add xsoc1/rigorous-open-math-research
 codex plugin add math-research-workflow@math-research
 ```
 
-以上安装市场已发布版本. 在 Codex 中使用 Lean 保存和续接时, 同时安装 `lean-verify@math-research` 2.8.2. 本地开发版以加载路径和版本为准.
+以上安装市场已发布版本. 在 Codex 中使用 Lean 保存和续接时, 同时安装 `lean-verify@math-research` 2.9.0. 本地开发版以加载路径和版本为准.
 建仓工具需要 Python 3.10+ 和支持 `git init --initial-branch` 的 Git.
 `validate_pipeline.py --project <目录>` 检查当前续接数据, 不证明数学正确性.
 `doctor.py` 可诊断安装与组件来源, 不作为日常研究的强制前置.

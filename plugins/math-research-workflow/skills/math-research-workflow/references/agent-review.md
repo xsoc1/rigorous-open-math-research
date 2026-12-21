@@ -36,6 +36,10 @@ python scripts/agent_review.py check --packet task.zip --report reply.json --pro
 
 ## 正式盲读与比对
 
+协调者先看本机 CLI 的 `brief.prepare_reviews`. 打开交接清单核对当前账号、PR 两端提交和授权, 在隔离副本中按[整稿准备](harness.md#从作者核验到独审)继续. 它是给协调者的资料, 不发给盲读者. 草稿的 GitHub 邀请只是在确认后给指定合作者留言, 不请求合并审批.
+
+用可信工具生成 `packet.json` 后, 在 Desk → 审阅与讨论 → 整篇独审 中选该文件. 每次只交给审阅人当前 ZIP 或当前队列, 不共享上层目录或作者对话. 先盲读, 原接收器核对后再从同版材料生成比对任务, 另请不同的独立会话. 用[外部会话凭据](../../../../manage-math-research-program/skills/manage-math-research-program/references/v2-review.md#external-session-adapter)时, 由协调者核对真实宿主记录, 不让审阅者自行见证.
+
 对 manage 或 Lean 已冻结的任务, 不重新从项目选题. 用
 `python scripts/agent_review.py export-frozen --packet PATH/packet.json --out blind.zip`.
 保留原包摘要, 盲读只传声明、定义和环境. 另开独立会话比对. 由可信宿主按 manage 的 `references/v2-review.md` 保存真实派发和完成记录, 用原接收器逐次验收. 仅有 ZIP 或返回 JSON 不等于通过封装.

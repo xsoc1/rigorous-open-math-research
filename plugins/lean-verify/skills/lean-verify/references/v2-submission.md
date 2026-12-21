@@ -207,6 +207,18 @@ coordinator-attested tool records, not a service signature.
 
 `check` in place of `seal` (omit `--out`) rechecks without exporting. The
 seal rechecks current machine evidence, both approvals and all input bytes.
+For a catalog submission, `seal --desk` additionally collects the two accepted
+`report.json` files and a local `registration.json` in the new directory.
+Inspect the approved material before sharing. Paths in the sheet are relative to
+that directory. Copy those reports, the exact receipt, staged brief and the
+listed review sources together. Merge the sheet's files and formal scope into
+a **new** result record with project-relative paths alongside its original proof,
+Lean sources and citations. Run the regular binder and check the actual grade.
+Check relative Markdown links at their actual destination. If a reference file
+needs its original directory, bind its byte-identical copy there as a source;
+do not edit the reviewed text to repair a path. No chat or dispatch transcript
+is part of this handoff.
+
 Both return a short status; on failure stop at `BLOCKED`. Deliver only
 the new directory: read `README.md` and `LEAN.json` for the
 claim map, formal types, checked versions, reviews and premises. The

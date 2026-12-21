@@ -17,6 +17,21 @@ TECHNICAL = {"build","lean","axioms","review","readback"}
 REVIEW_SOURCES = {"review/definitions.txt":"盲读定义","review/references.md":"对照原文"}
 
 
+def target_name(Name):
+	return bool(re.fullmatch(r"(?:[^/]+[-_.])?targets(?:[-_.][^/]+)?\.json",Name.rsplit("/",1)[-1],re.I))
+
+
+def target_lists(Row):
+	return [F["path"] for F in Row["files"] if F["role"]=="build" and target_name(F["path"])]
+
+
+def unlisted_targets(Rows, Tree):
+	"""Check only siblings of a registered target list. A bound note is explicitly out of scope."""
+	Parents = {N.rpartition("/")[0] for R in Rows for N in target_lists(R)}
+	Known = {F["path"] for R in Rows for F in R["files"] if F["role"] in ("build","note") and F.get("sha256")}
+	return {N for N in Tree if N.rpartition("/")[0] in Parents and N not in Known and target_name(N)}
+
+
 def signature(Row):
 	"""Content, proof anchors and precise formal scope; not titles or reading links."""
 	Payload = {K:Row.get(K,"") for K in ("id","kind","text","gap","formal")}

@@ -106,9 +106,17 @@ async fn desk_call(desk: State<'_,Desk>, mut request: Value) -> Result<Value,Str
 		return Err("请从系统文件对话框选择此项目".into());
 	}
 	request["output"] = Value::Null;
-	if request["op"] == "review-export" || request["op"] == "review-natural"
+	request["frozen"] = Value::Null;
+	if request["op"] == "review-frozen-open"
 	{
-		let (name, ext) = if request["op"] == "review-export" { ("review.zip", "zip") } else { ("natural-review.json", "json") };
+		let picked = rfd::AsyncFileDialog::new().set_title("选择独审任务 · packet.json")
+			.add_filter("JSON", &["json"]).pick_file().await;
+		let Some(file) = picked else { return Ok(Value::Null); };
+		request["frozen"] = json!(file.path());
+	}
+	else if request["op"] == "review-export" || request["op"] == "review-frozen-export" || request["op"] == "review-natural"
+	{
+		let (name, ext) = if request["op"] != "review-natural" { ("review.zip", "zip") } else { ("natural-review.json", "json") };
 		let picked = rfd::AsyncFileDialog::new().set_title("另存审阅资料 · 选择新文件")
 			.set_file_name(name).add_filter(ext, &[ext]).save_file().await;
 		let Some(file) = picked else { return Ok(Value::Null); };

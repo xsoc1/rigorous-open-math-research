@@ -127,6 +127,9 @@ def bind_files(Root, Rows, Selected, Goal, Pull=None):
 		Visited.add(Key)
 	for Key in Selected:
 		visit(Key)
+	if(Goal!="research"):
+		import proof_delivery
+		proof_delivery.require_lists(Root,[Index[K] for K in Visited])
 	Packet = dict(schema=SCHEMA,kind="mathematics",goal=Goal,pr=Pull,selected=Selected,claims=Items,inputs=Inputs)
 	ensure(len(state.json_bytes(Packet))<=4_000_000,"索引过大，请分批送审")
 	ensure(len(set(F.casefold() for F in Files))==len(Files),"材料路径大小写冲突")

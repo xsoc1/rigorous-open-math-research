@@ -74,6 +74,18 @@ def desk_now(Root, Rows, Focus, Checked=None):
 		View["inspect"] = Problem["id"]
 		if(failures(Problem)):
 			View["next"] = "先找回匹配的原件再核对；若是有意修订，另立版本复核。"
+	if(Problem and "next" not in View):
+		import proof_delivery
+		# Some parts have no proof inputs of their own. Recover ownership, not another proof dependency.
+		Links = {R["id"]:R.get("links",[]) for R in Rows}
+		Scope = [dict(R,links=Links.get(R["id"],[])) for R in Cone]
+		Work = proof_delivery.plan(Root,Scope,[R["id"] for R in Scope])
+		Pending = next((I for I in Work["items"] if I["state"]!="sealed"),None)
+		if(Pending):
+			View["start"] = Pending["id"]
+			View["next"] = Pending["action"]+" · "+Pending["title"]
+			if(Pending.get("missing")):
+				View["missing_targets"] = Pending["missing"][:8]
 	return View
 
 
@@ -139,6 +151,10 @@ def brief(Root, Entries=(), *, Claim=None, Main=(), Checked=None, Rows=None):
 				break
 	if(Data.get("last")):
 		Report["last_checked_targets"] = Data["last"]
+		Waiting = [R["id"] for R in Rows if not R.get("formal") and not R.get("aliasOf")
+				and Data["checked"].get(R["id"],{}).get("status")=="checked_targets"]
+		if(Waiting):
+			Report["delivery"] = dict(pending=len(Waiting),claims=Waiting[:3],next="delivery --claim：核对本版清单，另行安排盲读和整篇比对。")
 	Ids = [R["id"] for R in Rows if R["kind"] in ("lemma","result","counterexample","method") and not R.get("aliasOf")]
 	Current = (Data.get("current") or {}).get("claim")
 	Focus = Claim or (Current if Current in Ids else None)
@@ -209,7 +225,7 @@ def switch(Root, Args, Claim):
 def verifier():
 	Plugins = Path(__file__).resolve().parents[2]
 	if(Plugins.name=="math-research-workflow"):
-		return Plugins.parent / "lean-verify/2.8.2/scripts/lean_develop.py"
+		return Plugins.parent / "lean-verify/2.9.0/scripts/lean_develop.py"
 	return Plugins / "lean-verify/scripts/lean_develop.py"
 
 
@@ -272,7 +288,7 @@ def run(Root, Args):
 			Data.setdefault("revisions",[]).append(dict(previous=Current,reason=Reason))
 		if(Args.output):
 			if(not verifier().is_file()):
-				raise ValueError("run from math-research-workflow with its paired lean-verify 2.8.2; no compiler started")
+				raise ValueError("run from math-research-workflow with its paired lean-verify 2.9.0; no compiler started")
 			Output = Args.output.resolve()
 			if(Output.is_relative_to(Root) or Root.is_relative_to(Output)):
 				raise ValueError("use a separate evidence directory outside the research project")
@@ -312,4 +328,7 @@ def run(Root, Args):
 			Data["checked"][Claim] = Data.pop("current")
 			Data["last"] = Claim
 		state.atomic_write(Pathname,state.json_bytes(Data),Started)
-		return dict(Goal,log=str(Log))
+		Answer = dict(Goal,log=str(Log))
+		if(Passed):
+			Answer["next"] = "仅核验本批声明。登记后用 delivery --claim 准备整篇独审；暂不交付可继续研究。"
+		return Answer

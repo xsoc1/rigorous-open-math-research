@@ -10,3 +10,18 @@
 .pr-appendix-links{margin:18px 0;display:grid;gap:8px}
 .pr-appendix-links button{overflow-wrap:anywhere;text-align:left;font-size:14px}
 .gb-detail .invitation,.gb-detail .invite-receipt{margin:16px 0}
+
+.pr-tally,.pr-prep-actions{display:flex;flex-wrap:wrap;align-items:center;gap:6px 18px}
+.pr-status-tools{display:flex;align-items:center;flex-wrap:wrap;gap:4px 14px;justify-content:space-between}
+.pr-tally{font-size:14px;padding-bottom:4px;color:var(--muted)}
+.pr-tally b{color:var(--ink);font-size:16px;font-variant-numeric:tabular-nums}
+.pr-tier-row{border-top:1px solid var(--rule);padding:8px 0 3px}
+.pr-next{flex-basis:100%;line-height:1.6}
+.pr-next details{font-size:14px}
+.pr-next summary{cursor:pointer;color:#945007}
+.pr-next p{margin:3px 0}
+.pr-next button.link{font-size:inherit;text-align:left}
+.pr-prep-actions{justify-content:space-between}
+.pr-prep-actions:empty{display:none}
+.pr-prep-actions{margin-left:auto;gap:10px}
+.pr-prep-actions .outline{font-size:14px;padding:5px 10px}

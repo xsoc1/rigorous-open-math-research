@@ -23,7 +23,7 @@ export type Survey = {sections:{title:string,text:string,issues:string[]}[],symb
 	sources:Record<string,Source>,updated:string,synced?:string,history:{key:string,date:string}[]}
 export type Research = {routes?:Route[],goals?:string[],counterexamples?:{id:string,targets:string[],verified:boolean}[],main:string[],frontier:string[],affected:string[],revisit:string[],hasSurvey:boolean,
 	sources:Record<string,Source>,topics:Record<string,{title:string,path:string,claims:string[],obstacle?:string,revisit?:string}>}
-type CurrentEvidence={focus:string,inspect?:string,omitted?:number,chain?:{total:number,strict:number,external:number,needs_check:number},closure:Record<string,{
+type CurrentEvidence={focus:string,start?:string,next?:string,missing_targets?:string[],inspect?:string,omitted?:number,chain?:{total:number,strict:number,external:number,needs_check:number},closure:Record<string,{
 	code:string,same?:number,files?:number,unbound?:number,issue?:string,other?:{role:string,state:string,path:string}[]}>}
 export type Data = {title:string, mode:string, modules?:boolean, git:boolean, files:Document[], claims:Claim[], reading:Reading, warnings:string[], inventoryErrors?:string[], revision:number,
 	reviews?:Batch|{error:string},

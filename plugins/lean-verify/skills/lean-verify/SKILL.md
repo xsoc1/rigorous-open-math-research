@@ -23,8 +23,8 @@ bound or a different proof may share the title. Timeouts and open leaves
 remain unresolved. Preserve failed runs.
 
 **Before submitting mathematics**, follow [submission](references/v2-submission.md).
-Use `prepare` to map assertions to checked theorems, including lemmas, negative
-and finite claims. Supplement separately; review the whole. Prefer library proofs.
+Map all assertions with `prepare`; use the workflow’s `delivery` for registered drafts.
+Supplement separately. Review the whole. Prefer library proofs.
 Only an independently confirmed external result with no callable library
 equivalent may be a named axiom. Never axiomatize our work or a missing bridge.
 
@@ -35,7 +35,7 @@ context or self-approval. Missing evidence or review leaves a draft.
 
 Stage shareable definitions in `review/definitions.txt` and original excerpts in
 `review/references.md`. Only definitions go to blind reading.
-Seal only reviewed bytes. Keep each root's actual axiom closure; cite each
+Seal only reviewed bytes (`--desk` includes reports). Keep each root’s axiom closure; cite each
 external premise at its original version and locator. Use the generated
 appendix. Separate strict, relative and partial coverage; builds are not reviews.
 For registered results set `catalog` in the plan to bind reused premises and

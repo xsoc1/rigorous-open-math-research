@@ -65,7 +65,7 @@ class Originals:
 		return Out
 
 
-def status(Root, Config, Request):
+def status(Root, Config, Request, Tasks=None):
 	"""Read the evidence for this PR head even if today's local main is different."""
 	import claim_changes as delta
 	Number = Request["number"]
@@ -95,7 +95,7 @@ def status(Root, Config, Request):
 	Rows = delta.compare(Before,Index,Paths,delta.source_changes(Book[Old],Book[Head],Paths))
 	Selected = [C["id"] for C in Rows if C["changed"] and C["id"] in Index
 		and Index[C["id"]]["kind"] in review.review_evidence.DELIVERABLE]
-	Results = checks(Reader,Head,Index,Data,Selected) if Selected else []
+	Results = checks(Reader,Head,Index,Data,Selected,Tasks) if Selected else []
 	for C in Rows:
 		Key = C["id"]
 		if(C["changed"] and Key in Before and Before[Key]["kind"] in review.review_evidence.DELIVERABLE
@@ -105,7 +105,7 @@ def status(Root, Config, Request):
 	return Results
 
 
-def checks(Reader, Head, Index, Data, Selected):
+def checks(Reader, Head, Index, Data, Selected, Tasks=None):
 	# Include original reports for verification. Never put them in the independent reviewer's packet.
 	Pending,Seen,Names = list(Selected),set(),set()
 	while Pending:
@@ -118,6 +118,8 @@ def checks(Reader, Head, Index, Data, Selected):
 			Name = review.attachment(F["path"])
 			if(Name in Reader.trees[Head]):
 				Names.add(Name)
+	import proof_delivery
+	Names.update(review.results.unlisted_targets([Index[K] for K in Seen if K in Index], Reader.trees[Head]))
 	Files = {Name:Raw for (Rev,Name),Raw in Data.items() if Rev==Head}
 	Files.update({K[1]:V for K,V in Reader.read([(Head,N) for N in sorted(Names) if N not in Files],Limits=queue.EVIDENCE).items()})
 	with tempfile.TemporaryDirectory() as Temp:
@@ -126,7 +128,15 @@ def checks(Reader, Head, Index, Data, Selected):
 			Target = review.local(Folder,Name)
 			Target.parent.mkdir(exist_ok=True,parents=True)
 			review.fresh_file(Target,Raw)
-		Rows = review.results.checked_rows(Folder,review.claims(Folder),Selected)
+		Rows = proof_delivery.focused(Folder,review.claims(Folder),Selected)
+		Report = proof_delivery.plan(Folder,Rows,Selected)
+		Steps = {I["id"]:I for I in Report["items"]}
+		if(Tasks is not None):
+			for Key in Tasks:
+				ensure(Key in Steps and Steps[Key]["state"]=="prepare","仅选择可准备独审的本版稿件")
+				R = Index[Key]
+				Tasks[Key] = dict(title=R["title"],needs=R["needs"],version=review.results.signature(R),
+					originals=[F["path"] for F in R["files"]],**proof_delivery.worksheet(Folder,R,{}))
 	Result = []
 	for R in Rows:
 		if(R["id"] not in Selected):
@@ -135,5 +145,9 @@ def checks(Reader, Head, Index, Data, Selected):
 		Problems = list(dict.fromkeys(R["issues"]+Info["appendix"]["missing"]))
 		if(Problems or Info["code"] in ("stale","withdrawn")):
 			Info.update(tier="unavailable",tierLabel="未能核对",natural=False)
-		Result.append(dict(id=R["id"],title=R["title"],issues=Problems,check=Info))
+		Result.append(dict(id=R["id"],title=R["title"],issues=Problems,check=Info,delivery=Steps.get(R["id"])))
+	if(Result):
+		Rank = {K:I for I,K in enumerate(Steps)}
+		Result.sort(key=lambda R:Rank.get(R["id"],len(Rank)))
+		Result[0]["inventory"] = {K:Report[K] for K in ("listed","unlisted","papers","invalid","conflicts")}
 	return Result

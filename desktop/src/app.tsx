@@ -50,7 +50,7 @@ function App()
 		finally{setSaving(false)}
 	}
 	const [merged,setMerged]=useState(0)
-	const [seed,setSeed]=useState<ReviewSeed>()
+	const [seed,setSeed]=useState<ReviewSeed|"independent">()
 	const [catalog,setCatalog]=useState<Catalog>({roots:[],example:""})
 	const [root,setRoot]=useState(""),[data,setData]=useState<Data>()
 	const [page,setPage]=useState("home"),[file,setFile]=useState(""),[start,setStart]=useState(0),[key,pick]=useState("")
@@ -214,7 +214,7 @@ function App()
 			{page==="delivery"&&<Delivery api={api}/>}
 			{page==="workspace"&&<Workspace key={merged} api={api} number={merged}/>}
 			{["activity","issues","board"].includes(page)&&<Board page={page} api={api} compareMerged={n=>{go("workspace");setMerged(n)}} handoff={task=>{go("collab");setSeed(task)}}/>}
-			{page==="collab"&&<Collab key={root} api={api} seed={seed} revision={reviewRevision}/>}
+			{page==="collab"&&<Collab key={root} api={api} seed={seed==="independent"?undefined:seed} independent={seed==="independent"} revision={reviewRevision}/>}
 			{page==="library"&&<Assets api={api} catalog={catalog} jump={(r,p,offset)=>r===root&&!p.startsWith("@")?open(p,offset):load(r,p,false,offset)}/>}
 			{page==="git"&&<Versions api={api}/>}
 		</ReadingLayer></div>:<p>{loading?"正在读取项目…":"请打开一个项目"}</p>}

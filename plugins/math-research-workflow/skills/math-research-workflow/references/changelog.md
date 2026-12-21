@@ -1,5 +1,11 @@
 # Release history
 
+## 2.29.0 (2026-12-21)
+
+Prepare registered manuscripts from existing targets and proof locations. Delivery
+orders dependencies and shared results, flags unbound supplements, and hands off
+draft PRs for independent review. Pair with lean-verify 2.9.0.
+
 ## 2.28.1 (2026-12-21)
 
 Pair the installed workflow with lean-verify 2.8.2. The portable and versioned

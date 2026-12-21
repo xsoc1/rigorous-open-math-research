@@ -68,6 +68,7 @@ export function CheckQueue({api}:{api:Actions}){
 		{now&&<details className="paper-row" open={!!now.inspect}>
 			<summary>本次复用核对 · {api.data.reading[now.focus]?.title||now.focus}</summary>
 			{chain&&<p>本次核对{chain.total>1?"本项及 "+(chain.total-1)+" 项前提":"本项"}：{totals}。</p>}
+			{now.next&&<p>{now.next}{now.missing_targets?.length?"："+now.missing_targets.join("、"):""}</p>}
 			<small>与登记版本一致的原件数 / 应有原件数。复核只覆盖各命题所列的范围。</small>
 			{Object.entries(now.closure).map(([k,item])=>{
 				const row=api.data.claims.find(c=>c.id===k)

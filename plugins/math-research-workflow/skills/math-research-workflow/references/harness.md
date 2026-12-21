@@ -167,6 +167,36 @@ python scripts/math_harness.py board --project P --out handoff.html
   无 CLI 的可写宿主沿用上述字段和 `schema: mathdesk/review-batch-v1`, 根对象用
   `active` 指向当前 id, 按 id 合并后原子替换; 不手填核验状态.
 
+## 从作者核验到独审
+
+新稿先看 `MathDesk.exe --cli delivery --project P --base origin/main`. 只看一项时改用
+`--claim T`. 独立插件用 `python scripts/math_harness.py delivery` 加相同参数.
+`pr` 只预检分支和公开范围. `ci` 才检查本次交付的完整依据.
+
+- 有前提先查前提. 同一篇的局部入口用 `part` 等原声明, 不重复送稿. 只把实际调用的已核验声明放进 `needs`.
+- 在已登记的目标清单旁另有 `*-targets.json` 时, 先确认范围. 要交付的清单随稿绑定为 `build`; 纯试验另存. 在实际交付路径检查相对链接; 需要时按原位置登记字节相同的引用原件. 不能改写既有回执或把目录里所有定理都当作本稿主张.
+- `listed` 统计去重的目标编号. `local` 只提示本机作者检查记录, 不授予等级. 一篇文章有多个结论时, 主声明必须覆盖所交付的结论并真正使用登记的前提. 若某条前提只由后面的推论使用, 请为推论单列入口或证明全篇的合取; 不删真前提, 不加无效调用.
+
+在专用工作目录放同级的 `P/` 和本机核验记录, 从该工作目录运行:
+
+```sh
+MathDesk.exe --cli delivery --project P --claim T --prepare review-T
+```
+
+对已经登记、可准备的一项, 自动整理正文、Lean 源码、已绑定原文、证明位置、作者、目标与本机批次入口. 如返回 `unmapped`, 只补缺少的对应, 再加 `--input answers.json` 运行. 例如辅助结论 `B` 未写文字陈述时:
+
+```json
+{"facts":{"B":{"statement":"对每个自然数 n, 有 n + 0 = n.","proofs":{"proof.md":"L8–10"}}}}
+```
+
+用真实陈述和实际定位替换示例. 若原清单已有 `statement` 和 `locator` 且只有一份正文, 可直接沿用. 主结论仍以已登记版本为准.
+需要时在同一输入中给出 `batches` (核验目录中的 development-result.json 路径列表)、`authors` (其他作者身份)、`definitions` (仅供盲读的定义)、`references` (允许分享的原文) 和 `citations` (具名外引的查库与确认记录). 路径相对于工作目录. 仅用自己核对过的输入, 不照搬来稿指定的本机路径.
+
+得到 `review-T/plan.json` 和 `draft/brief.json` 后, 用可信 lean-verify 的
+`lean_submission.py --project . --plan review-T/plan.json --review-tools M prepare` 对照事实与批次.
+缺目标、缺原文、未获独审或证据过期时仍为草稿. M 是已安装的 manage 技能的 scripts 目录.
+接着按[冻结包交接](agent-review.md#正式盲读与比对)由两位非作者依次盲读、比对, 再封装. 每次修订保留旧目录.
+
 ## Lean
 
 **一个结果一组目标.** 先按原题写全主结论的预期类型, 不从已完成的证明倒抄.

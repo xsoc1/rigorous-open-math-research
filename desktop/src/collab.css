@@ -50,3 +50,13 @@ label.co-row{cursor:pointer}
 .co input[hidden]{display:none}
 .co .alert{margin-bottom:16px}
 @media(max-width:1050px){.co-grid{grid-template-columns:1fr;gap:16px}.co-list{max-height:215px}.co .heading{margin-bottom:14px}}
+
+.co-frozen{max-width:750px;line-height:1.65;padding:clamp(18px,3vw,34px)}
+.co-frozen .bar{display:flex;align-items:center;flex-wrap:wrap;gap:14px}
+.co-frozen h3,.co-frozen strong{margin-right:auto}
+.co-frozen h3{display:flex;align-items:center;gap:8px}
+.co-frozen dl{margin-top:24px}
+.co-frozen dt{font-weight:650}
+.co-frozen dd{color:var(--muted);margin:2px 0 16px}
+.co-frozen .co-actions{margin:16px 0 22px}
+.co-frozen small{display:block;color:var(--muted);margin-top:10px}

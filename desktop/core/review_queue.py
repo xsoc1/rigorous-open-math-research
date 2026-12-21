@@ -76,7 +76,7 @@ def blobs(Config, Queries, *, Limits=PREVIEW):
 	return Files
 
 
-def index(Config, Pr, Trees=None, Sources=None, *, CandidateOnly=False, Reader=None):
+def index(Config, Pr, Trees=None, Sources=None, *, CandidateOnly=False, Reader=None, Entries=None):
 	Name = "state/claims.json"
 	Head,Base = Pr["head"],Pr["base"]
 	Revisions = (Head,) if CandidateOnly else (Head,Base)
@@ -100,7 +100,10 @@ def index(Config, Pr, Trees=None, Sources=None, *, CandidateOnly=False, Reader=N
 		Parts = {}
 		if((Rev,modules.MARKER) in Files):
 			from integration import tree
-			Paths = modules.tracked(Trees[Rev] if Trees is not None else tree(None,Config,Rev)[0])
+			Tree = Trees[Rev] if Trees is not None else tree(None,Config,Rev)[0]
+			if(Entries is not None):
+				Entries.update(Tree)
+			Paths = modules.tracked(Tree)
 			ensure(modules.MARKER in Paths,"缺少模块配置")
 			if(Trees is None):
 				Files.update(blobs(Config,[(Rev,N) for N in Paths if (Rev,N) not in Files]))
@@ -187,7 +190,8 @@ def proof_versions(Packet):
 def packet(Config, Pr, Selection, Goal, Previous=None, *, Revision=None, Reader=None):
 	# A published mainline proof has no PR. Keep the packet identical to a local review.
 	Head = Pr["head"] if Pr else Revision
-	Index,_,Data = index(Config,Pr or dict(head=Head,base=Head),Reader.trees if Reader else None,CandidateOnly=True,Reader=Reader)
+	Entries = {}
+	Index,_,Data = index(Config,Pr or dict(head=Head,base=Head),Reader.trees if Reader else None,CandidateOnly=True,Reader=Reader,Entries=Entries)
 	with tempfile.TemporaryDirectory() as Tmp:
 		Root = Path(Tmp)
 		def save(Name,Raw):
@@ -211,6 +215,11 @@ def packet(Config, Pr, Selection, Goal, Previous=None, *, Revision=None, Reader=
 			Names.update(F["path"] for F in R["files"] if F["role"] in review.GROUP
 				and (F["role"]!="note" or R["kind"] not in review.review_evidence.DELIVERABLE))
 			Names.update(S["path"] for S in review.review_evidence.cited_sources(Sources,Key).values() if S["path"])
+		if(Goal!="research"):
+			if(not Entries and any(review.results.target_lists(Index[K]) for K in Seen)):
+				from integration import tree
+				Entries = Reader.trees[Head] if Reader else tree(None,Config,Head)[0]
+			Names.update(review.results.unlisted_targets([Index[K] for K in Seen],Entries))
 		for Name in Names:
 			review.local(Root,Name)
 			ensure(not any(P.startswith(".") for P in Name.split("/")),"隐藏文件不进入审阅包")
@@ -268,6 +277,12 @@ def status(Place):
 	if(not Data):
 		return None
 	Info = dict(Data,queue=str(Place))
+	if(Data.get("preparation")):
+		Key = Data["preparation"]
+		state.require_hash(Key)
+		File = review.local(Place,Key+"/prepare.json")
+		ensure(state.digest(review.read(File))==Key,"准备材料已变化，请重新核对")
+		Info["sheet"] = str(File)
 	if(Data.get("packet")):
 		Key = Data["packet"]
 		state.require_hash(Key)
@@ -369,6 +384,25 @@ def dispatch(Root, Store, Config, Op, Request):
 		return {}
 	Pr = current(Config,Number,True) if Op=="compare" else current(Config,Number)
 	ensure(Pr["head"]==Request["head"] and Pr["base"]==Request["base"],"PR 版本已变，请刷新")
+	if(Op=="prepare"):
+		import review_snapshot
+		Selection = Request["selected"]
+		ensure(isinstance(Selection,list) and Selection and all(isinstance(K,str) for K in Selection)
+			and len(Selection)==len(set(Selection)),"请选择要准备独审的命题")
+		Tasks = dict.fromkeys(Selection)
+		review_snapshot.status(Root,Config,Request,Tasks)
+		ensure(all(Tasks.values()),"已经没有对应的候选材料")
+		Raw = state.json_bytes(dict(schema="mathdesk/preparation-v1",pr=Pr,tasks=Tasks))
+		ensure(len(Raw)<=review.INPUT_LIMIT,"交接材料较大，请分批准备")
+		Key = state.digest(Raw)
+		with state.writer_lock(Place/"queue.lock"):
+			Active = Place/"active.json"
+			Old = read_json(Active)
+			ensure(not Old or Old.get("preparation")==Key,"此 PR 已有委托，请先结束原任务")
+			ensure(current(Config,Number)==Pr,"准备期间版本有变化，请重新读取")
+			state.preserve_blob(Place/Key/"prepare.json",Raw)
+			state.atomic_write(Active,state.json_bytes(dict(pr=Pr,selected=Selection,preparation=Key,auto=False)))
+			return status(Place)
 	if(Op=="handoff"):
 		Info = status(Place)
 		ensure(Info and Info.get("packet")==Request["packet"] and Info.get("pr")==Pr,"委托已变更，请先同步")
@@ -395,5 +429,6 @@ def dispatch(Root, Store, Config, Op, Request):
 	Item = dict(__typename="PullRequest",state="OPEN",headRefOid=Pr["head"],baseRefOid=Pr["base"],baseRef=dict(target=dict(oid=Pr["base"])),number=Number,
 		author=dict(login=Pr["author"]),isDraft=Pr["draft"],changedFiles=Pr["count"])
 	with state.writer_lock(Place/"queue.lock"):
+		ensure(not read_json(Place/"active.json").get("preparation"),"请先结束原来的交付准备")
 		update(Place,Config,Item,Spec,True)
 		return status(Place)

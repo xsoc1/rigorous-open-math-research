@@ -1,5 +1,11 @@
 # Release history
 
+## 2.9.0 (2026-12-21)
+
+A catalog seal can include the original accepted reports and a registration
+sheet for MathDesk. The two independent reviews and all proof-term, type,
+input and axiom checks are required. Pair with workflow 2.29.0.
+
 ## 2.8.2 (2026-12-21)
 
 Use workflow 2.28.1 for development and recovery in versioned installations.

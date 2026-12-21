@@ -1,6 +1,6 @@
-# MathDesk 0.8.10 · Windows 数学研究台
+# MathDesk 0.8.11 · Windows 数学研究台
 
-**[下载 MathDesk 0.8.10 · Windows x64](https://github.com/xsoc1/rigorous-open-math-research/releases/download/mathdesk-v0.8.10/MathDesk.exe)** · [0.8.10 版本说明](https://github.com/xsoc1/rigorous-open-math-research/releases/tag/mathdesk-v0.8.10) · 仅供个人研究学习使用.
+**[下载 MathDesk 0.8.11 · Windows x64](https://github.com/xsoc1/rigorous-open-math-research/releases/download/mathdesk-v0.8.11/MathDesk.exe)** · [0.8.11 版本说明](https://github.com/xsoc1/rigorous-open-math-research/releases/tag/mathdesk-v0.8.11) · 仅供个人研究学习使用.
 
 直接运行这一个文件, 即可离线阅读内置示例或打开已有项目. 从 0.8.5 或更早版本升级时, 先右键托盘图标选 **退出 MathDesk**, 再用下载的 EXE 替换原文件. 从 0.8.6 起, 可在软件内更新到后续正式版.
 
@@ -50,7 +50,7 @@
 
 首次启动将版本文件释放到 `%LOCALAPPDATA%\MathDesk\bin`, 更新后的公开资料在同级 `public` 目录. 本地项目和独立工作区不会随 EXE 复制. 使用 Windows 10/11 x64 的 WebView2 和 .NET Framework 4.8. 自带隔离 Python、PyYAML 和备用 MinGit; 优先用现有 Git. GitHub 操作另需用户授权的 gh, 编译证明另需相应版本 Lean/Lake. 运行程序不需要安装 Node 或 Rust.
 
-[项目许可及适用范围](https://github.com/xsoc1/rigorous-open-math-research/tree/mathdesk-v0.8.10#许可与来源)见仓库首页. 程序包同时附带 LICENSE 和 LICENSE-LEGACY-MIT. 第三方组件保留原许可, 见随包 third-party.txt、runtime/LICENSE.txt 及 git/LICENSE.txt. [MinGit 上游和源码](https://github.com/git-for-windows/git/releases/tag/v2.56.1.windows.2)与[构建脚本](https://github.com/git-for-windows/build-extra). 研究地图移植自 [math-notes 的绘图实现](https://github.com/xsoc1/math-notes/blob/46e9960/.github/pages/graph.js), 只使用当前项目的命题与实际登记的关系.
+[项目许可及适用范围](https://github.com/xsoc1/rigorous-open-math-research/tree/mathdesk-v0.8.11#许可与来源)见仓库首页. 程序包同时附带 LICENSE 和 LICENSE-LEGACY-MIT. 第三方组件保留原许可, 见随包 third-party.txt、runtime/LICENSE.txt 及 git/LICENSE.txt. [MinGit 上游和源码](https://github.com/git-for-windows/git/releases/tag/v2.56.1.windows.2)与[构建脚本](https://github.com/git-for-windows/build-extra). 研究地图移植自 [math-notes 的绘图实现](https://github.com/xsoc1/math-notes/blob/46e9960/.github/pages/graph.js), 只使用当前项目的命题与实际登记的关系.
 
 ## GitHub
 
@@ -100,7 +100,13 @@
 
 ## 委托审阅
 
-**请合作者复查.** 对主线成果, 在“审阅与讨论”选择命题和要求. 对 PR 改动, 从“研究贡献 → 委托审阅 → 选择送审命题”开始. 点 **通过 GitHub 送审**, 核对仓库和版本, 勾选合作者, 点发送. 前者创建审阅议题并指派, 后者在 PR 中附上范围和原文链接并发起审阅请求. 对方可直接在 GitHub 回复. 请求送达不等于已经复核. 未同步的改动不会自动上传.
+**一批稿件, 从哪篇开始?** 打开“研究贡献”, 看外部复核下的清单. 先列前提已齐的稿件和遗漏的目标, 点前提可以找到对应原稿. “已登记”只统计目标清单中不同的声明编号. 本机核验、整篇复核和 GitHub 批准分开显示.
+
+- 点“本机准备独审”把可准备的稿件交给本机协调者. 助手下次用本机 CLI 的 `brief` 读取交接清单, 核实两端版本和权限后在隔离检出中[准备材料](../plugins/math-research-workflow/skills/math-research-workflow/references/harness.md#从作者核验到独审). 旧任务可在“审阅任务”结束, 提交变化后按新版重新选择.
+- 协调者在“审阅与讨论 → 整篇独审”选择可信工具生成的 `packet.json`. 导出 ZIP 或提供当前队列路径. 先送只含实际声明、定义和环境的盲读包. 核实回传后再将整篇比对包交给另一位独立审阅人. 回传不等于批准, 派发和接收须留存真实记录. [封装步骤](../plugins/lean-verify/skills/lean-verify/references/v2-submission.md#3-dispatch-two-fresh-reviewers-then-seal)
+- 还在草稿阶段, 可以用“邀请合作者协审”. 确认后仅在草稿下留言请所选合作者协助安排. 不把公开讨论发送给盲读者, 不发起正式合并审批.
+
+**请合作者复查.** 对主线成果, 在“审阅与讨论”选择命题和要求. 对 PR 改动, 从“研究贡献 → 委托审阅 → 选择送审命题”开始. 点 **通过 GitHub 送审**, 核对仓库和版本, 勾选合作者, 点发送. 前者创建审阅议题并指派, 后者在非草稿 PR 中附上范围和原文链接并发起审阅请求. 对方可直接在 GitHub 回复. 请求送达不等于已经复核. 未同步的改动不会自动上传.
 
 **核对别人提交的成果.** PR 详情和合并预览按候选版本列出受影响的命题. 展开“复核附录”看复核范围、引用及额外公理. “未外部复核”表示没有符合要求的整项依据, “未能核对”表示缺件、版本失配或读取失败. 这与 GitHub 是否批准、交付检查是否通过是不同的问题.
 

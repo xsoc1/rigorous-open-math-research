@@ -177,6 +177,10 @@ def inspect(Root, Base):
 					K = N.split("/")[2]
 					if(not any(F["path"]==N and F["role"]=="proof" for F in Rows.get(K,{}).get("files",[]))):
 						note("files","独立证明没有登记到同目录的命题",Name=N)
+		# A supplement can be the only changed file. It must have an explicit disposition.
+		for N in sorted(results.unlisted_targets(Rows.values(),Paths)):
+			if(reading.local(Root,N).is_file()):
+				note("files","目标清单未登记，请核对后绑定为核验材料或保留在本机",Name=N)
 		Identifiers = dict(claim=Keys,ref=Data["sources"],topic=Data["topics"],sym=Data["symbols"])
 		for N,Loc,Link in local_links(Root,Paths,Identifiers):
 			note("links","引用失效: "+Link,Name=N,Loc=Loc)
