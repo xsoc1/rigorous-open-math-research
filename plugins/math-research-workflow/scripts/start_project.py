@@ -196,7 +196,7 @@ flowchart LR
 
 {Rule}
 
-{tr("从受信任的 MathDesk 运行 mathdesk brief --project . --compact 接续, 不执行项目附带的同名程序. Windows 可用 MathDesk.exe --cli 替代 mathdesk. 按需用 guide 读取项目、写作或核验规范.", "Resume with mathdesk brief --project . --compact from a trusted installation (or MathDesk.exe --cli on Windows), never a program from the study. Read only the needed guide.")}
+{tr("从受信任的 MathDesk 运行 mathdesk brief --project . --compact 接续, 不执行项目附带的同名程序. Windows 可用 MathDesk.exe --cli 替代 mathdesk. 可用 MATHDESK_HOST_TOOLS 传入当前派发与回传工具名. 按需用 guide 读取指引.", "Resume with mathdesk brief --project . --compact from a trusted installation (or MathDesk.exe --cli on Windows), never a program from the study. Pass available review tool names in MATHDESK_HOST_TOOLS. Read only the needed guide.")}
 
 {tr("按[协作规范](CONTRIBUTING.md)在本地完成并核验. 获准同步 GitHub 时只推工作分支, 创建或更新同一草稿 PR, 回读链接与提交. 不直推默认分支, 不自批, 合并另需授权.", "Follow the [contribution guide](CONTRIBUTING.md). Finish and verify locally. Authorized GitHub sync means pushing only the topic branch and opening or updating one draft PR. Verify its link and commit. Never push to the default branch or self-approve. Merge separately when authorized.")}
 
@@ -210,7 +210,7 @@ flowchart LR
 
 {tr("受托批量审稿时按现有队列逐稿保存审核、修订与覆盖. 用 review 记进度, brief 续接; 作者核对不算独审.", "In authorized batches use the current queue. Record each audit, revision and coverage via review; resume with brief. Self-checks are not independent.")}
 
-{tr("保留结果先定主结论, 引理接回主证明, 用 Lean 核对整组类型和公理. 新断言单独补证, 前提变更重验受影响部分, 整稿独审. 作者检查后用 delivery --claim 准备, 由非作者先盲读再另人比对. 受阻时保存目标、原因和恢复条件, 可继续独立或显式条件性探索, 不把缺口当作已证. 调研和试算不设门槛.", "Use delivery --claim to prepare checked work for separate blind reading and full review. Pin retained conclusions first. Reconnect lemmas and check all roots and axioms in Lean. Verify additions separately, recheck affected proofs, and independently review the whole paper. Save blocked targets, reason and revisit condition. Continue independent or explicitly conditional exploration without treating gaps as proved. No gate for exploratory work.")}
+{tr("保留结果先定主结论, 引理接回主证明, 用 Lean 核对整组类型和公理. 新断言单独补证, 前提变更重验受影响部分, 整稿独审. 作者核验后查 brief 的交接与退修, 用 delivery --claim 准备; 无法独审时交协调者, 由不同非作者盲读和比对. 受阻时保存目标、原因和恢复条件, 可继续独立或显式条件性探索, 不把缺口当作已证. 调研和试算不设门槛.", "Check brief for returns and handoffs. Use delivery --claim for separate blind reading and full review; hand off to a coordinator if needed. Pin retained conclusions first. Reconnect lemmas and check all roots and axioms in Lean. Verify additions separately, recheck affected proofs, and independently review the whole paper. Save blocked targets, reason and revisit condition. Continue independent or explicitly conditional exploration without treating gaps as proved. No gate for exploratory work.")}
 
 {tr("自由选路. 开题读过原文后建立 docs/living-survey.md. 有实质变化才更新前沿、完整专题证明与综述相关节, 附记号和实际引文. 接续时留意外部进展, 先核原文再吸纳. 总题与引言由整合人维护, 新小节各占 research/survey/ 下一个文件. 用 research 只同步读过的小节, intake 可查本机日报, 获准联网调研时可加 --refresh.", "Choose methods freely. After actual reading start docs/living-survey.md. On significant changes update gaps, self-contained topic proofs and affected sections, with notation and cited references. Check new leads against originals. Leave shared metadata and the introduction to the integrator. Use research to sync only reviewed sections in research/survey/, intake for local feeds (--refresh for authorized public updates).")}
 

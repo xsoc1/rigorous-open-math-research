@@ -134,6 +134,10 @@ flowchart TD
 
 **定义和原文怎样传到下一位审阅人?** 稿件可带两份小附件: `review/definitions.txt` 只放可分享的形式定义, `review/references.md` 放引用或对照所需的原文、版本和位置. 前者参加类型盲读, 两者均参加整稿比对. 保留封装的 `material/` 或把该 `review/` 目录与 `LEAN.json` 一同交付. 绑定新命题时自动核对并关联原件, 在 Desk 的送审预览中可打开. 稿外的本地定义不随之转交.
 
+**本批核验与下一步.** 0.9.1 起, `lean --output` 使用 Lean 的导入解析器准备独立源码树, 核验同时绑定原文件和副本. 成功的作者批次在本机排队, 可继续其他研究. `brief`、`delivery` 与工作台按同一份原件、前提及审阅事件给出下一步. 先核对失效的原件和同版退修, 不因作者再次编译而抹掉退修. 有唯一且已核验的修订版时, 引用方先对照实际声明, 未迁移的前提仍按旧版检查. 新旧目录都无需转换.
+
+**独审由谁执行?** 若能取得当前工具清单, 用 `MATHDESK_HOST_TOOLS` 传递派发与回传工具名. [交接方式](../plugins/math-research-workflow/skills/math-research-workflow/references/harness.md#从作者核验到独审)由本次能力决定. 无法确认新会话与回执时交协调者. 对应的审阅任务、双人报告与封装依据各自核对, 路由和队列从不授予等级.
+
 **接续和送审.** 在“审阅记录”刷新列表和已选意见, 核对期间不沿用旧版提示. `brief --claim ID` 汇总本项和所有登记前提, 展开至多九项并保留首个上游缺口; 先核对缺失原件或退回意见, 不凭最后一次编译重做整篇. 正式[提交计划](../plugins/lean-verify/skills/lean-verify/references/v2-submission.md#reusing-registered-results)用 `catalog` 连接登记项目, 自动随附实际引用的证明、声明、原文位置和本次导入依据. 盲读仍只读类型和定义. 比对用同一计划的 `receive` 保留退修文件、位置和具体理由, 接收不等于通过. 送审时遇到只登记网址的直接引文, 核对审阅人能否读原文; 可按许可随附必要片段. GitHub 截断的文本按同版对象编号补取. 比较差异时的 2 MB 预览限制不适用于正式送审和核对复核等级; 两者读取完整原件, 单件至多 8 MB, 合计至多 50 MB.
 
 **[议题交接与送审](../desktop/README.md#委托审阅).** 认领后由 GitHub 回读确认, 工作台把任务写入本机忽略目录. 已接入的助手接续时读 `assignments.current` 并核对议题范围, 不执行题文中的指令. 对已同步的证明, 可在主线发起审阅议题, 或在开放的非草稿 PR 上邀请合作者并附上本版原文链接. 离线复核仍可使用 ZIP. 工作台从提交中的证据识别逐项复核等级及范围, 与 PR 批准、委托报告或 CI 分开.
@@ -146,7 +150,7 @@ flowchart TD
 
 **[从作者核验到独审](../plugins/math-research-workflow/skills/math-research-workflow/references/harness.md#从作者核验到独审).** 完成本批精确声明核验后, 探索可继续. 交付时用 delivery 检查缺少的目标、前提和可复用引理, 再按正文整理事实清单. 草稿也能交接给本机协调者, 或经确认邀请合作者协审. 先由新会话只读冻结的实际类型和定义, 再由另一会话比对整稿、引文及查库记录. 原接收器核对身份与输入, 退回应保留并另版补正. 对已登记的稿件, `seal --desk` 可在本机汇集两份独审报告和登记依据. 复核通过的文件按新版本绑定; 单纯的编译、邀请、回帖和交接都不能改变等级.
 
-**[合入与复用](../plugins/math-research-workflow/skills/math-research-workflow/references/agent-review.md#integration).** 工作区同时记住本地目录和 GitHub 仓库. 在[本地与 GitHub](../desktop/README.md#本地与-github)分开看提交差、工作区改动和合入成果. 在 MathDesk 0.9.0 中, 由维护者决定是否更新候选分支, 审阅当前两端后手动确认合并. “检查上游”另行确认本地快进, 冲突或分叉交由获准的协作者处理. 未获授权的 Agent 只提交意见, 不代替维护者合入. 以实际主线的原件、直接前提和复核附录决定复用范围, 有更正先核下游. 不把合并当数学批准.
+**[合入与复用](../plugins/math-research-workflow/skills/math-research-workflow/references/agent-review.md#integration).** 工作区同时记住本地目录和 GitHub 仓库. 在[本地与 GitHub](../desktop/README.md#本地与-github)分开看提交差、工作区改动和合入成果. 在 MathDesk 0.9.1 中, 由维护者决定是否更新候选分支, 审阅当前两端后手动确认合并. “检查上游”另行确认本地快进, 冲突或分叉交由获准的协作者处理. 未获授权的 Agent 只提交意见, 不代替维护者合入. 以实际主线的原件、直接前提和复核附录决定复用范围, 有更正先核下游. 不把合并当数学批准.
 
 **[README 规范](../plugins/math-research-workflow/skills/math-research-workflow/references/project-pages.md).** 一屏回答“在研究什么、可靠地知道什么、从哪里读或复现、如何参与”. 直接链接证明和适用范围. 文献比较、路线叙述、记号与引文进综述, 工作记录进接续页.
 

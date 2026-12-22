@@ -13,7 +13,7 @@ using System.Windows.Forms;
 [assembly: AssemblyTitle("MathDesk")]
 [assembly: AssemblyDescription("数学研究台 · 仅供个人研究学习使用")]
 [assembly: AssemblyProduct("MathDesk")]
-[assembly: AssemblyVersion("0.9.0.0")]
+[assembly: AssemblyVersion("0.9.1.0")]
 
 static class Launcher
 {

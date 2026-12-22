@@ -2,7 +2,7 @@
 
 [中文](README.md) | [Use and migration](docs/v2.0-guide.md) | [Implementation and validation](docs/v2.0-implementation-status.md)
 
-**[Download MathDesk 0.9.0 · Windows x64](https://github.com/xsoc1/rigorous-open-math-research/releases/download/mathdesk-v0.9.0/MathDesk.exe)** · [Headless CLI](https://github.com/xsoc1/rigorous-open-math-research/releases/download/mathdesk-v0.9.0/MathDesk-CLI.zip) · [Release notes](https://github.com/xsoc1/rigorous-open-math-research/releases/tag/mathdesk-v0.9.0) · For personal research and study.
+**[Download MathDesk 0.9.1 · Windows x64](https://github.com/xsoc1/rigorous-open-math-research/releases/download/mathdesk-v0.9.1/MathDesk.exe)** · [Headless CLI](https://github.com/xsoc1/rigorous-open-math-research/releases/download/mathdesk-v0.9.1/MathDesk-CLI.zip) · [Release notes](https://github.com/xsoc1/rigorous-open-math-research/releases/tag/mathdesk-v0.9.1) · For personal research and study.
 
 Researchers read proofs, choose routes and review contributions. External agents use the same project files and evidence checks without starting the desktop, installing separate skills or connecting an MCP server.
 
@@ -18,7 +18,7 @@ On Windows use `MathDesk.exe --cli` instead of the Python entry. Omit `--compact
 - **Find the next gap.** In 研究地图 → 追踪主问题, switch between goals and hover over a route to see its conditions. Compare a counterexample with the exact statement it challenges in 反例对照. [Share a reduction](plugins/math-research-workflow/skills/math-research-workflow/references/topic-pr.md#可核验的拆题)
 - **Contribute an idea.** Under [研究贡献 → 路线提案](desktop/README.md#路线提案与证明组装), share a goal, idea, conditions and a test. Credit survives reuse. Prepare a combined proof under 交付核对, then verify it with Lean and independent review.
 - **Check a result.** Open 复核附录 → 核验对照 to jump from an exact statement to the corresponding proof. Supplements can be verified separately. The combined paper still requires independent review.
-- **Prepare a review.** On a draft PR, check unregistered targets and blocked premises. Hand off eligible papers locally, then use separate frozen packets for [blind readback and comparison](desktop/README.md#委托审阅).
+- **Resume a review.** Checks isolate local imports from other experiments. Open [交付核对](desktop/README.md#委托审阅) for automatic local handoffs. Resolve returns first and check replacement proofs before switching dependencies. Review status stays bound to the original version.
 - **Collaborate.** Finish changes locally and open a draft PR from a topic branch. Triage research proposals and reviews, compare hypotheses and find affected proofs. GitHub evidence checks are opt-in. Hand a claimed issue to your local assistant or invite collaborators to review published proofs on GitHub. Read each claim’s review status and evidence at the PR revision. Maintainers can confirm merges and fast-forward a clean default branch. [Compare versions and request review](desktop/README.md#github).
 - **Connect an agent.** Use 接入助手 → 复制接入说明, or give the agent the command and the task. The same panel lets you select a text-only [writing standard](https://github.com/xsoc1/math-writing). The [public digest](https://github.com/xsoc1/math-frontier-digest) is a discovery source for agents, not a verdict.
 

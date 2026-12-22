@@ -395,6 +395,11 @@ class HandoffTests(unittest.TestCase):
 		self.assertEqual(Good["status"],"checked_targets")
 		self.assertNotEqual(Bad["run"],Good["run"])
 		self.assertTrue(Path(Bad["log"]).exists())
+		Request = json.loads(Path(Good["handoff"]["request"]).read_bytes())
+		self.assertEqual(Request["phase"],"author")
+		self.assertEqual(Request["run"],Good["run"])
+		self.assertEqual(Request["target_list_sha256"],Good["target_list_sha256"])
+		self.assertEqual(command("brief",*self.Project)["lean"]["delivery"]["state"],"register")
 		self.assertNotIn("current",command("brief",*self.Project)["lean"])
 		self.assertEqual(command(*self.lean_fixture(),"--claim","second")["lean"]["status"],"planned")
 

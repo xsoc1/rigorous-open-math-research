@@ -19,7 +19,7 @@ def progress(Root):
 	return Pathname, Raw, Data
 
 
-def desk_now(Root, Rows, Focus, Checked=None):
+def desk_now(Root, Rows, Focus, Checked, Steps):
 	"""Check the whole registered chain; bound only the number of details shown."""
 	import result_record
 	if(Checked is None):
@@ -72,52 +72,31 @@ def desk_now(Root, Rows, Focus, Checked=None):
 		View["closure"][K] = Item
 	if(Problem):
 		View["inspect"] = Problem["id"]
-		if(failures(Problem)):
-			View["next"] = "先找回匹配的原件再核对；若是有意修订，另立版本复核。"
-	if(Problem and "next" not in View):
-		import proof_delivery
-		# Some parts have no proof inputs of their own. Recover ownership, not another proof dependency.
-		Links = {R["id"]:R.get("links",[]) for R in Rows}
-		Scope = [dict(R,links=Links.get(R["id"],[])) for R in Cone]
-		Work = proof_delivery.plan(Root,Scope,[R["id"] for R in Scope])
-		Pending = next((I for I in Work["items"] if I["state"]!="sealed"),None)
-		if(Pending):
-			View["start"] = Pending["id"]
-			View["next"] = Pending["action"]+" · "+Pending["title"]
-			if(Pending.get("missing")):
-				View["missing_targets"] = Pending["missing"][:8]
+	InChain = {R["id"] for R in Cone}
+	Active = [I for I in Steps if I["id"] in InChain and I["state"] not in ("sealed","history")]
+	Pending = next((I for I in Active if I["id"]==Focus and I["state"] in ("revise","supply")),None)
+	Pending = Pending or next(iter(Active),None) or next((I for I in Steps if I["id"]==Focus),None)
+	if(Pending and Pending["state"]!="sealed"):
+		View.update(start=Pending["id"],state=Pending["state"],next=Pending["action"]+" · "+Pending["title"])
+		for K in ("successor","migrations","packet"):
+			if(K in Pending):
+				View[K] = Pending[K]
+		if(Pending.get("missing")):
+			View["missing_targets"] = Pending["missing"][:8]
 	return View
 
 
-def pending_return(Root, Rows, Focus):
-	"""An auxiliary check may be newer than the paper it was written to repair."""
-	Folder = ".research-state/lean-return"
-	Base = local(Root,Folder)
-	if(not Base.is_dir()):
-		return None
-	Index = {R["id"]:R for R in Rows if not R.get("aliasOf")}
-	Keys = [Focus] if Focus else [P.stem for P in Base.glob("*.json") if P.stem in Index]
-	Files = []
-	for Key in Keys:
-		if(Key in Index):
-			File = local(Root,Folder+"/"+Key+".json")
-			try:
-				Files.append((File.stat().st_mtime_ns,File))
-			except FileNotFoundError:
-				continue
-	for _,File in sorted(Files,reverse=True):
-		Raw = state.read_optional(File)
-		if(not Raw):
-			continue
-		Last = json.loads(Raw)
-		R = Index[File.stem]
-		if(Last["note"] and Last["note"]["claim"]==R["id"] and Last["statement"]==R["text"] and Last["proofs"]==sorted(
-			state.file_hash(local(Root,F["path"])) or "" for F in R["files"] if F["role"]=="proof")):
-			return Last["note"]
+def busy(Data):
+	Work = {Key:"paused" for Key in Data.get("suspended",{})}
+	Current = Data.get("current")
+	if(Current and Current.get("status") in ("checking","incomplete")):
+		Work[Current["claim"]] = "checking" if Current["status"]=="checking" else "retry"
+	return Work
 
 
-def brief(Root, Entries=(), *, Claim=None, Main=(), Checked=None, Rows=None):
+def brief(Root, Entries=(), *, Claim=None, Main=(), Checked=None, Rows=None, Cache=None):
 	"""Triage only; never execute a command or infer a verdict from project data."""
+	ForReader = Checked is not None
 	_, _, Data = progress(Root)
 	Report = {}
 	Paused = Data.get("suspended",{})
@@ -134,47 +113,84 @@ def brief(Root, Entries=(), *, Claim=None, Main=(), Checked=None, Rows=None):
 				and type(N.get("line")) is int and N["line"]>0 and N.get("question") in Questions][:8]
 	if(Rows is None):
 		Rows = manifest_rows(Root,"state/claims.json",1_000_000,"mathdesk/claims-v1","claims")
-	Uses = Counter(P for Row in Rows for P in Row.get("needs",[]))
-	Busy = {*Paused,(Data.get("current") or {}).get("claim")}
-	Candidates = [Row for Row in Rows if Row["kind"] in ("lemma","result","counterexample","method")
-		and not Row.get("aliasOf") and Row["id"] not in Busy and not fresh(Root,Data["checked"].get(Row["id"]))
-		and (Row.get("formal") or {}).get("coverage")!="full"]
-	if(Candidates):
-		Report["inspect_first"] = [dict(id=R["id"],title=R["title"][:140],used_by=Uses[R["id"]])
-			for R in sorted(Candidates,key=lambda R:-Uses[R["id"]])[:3]]
-	elif(not Rows):
-		# Hosts without a claim catalogue already supplied recent handoffs.
-		for Entry in Entries:
-			Note = Entry["note"]
-			if(Note["kind"] in ("lemma","reduction","counterexample") and Note["id"] not in Busy and not fresh(Root,Data["checked"].get(Note["id"]))):
-				Report["inspect_first"] = [dict(id=Note["id"],title=Note["topic"])]
-				break
 	if(Data.get("last")):
 		Report["last_checked_targets"] = Data["last"]
-		Waiting = [R["id"] for R in Rows if not R.get("formal") and not R.get("aliasOf")
-				and Data["checked"].get(R["id"],{}).get("status")=="checked_targets"]
-		if(Waiting):
-			Report["delivery"] = dict(pending=len(Waiting),claims=Waiting[:3],next="delivery --claim：核对本版清单，另行安排盲读和整篇比对。")
-	Ids = [R["id"] for R in Rows if R["kind"] in ("lemma","result","counterexample","method") and not R.get("aliasOf")]
+	Index = {R["id"]:R for R in Rows if R["kind"] in ("lemma","result","counterexample","method") and not R.get("aliasOf")}
+	Notes,Tips = {},{}
+	if(Rows):
+		import review_handoff
+		Notes = review_handoff.returns(Root,Rows,Cache)
+		Tips = review_handoff.hints(Root,Rows)
 	Current = (Data.get("current") or {}).get("claim")
-	Focus = Claim or (Current if Current in Ids else None)
-	Note = pending_return(Root,Rows,Focus)
-	if(Note):
-		Report["review_return"] = Note
-		Focus = Note["claim"]
-	Focus = Focus or next((K for K in (*Main,Data.get("last")) if K in Ids),None)
+	Busy = busy(Data)
+	Uses = Counter(P for Row in Rows for P in Row.get("needs",[]))
+	# A proof can have several locally checked lists. Count the manuscript once.
+	Checks = Data["checked"]
+	Proofs = {G["proof"] for G in Checks.values() if G.get("proof")}
+	Watch = [K for K,R in Index.items() if K in Notes or K in Tips or (not R.get("formal") and
+		(K in Checks or any(F["role"]=="proof" and F["path"] in Proofs for F in R.get("files",[]))))]
+	Focus = Claim or next((K for K in Notes if K in Index),None)
+	Focus = Focus or (Current if Current in Index else None) or next((K for K in Tips if K in Index),None)
+	Focus = Focus or next((K for K in (*Main,Data.get("last")) if K in Index),None)
 	if(not Focus):
-		Focus = next((R["id"] for R in Rows if R.get("formal") and R["id"] in Ids),None)
+		Focus = next((K for K,R in Index.items() if R.get("formal")),None)
+	if(Claim and not any(R["id"]==Claim for R in Rows)):
+		raise ValueError("unknown claim: "+Claim)
+	Requested = [Claim] if Claim else [*Watch,*(K for K in (Focus,) if K)]
+	Candidates = [R for K,R in Index.items() if K not in Busy and not fresh(Root,Checks.get(K))
+		and (R.get("formal") or {}).get("coverage")!="full"]
+	Candidates.sort(key=lambda R:-Uses[R["id"]])
+	# Include only proposed corrections related to this focus and the queue.
+	if(not Claim and Candidates):
+		Corrected = review_handoff.successors(Rows)
+		Requested += [R["id"] for R in Candidates if R["id"] in Corrected]
+	Steps = []
+	if(Requested):
+		import proof_delivery
+		Chosen = proof_delivery.related(Rows,Requested)
+		if(Checked is None):
+			Checked = proof_delivery.focused(Root,dict(schema="mathdesk/claims-v1",claims=Rows),Requested)
+		Steps = proof_delivery.plan(Root,Checked,Chosen,Checks,Catalog=Rows,Notes=Notes,Tips=Tips,Busy=Busy)["items"]
+	ByKey = {I["id"]:I for I in Steps}
+	if(ForReader):
+		Report["corrections"] = {K:I["successor"] for K,I in ByKey.items() if "successor" in I}
+	Sidelined = {K for K,I in ByKey.items() if I.get("successor") or I["state"] in ("sealed","reuse","blind_sent","paper_sent")}
+	if(Candidates):
+		Inspect = [R for R in Candidates if R["id"] not in Sidelined]
+		Inspect.sort(key=lambda R:0 if R["id"] in Notes else 1)
+		if(Inspect):
+			Report["inspect_first"] = [dict(id=R["id"],title=R["title"][:140],used_by=Uses[R["id"]]) for R in Inspect[:3]]
+	elif(not Rows):
+		for Entry in Entries:
+			Note = Entry["note"]
+			if(Note["kind"] in ("lemma","reduction","counterexample") and Note["id"] not in Busy and not fresh(Root,Checks.get(Note["id"]))):
+				Report["inspect_first"] = [dict(id=Note["id"],title=Note["topic"])]
+				break
+	Waiting = [I for I in Steps if I["id"] in Watch and I["state"] not in ("sealed","history")
+		and (I["id"] in Notes or I["id"] in Tips or I["state"]=="retry" or I.get("local"))]
+	if(Waiting and not Claim and not Current):
+		Focus = Waiting[0]["id"]
+	# Authors often run the check before the article is registered.
+	if(not Claim):
+		Bound = {F["path"] for R in Rows for F in R.get("files",[]) if F["role"]=="proof"}
+		Waiting += [dict(id=K,state="register",action="先登记本批证明、目标和直接前提")
+			for K,G in Checks.items() if K not in Index and G.get("request") and G.get("proof") not in Bound and fresh(Root,G)]
+	if(Waiting):
+		Report["delivery"] = dict(pending=len(Waiting),claims=[I["id"] for I in Waiting[:3]],
+			next=Waiting[0]["action"],state=Waiting[0]["state"])
+		if(ForReader):
+			Report["delivery"]["items"] = [{K:I[K] for K in ("id","state","action")} for I in Waiting]
 	if(Focus):
-		Row = next((R for R in Rows if R["id"]==Focus),None)
-		if(not Row):
-			raise ValueError("unknown claim: "+Focus)
+		Row = next(R for R in Rows if R["id"]==Focus)
 		Proofs = {F["path"] for F in Row.get("files",[]) if F["role"]=="proof"}
-		Batches = [dict(claim=K,count=G["count"],batch=G["batch"]) for K,G in Data["checked"].items()
-			if G.get("batch") and (G.get("proof") in Proofs or assembly_copy(Root,Row,G))]
-		if(Batches and Checked is None):
+		Batches = [dict(claim=K,count=G["count"],batch=G["batch"],**({"request":G["request"]} if G.get("request") else {})) for K,G in Checks.items()
+			if G.get("batch") and (G.get("proof") in Proofs and fresh(Root,G) or assembly_copy(Root,Row,G))]
+		if(Batches and not ForReader):
 			Report["check_inputs"] = Batches
-		Report["desk_now"] = desk_now(Root,Rows,Focus,Checked)
+		View = Report["desk_now"] = desk_now(Root,Rows,Focus,Checked,Steps)
+		Returned = next((K for K in (Focus,View.get("start")) if K in Notes and not ByKey.get(K,{}).get("successor")),None)
+		if(Returned):
+			Report["review_return"] = Notes[Returned]
 	return Report
 
 
@@ -187,14 +203,26 @@ def stamps(Root, Goal):
 	return {P.relative_to(Root).as_posix():P.stat().st_mtime_ns for P in Paths}
 
 
+def source_matches(Root, Goal):
+	Snapshot = Goal.get("isolated")
+	if(not Snapshot):
+		return True  # A pre-isolation record still uses its original stamps.
+	Project = local(Root,Goal["lean_project"]) if Goal.get("lean_project") else Root
+	return (state.file_hash(local(Root,Goal["targets"]))==Goal["target_list_sha256"]
+		and (not Goal.get("proof") or state.file_hash(local(Root,Goal["proof"]))==Goal["proof_sha256"])
+		and all(state.file_hash(local(Project,Path(K).as_posix()))==V for K,V in Snapshot["sources"].items())
+		and not any(local(Project,Path(K).as_posix()).is_file() for K in Snapshot["absent"]))
+
+
 def fresh(Root, Goal):
 	"""Fast negative filter for author checks, never evidence of a seal."""
 	try:
 		return bool(Goal and Goal.get("status")=="checked_targets" and Goal.get("inputs")
+			and source_matches(Root,Goal)
 			and all(local(Root,K).stat().st_mtime_ns==V or
 				(K==Goal.get("proof") and state.file_hash(local(Root,K))==Goal["proof_sha256"])
 				for K,V in Goal["inputs"].items()))
-	except (OSError,ValueError):
+	except (OSError,ValueError,KeyError,TypeError):
 		return False
 
 
@@ -254,6 +282,15 @@ def verifier():
 	return Plugins / "lean-verify/scripts/lean_develop.py"
 
 
+def summary(Goal):
+	"""Do not send the private dependency inventory back into every author turn."""
+	Answer = dict(Goal)
+	Scope = Answer.pop("isolated",None)
+	if(Scope):
+		Answer["isolated_sources"] = sum(K.endswith(".lean") for K in Scope["sources"])
+	return Answer
+
+
 def run(Root, Args):
 	Claim = require_text(Args.claim,"claim",72)
 	if(Args.suspend or Args.resume):
@@ -302,7 +339,7 @@ def run(Root, Args):
 			if(Data.get("last")==Claim):
 				del Data["last"]
 			if(not Args.output and fresh(Root,Current) and all(Current.get(K)==Goal.get(K) for K in (*Goal,"proof") if K!="attention")):
-				return Current
+				return summary(Current)
 		if(Current and any(Current.get(K)!=Goal.get(K) for K in (*Goal,"proof") if K!="attention")):
 			Reason = require_text(Args.revise,"--revise: explain the corrected target or proof",600)
 			Data.setdefault("revisions",[]).append(dict(previous=Current,reason=Reason))
@@ -332,28 +369,40 @@ def run(Root, Args):
 			"--output",str(Directory),"--lean",Args.lean,"--lake",Args.lake,"--timeout",str(Args.timeout)]
 		if(Args.direct):
 			Command.append("--direct")
-		Command += ["verify","--targets",str(Targets)]
+		Command += ["verify","--targets",str(Targets),"--isolate"]
 		Log = Directory / "verify.log"
 		with Log.open("wb") as Stream:
 			Process = subprocess.run(Command,stdout=Stream,stderr=subprocess.STDOUT,**state.hidden_child_options())
 		Passed = False
 		if(Process.returncode==0):
 			Result = json.loads(Log.read_bytes())
-			Passed = (Result.get("exact_root_passed") is True and Result["batch"]["current"] is True
-				and Result["target_list_sha256"]==Goal["target_list_sha256"] and Targets.read_bytes()==RawTargets
-				and Goal["inputs"]==stamps(Root,Goal)
-				and [R["id"] for R in Result["targets"] if R["exact_root_passed"] is True]==Ids
-				and (not Args.proof or state.file_hash(Proof)==Goal["proof_sha256"]))
+			if("isolated" in Result):
+				Goal["isolated"] = Result["isolated"]
+			try:
+				Passed = (Result.get("exact_root_passed") is True and Result["batch"]["current"] is True
+					and Result["target_list_sha256"]==Goal["target_list_sha256"] and Targets.read_bytes()==RawTargets
+					and Goal["inputs"]==stamps(Root,Goal) and source_matches(Root,Goal)
+					and [R["id"] for R in Result["targets"] if R["exact_root_passed"] is True]==Ids
+					and (not Args.proof or state.file_hash(Proof)==Goal["proof_sha256"]))
+			except (OSError,ValueError) as Error:
+				Goal["input_error"] = str(Error)
 		Goal.update(status="checked_targets" if Passed else "incomplete",at=state.utc_now())
 		if(Passed):
 			# A pointer back to verify.log's checked declarations, never a submission.
 			if(all(isinstance(T.get("axioms"),list) for T in Result["targets"])):
 				Goal["declarations"] = [{K:T[K] for K in ("id","declaration","axioms","manifest_sha256")} for T in Result["targets"]]
 			Goal["batch"] = str(Directory / "development-result.json")
+			import review_handoff
+			try:
+				Handoff = review_handoff.enqueue(Directory,Goal,getattr(Args,"host_tools",None))
+				Goal["request"] = Handoff["request"]
+			except (OSError,ValueError) as Error:
+				Handoff = dict(error=str(Error))
 			Data["checked"][Claim] = Data.pop("current")
 			Data["last"] = Claim
 		state.atomic_write(Pathname,state.json_bytes(Data),Started)
-		Answer = dict(Goal,log=str(Log))
+		Answer = dict(summary(Goal),log=str(Log))
 		if(Passed):
-			Answer["next"] = "仅核验本批声明。登记后用 delivery --claim 准备整篇独审；暂不交付可继续研究。"
+			Answer["handoff"] = Handoff
+			Answer["next"] = ("已加入本机独审交接。" if "request" in Handoff else "交接文件未写入，请核对核验目录。")+"登记后用 delivery --claim 核对原件与前提；可并行研究。"
 		return Answer

@@ -59,16 +59,34 @@ export function ProgressNotes({api}:{api:Actions}){
 
 export function CheckQueue({api}:{api:Actions}){
 	const {lean,research}=api.data
-	const now=lean?.desk_now,back=lean?.review_return,chain=now?.chain,current=lean?.current
+	const now=lean?.desk_now,back=lean?.review_return,chain=now?.chain,current=lean?.current,queue=lean?.delivery
+	const proofs=back&&api.data.claims.find(c=>c.id===back.claim)?.files.filter(f=>f.role==="proof"&&f.state==="same")
+	const replaced=Object.entries(lean?.corrections||{})
+	const [expanded,expand]=useState(false)
 	const totals=chain&&[chain.strict&&chain.strict+" 项严格核验",chain.external&&chain.external+" 项依赖外引",
 		chain.needs_check&&chain.needs_check+" 项待核对"].filter(Boolean).join("，")
 	return <>
-		{back&&<div className="open-question"><small>{back.verdict==="INCOMPLETE"?"待补证":"需修改"} · 审阅意见</small>　<Claim api={api} id={back.claim}/>
+		{queue?.items?.length?<section className="handoff-list">
+			<div className="bar"><h3>复核交接 <small>{queue.pending} 项</small></h3>
+				{queue.items.length>3&&<button className="link" onClick={()=>expand(!expanded)}>{expanded?"收起":"查看全部"}</button>}
+			</div>
+			{(expanded?queue.items:queue.items.slice(0,3)).map(item=><div className="handoff-item" key={item.id}>
+				<span><Claim api={api} id={item.id}/></span>
+				<strong>{item.action}</strong>
+				{back?.claim===item.id&&<details>
+					<summary>{back.verdict==="INCOMPLETE"?"查看待补材料":"查看退修意见摘要"}</summary>
+					<p>{back.reason}</p>
+					{proofs?.length===1&&<button className="link" onClick={()=>api.open(proofs[0].path)}>对照送审原稿 <ArrowUpRight/></button>}
+				</details>}
+			</div>)}
+		</section>:back&&<div className="open-question"><small>{back.verdict==="INCOMPLETE"?"待补证":"需修改"} · 审阅意见</small>　<Claim api={api} id={back.claim}/>
 			<p>{back.reason}</p></div>}
-		{now&&<details className="paper-row" open={!!now.inspect}>
+		{now&&<details className="paper-row" open={!!now.inspect||!!now.next}>
 			<summary>本次复用核对 · {api.data.reading[now.focus]?.title||now.focus}</summary>
 			{chain&&<p>本次核对{chain.total>1?"本项及 "+(chain.total-1)+" 项前提":"本项"}：{totals}。</p>}
-			{now.next&&<p>{now.next}{now.missing_targets?.length?"："+now.missing_targets.join("、"):""}</p>}
+			{now.next&&(!queue||queue.claims[0]!==now.start||queue.state!==now.state)&&<p>{now.next}{now.missing_targets?.length?"："+now.missing_targets.join("、"):""}</p>}
+			{Object.entries(now.migrations||{}).map(([key,to])=><p key={key}>
+				<Claim api={api} id={key}/> 的后继版本：<Claim api={api} id={to}/>。请逐项核对引用。</p>)}
 			<small>与登记版本一致的原件数 / 应有原件数。复核只覆盖各命题所列的范围。</small>
 			{Object.entries(now.closure).map(([k,item])=>{
 				const row=api.data.claims.find(c=>c.id===k)
@@ -94,6 +112,9 @@ export function CheckQueue({api}:{api:Actions}){
 		{lean?.suspended?.map(s=><div className="open-question" key={s.claim}>
 			<small>暂缓 · {s.kind==="math"?"数学缺口":"工具受阻"}</small>　<Claim api={api} id={s.claim}/>
 			<Markdown text={s.reason+"　**恢复条件**　"+s.until}/></div>)}
+		{!!replaced.length&&<details className="paper-row"><summary>已有核验后继的原稿 · {replaced.length}</summary>
+			<p>原稿保留自己的复核等级。引用方核对过声明后，再换用新版。</p>
+			{replaced.map(([key,to])=><div className="bar" key={key}><Claim api={api} id={key}/> → <Claim api={api} id={to}/></div>)}</details>}
 		{!!lean?.debt.length&&<details className="paper-row"><summary>待整项核验 · {lean.debt.length}　<small>按直接引用次数排列</small></summary>
 			{lean.debt.map(d=><div className="bar" key={d.id}><Claim api={api} id={d.id}/><small>{d.uses} 项使用</small></div>)}</details>}
 	</>

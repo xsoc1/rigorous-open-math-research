@@ -5,16 +5,16 @@ import type {Config,Item} from "./board"
 import {AppendixButton,Tier} from "./evidence"
 import "./review-status.css"
 
-type Step={state:string,action:string,blocked:string[],parts:string[],listed:number,
+type Step={state:string,action:string,blocked:string[],parts:string[],listed:number,successor?:string,migrations?:Record<string,string>,
 	unbound?:string[],invalid?:string[],conflicts?:string[],missing?:string[]}
 type Idea={text:string,credit:RouteCredit,reduction:Reduction,test?:string,submitter?:string,at?:string,url?:string}
 type Proof=Pick<Claim,"id"|"title"|"issues"|"check">&{delivery?:Step,proposal?:Idea,
 	inventory?:{listed:number,unlisted:string[],conflicts:string[],invalid:string[]}}
-type Record={key:string,rows?:Proof[],problem?:string}
+type ReviewStatus={key:string,rows?:Proof[],problem?:string}
 
 export function useProofStatus(root:string,config:Config|null,item?:Item)
 {
-	const [record,show]=useState<Record>(),[retry,refresh]=useState(0)
+	const [record,show]=useState<ReviewStatus>(),[retry,refresh]=useState(0)
 	const key=JSON.stringify([root,config,item?.number,item?.headRefOid,item?.baseRefOid,retry])
 	useEffect(()=>{
 		if(!config||item?.__typename!=="PullRequest")return
@@ -65,16 +65,17 @@ function Preparation({api,rows,head,repo,busy,prepare,open}:PanelProps&{rows:Pro
 	const visible=target?rows.filter(r=>r.id===target):all?rows:rows.slice(0,3)
 	const dependencies=(row:Proof)=>{
 		const step=row.delivery!
-		const parents=step.state==="reuse"?step.parts:step.blocked
+		const parents=step.successor?[step.successor]:step.state==="migrate"?[...new Set(Object.values(step.migrations||{}))]:
+			step.state==="reuse"?step.parts:step.state==="wait"?step.blocked:[]
 		if(!parents.length)return step.action
-		return <>{step.state==="reuse"?"复用原稿":"等待前提"}：{parents.map((k,i)=><span key={k}>
+		return <>{step.state==="reuse"?"复用原稿":step.state==="wait"?"等待前提":step.action}：{parents.map((k,i)=><span key={k}>
 			{i>0?"、":""}{titles.has(k)?<button className="link" onClick={()=>focus(k)}>{titles.get(k)}</button>:api.data.reading[k]?.title||k}
 		</span>)}</>
 	}
 	return <>
 		<div className="pr-status-tools">
 		{inventory&&work.length>0&&<div className="pr-tally">
-			<span>整篇 Lean 复核 <b>{complete} / {work.length}</b></span>
+			<span>有完整 Lean 依据的登记 <b>{complete} / {work.length}</b></span>
 			{!!inventory.listed&&<span>已登记 {inventory.listed} 条目标</span>}
 			{!!inventory.unlisted.length&&<span className="pr-unknown">另有 {inventory.unlisted.length} 条待确认</span>}
 			{!!(inventory.invalid.length||inventory.conflicts.length)&&<span className="pr-unknown">请核对冲突或无法读取的目标</span>}

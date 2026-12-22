@@ -224,6 +224,14 @@ needs its original directory, bind its byte-identical copy there as a source;
 do not edit the reviewed text to repair a path. No chat or dispatch transcript
 is part of this handoff.
 
+On a registered submission, the local queue tracks preparation separately
+from review and mathematical grade. Use MathDesk's `reviewer dispatch` and
+`reviewer receive` with actual tool results, then `submission review`,
+`submission receive` and `seal --desk`. A capability hint, a queued handoff or
+an author batch cannot stand in for a review. Reusing blind readback requires
+the same authors, ordered obligations, relative input paths, roles and bytes.
+Retain the rejected version and have the revised paper compared independently.
+
 Both return a short status; on failure stop at `BLOCKED`. Deliver only
 the new directory: read `README.md` and `LEAN.json` for the
 claim map, formal types, checked versions, reviews and premises. The

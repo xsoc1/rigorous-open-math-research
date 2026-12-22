@@ -218,6 +218,17 @@ python scripts/lean_develop.py --project PROJECT --output EVIDENCE \
   --lean LEAN --lake LAKE --direct --timeout 300 verify --targets TARGETS_JSON
 ```
 
+MathDesk's `lean --output` automatically requests `verify --isolate`. The low-level
+`verify` command retains its whole-project default. With `--isolate`, keep the
+fresh output directory: `source/` contains the targets, their recursively
+parsed local imports and Lean configuration. Lake dependencies stay in the
+original cache. Relative path packages use a bound, private Lake override
+pointing to their original directories, leaving the manifest byte-identical.
+No unverified project module replaces a local source build.
+The original target list, configuration and source files are bound as well as
+the copied inputs. If a previously external import gains a local source,
+recheck it. Concurrent work on an unrelated experiment is not a proof input.
+
 `--target-id` selects one declared root. Missing IDs, empty lists and absent
 expected types are rejected. Every selected root invokes `verify_lean_project`
 and then `lean_evidence`; the combined exit is nonzero for any incomplete root.

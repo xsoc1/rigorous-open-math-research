@@ -213,6 +213,16 @@ delivery --project P --claim UniqueZero --prepare review-unique
 
 ## 从作者核验到独审
 
+用 `brief --claim T` 看同版下一步. 退修提示指向受影响的原件; 核对过的后继版不替旧版背书. `history` 供追溯, `migrate` 要求逐项比较引用, 不能批量改写 `needs`. 所有旧稿和未迁移前提仍接受原有 CI 检查.
+
+**交给谁?** 若宿主提供工具清单, 设置会话环境变量 `MATHDESK_HOST_TOOLS` 为可见的派发和回传工具名, 用逗号分隔. 也可在 `info`、`brief`、`delivery`、`lean` 或 `assemble` 单次传 `--host-tools`. 只传名称, 不传会话或凭据.
+
+- `native`: 按 `review_host` 的适配器及独立上下文设置派发. 必须保留真实工具回执.
+- `witness`: 外部宿主须能见证全新、只读、无作者上下文的独立会话及完整回传. 用 [外部见证协议](agent-review.md#正式盲读与比对). 只有继承上下文的子代理不适用.
+- `coordinator`: 能力未知或不可用. 保留本机任务, 由协调者接手. 不以自查代替, 不因等待暂停独立探索.
+
+成功批次旁的 `review-request.json` 是本机交接索引. 在同一工作区可用 `delivery --project P --claim T --prepare review-T --input 请求文件` 复核并准备本稿. 只从当前有效的本机批次取证; 如缺事实或定位, 按下文改用补充表. 按稿件汇总的 `lean.delivery` 随接续读取; 未登记先绑定, 不必手抄队列. 不上传索引和私有运行目录. 用同一工作区里的 `submission` 和 `reviewer` 处理实际任务, 区分待派发、已派发、待比对、待封装和待绑定. 若转到另一台机器, 先核对原件和批次, 本机状态不随 Git 迁移. 交接不调用模型、上传稿件或授予等级.
+
 新稿先看 `MathDesk.exe --cli delivery --project P --base origin/main`. 只看一项时改用
 `--claim T`. 独立插件用 `python scripts/math_harness.py delivery` 加相同参数.
 `pr` 只预检分支和公开范围. `ci` 才检查本次交付的完整依据.
@@ -270,7 +280,8 @@ python scripts/math_harness.py lean --project P --claim leftZero --targets targe
 - 省略 `--output` 只固定目标, 不启动编译器. 指定项目外的证据目录后才对
   **可信工程**调用配套 lean-verify 的 `verify`. 可传 `--lean`, `--lake`,
   `--timeout`; 已有预编译依赖时可加 `--direct`. 不通过 MCP 执行代码.
-- `brief` 的 `lean.current` 优先. 若中断, 先据运行 ID 查证据目录和实际任务,
+- `lean --output` 按 Lean 解析出的本地导入递归建立批次专用 `source/`. 保留证据目录和原工作区. 无关试验可以同时编辑, 实际引用的源码、配置、声明清单和正文均须保持一致. 变更后核对新版, 不复用已失效批次. 未声明的外部文件不能作为证明依据.
+- 有正在执行的 `lean.current` 时先核对它. 若中断, 先据运行 ID 查证据目录和实际任务,
   不盲目重跑. 若状态仍是 checking, 确认原任务已停止后用 `--revise` 写明处理依据.
   修正未通过的证明脚本后重用命令, 历次输出分目录保留. 更正目标或原文
   须用 `--revise "更正原因"`, 不得删减原假设或把缺口列为公理以求通过.

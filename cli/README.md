@@ -20,6 +20,12 @@ Windows 也可从解压目录使用 `mathdesk.cmd` (需 Python 启动器); 在 L
 
 [完整命令与数据格式](plugins/math-research-workflow/skills/math-research-workflow/references/harness.md) · [独审与封装](plugins/lean-verify/skills/lean-verify/references/v2-submission.md) · [工作流入口](agent/mathdesk/skills/mathdesk/SKILL.md)
 
+### 在验证时继续研究
+
+`lean --output` 自动隔离本批的 Lean 源码和本地导入, 并绑定原件. 通过后在本机排队, 用 `brief --project P --compact` 接续. 有同版退修先处理退修, 需要迁移引用时先核对新旧声明.
+
+宿主可把当前可见的委派和回传工具名用逗号分隔写入 `MATHDESK_HOST_TOOLS`, 用 `mathdesk info` 查看建议. 不提供清单时默认交协调者; 只有克隆作者会话的工具不能独审. [核对下一步和交接方式](plugins/math-research-workflow/skills/math-research-workflow/references/harness.md#从作者核验到独审)
+
 ## For a headless host
 
 Use a trusted copy of `python3 -I -B -X utf8 cli/mathdesk.py` or `sh ./mathdesk`. Run `brief --project P --compact` to resume and `guide` for the optional agent handoff. Use `--help` with any command. No GUI, local server or model is required. Install Git for new projects, PyYAML for YAML tools and the project's pinned Lean environment for formal work. The CLI uses the same evidence rules as the desktop.

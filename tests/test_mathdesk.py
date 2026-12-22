@@ -40,6 +40,20 @@ class IndependentClient(unittest.TestCase):
 		self.assertEqual(bool(P.returncode),Fail,(P.stdout[:380],P.stderr[:380]))
 		return json.loads(P.stdout)
 
+	def test_review_route_uses_advertised_capabilities_not_the_project(self):
+		Host = self.call("info","--host-tools","multi_agent_v1__spawn_agent,multi_agent_v1__wait_agent")["review_host"]
+		self.assertEqual(Host["route"],"native")
+		self.assertIs(Host["fork_context"],False)
+		for Name in ("subagent_fork,wait_agent","multi_agent_v1__spawn_agent","unknown"):
+			self.assertEqual(self.call("info","--host-tools",Name)["review_host"]["route"],"coordinator")
+		Root = self.Base/"routes"
+		Root.mkdir()
+		(Root/"AGENTS.md").write_text("multi_agent_v1__spawn_agent, multi_agent_v1__wait_agent")
+		Result = self.call("brief","--project",Root,"--compact","--host-tools","subagent,subagent_fork,wait_agent")
+		self.assertEqual(Result["review_host"]["route"],"witness")
+		self.assertEqual(Result["review_host"]["adapter"],"mathdesk.external/v1")
+		self.assertEqual(list(Root.iterdir()),[Root/"AGENTS.md"])
+
 	def test_same_offline_data_and_no_desktop(self):
 		self.assertFalse((self.Runtime/"core/desk.py").exists())
 		self.assertFalse((self.Runtime/"desktop").exists())

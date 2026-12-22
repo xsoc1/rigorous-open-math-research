@@ -4,6 +4,7 @@ from graphlib import CycleError, TopologicalSorter
 from pathlib import Path
 
 import agent_review as review
+import review_handoff
 from agent_review import ensure, parse
 from reading_materials import local
 from result_record import target_lists, target_name, unlisted_targets
@@ -71,21 +72,41 @@ def batches(Root, Row, Checked):
 		or lean_step.assembly_copy(Root,Row,B))]
 
 
-def plan(Root, Rows, Keys, Checked=None):
-	"""Sort independent work before dependants; part waits for its owner, never becomes a proof edge."""
+# Evidence and the editor's next action are separate. This table is shared by
+# the local queue, focused CLI queries, the reader and PR preparation.
+STEP.update(review_handoff.PHASES,history="已有核验后继，保留原稿供追溯",migrate="先按实际声明核对迁移",
+	checking="核对进行中的核验批次",paused="按暂停记录核对恢复条件",retry="先检查上次未完成的核验")
+ORDER = ("files","revise","supply","bind","seal","compare","paper","blind","checking","retry",
+	"targets","checked","prepare","migrate","author","reuse","wait","blind_sent","paper_sent","paused","history","sealed")
+
+
+def rank(Item):
+	return ORDER.index(Item["state"]),Item["level"],-Item["uses"],Item["id"]
+
+
+def plan(Root, Rows, Keys, Checked=None, *, Catalog=None, Notes=None, Tips=None, Busy=None):
+	"""Derive only. Corrections never certify a predecessor or change its proof edges."""
 	Index = {R["id"]:R for R in Rows}
+	Records = Catalog if Catalog is not None else Rows
+	if(Notes is None):
+		Notes = review_handoff.returns(Root,Rows)
+	if(Tips is None):
+		Tips = review_handoff.hints(Root,Rows)
+	Busy = Busy or {}
+	Eligible = {K for K,R in Index.items() if K not in Notes and "check" in R and sealed(R)}
+	Superseded = review_handoff.replacements(Records,Eligible)
 	Scope = [Index[K] for K in dict.fromkeys(Keys) if K in Index and Index[K]["kind"] in review.review_evidence.DELIVERABLE]
 	Found,Extras,Invalid,Targets,Conflicts = inventory(Root,Scope)
 	Owners = {R["id"]:[L["id"] for L in R.get("links",[]) if L["type"]=="part"] for R in Scope}
 	Graph = {R["id"]:set(R["needs"]) for R in Scope}
-	Users = Counter(K for R in Rows for K in R["needs"])
+	Users = Counter(K for R in Records if R["id"] not in Superseded and R["kind"]!="withdrawn" for K in R.get("needs",[]))
 	try:
 		Order = list(TopologicalSorter(Graph).static_order())
 	except CycleError as E:
 		raise ValueError("先核对循环引用: "+" → ".join(E.args[1])) from E
 	Depth = {}
 	for K in Order:
-		Depth[K] = 1+max((Depth[N] for N in Graph.get(K,()) if N in Graph and not sealed(Index[N])),default=0)
+		Depth[K] = 1+max((Depth[N] for N in Graph.get(K,()) if N in Graph and N not in Eligible),default=0)
 	Items,Listed = [],set()
 	for Row in Scope:
 		Key = Row["id"]
@@ -97,19 +118,27 @@ def plan(Root, Rows, Keys, Checked=None):
 		Missing = sorted(set().union(*(Found.get(N,()) for N in Unbound)) - Ids)
 		Problems = sorted((Paths|Unbound) & Invalid.keys())
 		Clash = sorted((Ids|set(Missing)) & Conflicts)
-		Needs = [N for N in Row["needs"] if N not in Index or not sealed(Index[N])]
+		Needs = [N for N in Row["needs"] if N not in Eligible]
 		Parent = Owners[Key]
-		Ready = sealed(Row)
 		Proof = next((F["path"] for F in Row["files"] if F["role"]=="proof"),None)
-		if(Ready):
-			State = "sealed"
-		elif(Row["issues"] or Row["check"]["code"]=="stale" or Row["check"]["appendix"]["missing"]
+		Moves = {N:Superseded[N] for N in Row["needs"] if N in Superseded}
+		if(Row["issues"] or Row["check"]["code"]=="stale" or Row["check"]["appendix"]["missing"]
 			or any(F["state"] not in ("same","unbound") for F in Row["files"])):
 			State = "files"
+		elif(Key in Eligible):
+			State = "sealed"
+		elif(Key in Superseded):
+			State = "migrate" if Users[Key] else "history"
+		elif(Key in Notes):
+			State = "supply" if Notes[Key]["verdict"]=="INCOMPLETE" else "revise"
+		elif(Key in Busy):
+			State = Busy[Key]
 		elif(Parent):
 			State = "reuse"
 		elif(Problems or Unbound or Clash):
 			State = "targets"
+		elif(Moves):
+			State = "migrate"
 		elif(Needs):
 			State = "wait"
 		elif(Key not in Ids or not Proof or not Row["text"].strip() or not Row.get("author_ids") or not Row.get("binding") or Row.get("gap")
@@ -117,30 +146,56 @@ def plan(Root, Rows, Keys, Checked=None):
 			or not any(F["role"]=="lean" for F in Row["files"])):
 			State = "author"
 		else:
-			State = "prepare"
+			State = Tips.get(Key,{}).get("phase","prepare")
 		Item = dict(id=Key,title=Row["title"],state=State,action=STEP[State],level=Depth[Key],
 			uses=Users[Key],listed=len(Ids),blocked=Needs,parts=Parent)
+		if(Key in Superseded):
+			Item["successor"] = Superseded[Key]
+		if(Moves):
+			Item["migrations"] = Moves
+		if(Key in Notes):
+			Item["return"] = Notes[Key]
+		if(State in review_handoff.PHASES and Key in Tips):
+			Item["packet"] = Tips[Key]["packet"]
 		if(Problems or Unbound or Clash):
 			Item.update(unbound=sorted(Unbound),missing=Missing,invalid=Problems,conflicts=Clash)
-		if(Checked and not Ready):
+		if(Checked and Key not in Eligible):
 			Matches = batches(Root,Row,Checked)
+			Stale = any(B.get("isolated") and B.get("targets") in Paths and B.get("proof")==Proof
+				and B not in Matches for B in Checked.values())
 			Count = len({D["id"] for B in Matches for D in B.get("declarations",[])
 				if D["id"] in Ids and Targets[D["id"]]["declaration"]==D.get("declaration")})
 			if(Count):
 				Item["local"] = Count
 				if(Count==len(Ids) and State=="prepare"):
 					Item.update(state="checked",action=STEP["checked"])
+			if(Stale and Count<len(Ids) and State in ("prepare","blind","blind_sent","compare","paper","paper_sent","seal","bind")):
+				Item.update(state="retry",action="本机核验输入已变化，请重核受影响的目标")
 		Items.append(Item)
-	Rank = ["checked","prepare","targets","files","author","reuse","wait","sealed"]
-	Items.sort(key=lambda I:(Rank.index(I["state"]),I["level"],-I["uses"],I["id"]))
+	Items.sort(key=rank)
 	return dict(items=Items,listed=len(Listed),unlisted=sorted(Targets.keys()-Listed),conflicts=sorted(Conflicts),
 		invalid=sorted(Invalid),papers=len({F["path"] for R in Scope for F in R["files"] if F["role"]=="proof"}))
 
 
+def related(Records, Keys):
+	"""Include correction targets needed for triage, not the whole library."""
+	Index = {R["id"]:R for R in Records}
+	Branches = review_handoff.successors(Records)
+	Seen, Pending = set(),list(Keys)
+	while(Pending):
+		Key = Pending.pop()
+		if(Key in Seen or Key not in Index):
+			continue
+		Seen.add(Key)
+		Pending.extend(Index[Key].get("needs",[]))
+		Pending.extend(Branches.get(Key,()))
+	return list(Seen)
+
+
 def focused(Root, Data, Keys):
-	Rows = review.results.checked_rows(Root,Data,Keys)
-	# checked_rows removes reading links outside the proof cone. Read ownership from the catalogue.
 	Original = {R["id"]:R for R in Data["claims"]}
+	Selected = related(Data["claims"],Keys)
+	Rows = review.results.checked_rows(Root,Data,list(dict.fromkeys([*Keys,*Selected])))
 	for Row in Rows:
 		Row["links"] = Original[Row["id"]].get("links",[])
 	return Rows
@@ -253,8 +308,11 @@ def run(Root, Args):
 		Keys = [Args.claim] if Args.claim else [R["id"] for R in Data["claims"]
 			if R["kind"] in review.review_evidence.DELIVERABLE and not R.get("aliasOf")]
 	Rows = focused(Root,Data,Keys)
-	Progress = lean_step.progress(Root)[2]["checked"]
-	Report = plan(Root,Rows,Keys,Progress)
+	DataState = lean_step.progress(Root)[2]
+	Progress = DataState["checked"]
+	Notes = review_handoff.returns(Root,Rows,review.registered_workspace(Root))
+	Report = plan(Root,Rows,Keys,Progress,Catalog=Data["claims"],Notes=Notes,Busy=lean_step.busy(DataState))
+	Report["review_host"] = review_handoff.capability(getattr(Args,"host_tools",None))
 	ensure(not Args.input or Args.prepare,"--input 仅供 --prepare 使用")
 	if(Args.prepare):
 		ensure(Args.claim and len(Report["items"])==1,"一次准备一份稿件，请指定 --claim")
@@ -262,6 +320,12 @@ def run(Root, Args):
 		ensure(Item["state"] in ("prepare","checked"),Item["action"]+": "+Args.claim)
 		Row = next(R for R in Rows if R["id"]==Args.claim)
 		Options = parse(review.read(Args.input,1_000_000)) if Args.input else {}
+		if(isinstance(Options,dict) and Options.get("schema")=="mathdesk/review-request-v1"):
+			# Never accept batch locations or a verdict from a handoff. Resolve
+			# all current batches through the receiving project's own checks.
+			ensure(any(B.get("request") and review_handoff.request(B)==Options for B in batches(Root,Row,Progress)),
+				"交接与本机当前核验批次不符，请核对原件")
+			Options = {}
 		if("batches" not in Options):
 			# Only suggest local receipts already recorded outside the candidate tree.
 			Refs = []

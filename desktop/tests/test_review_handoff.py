@@ -218,6 +218,78 @@ class Collaboration(unittest.TestCase):
 		self.git("add","--","A.lean","targets.json","extra-targets.json")
 		self.Head = self.commit("author")
 
+	def test_return_overrides_preparation_everywhere_and_expires_on_change(self):
+		import project_view
+		self.targets(True)
+		Folder = self.Root/".research-state/lean-return"
+		Folder.mkdir(parents=True)
+		Feedback = dict(note=dict(claim="A",reason="state the domain",verdict="CHANGES_REQUIRED",packet="a"*12),
+			statement=self.Row["text"],proofs=[review.state.file_hash(self.Paper)])
+		(Folder/"A.json").write_bytes(review.state.json_bytes(Feedback))
+		Query = self.pull()
+		def check():
+			return harness.execute_scoped(harness.parser()[0].parse_args(
+				["delivery","--project",str(self.Root),"--claim","A"]))["delivery"]["items"][0]
+		Advice = check()
+		self.assertEqual(Advice["state"],"revise")
+		for View in [harness.brief(self.Root),project_view.read(self.Root)]:
+			self.assertEqual(View["lean"]["desk_now"]["state"],Advice["state"])
+			self.assertIn(Advice["action"],View["lean"]["desk_now"]["next"])
+			self.assertEqual(View["lean"]["review_return"],Feedback["note"])
+		with patch.object(board,"verify",return_value=self.Info):
+			Row = snapshot.status(self.Root,self.Config,Query)[0]
+			self.assertEqual(Row["delivery"]["state"],"revise")
+			self.assertEqual(Row["check"]["tier"],"unreviewed")
+			with self.assertRaisesRegex(ValueError,"仅选择"):
+				snapshot.status(self.Root,self.Config,Query,{"A":{}})
+		self.Paper.write_text("Changed version")
+		self.assertEqual(check()["state"],"files")
+		self.assertNotIn("review_return",harness.brief(self.Root)["lean"])
+
+	def test_queue_progress_is_version_bound_and_never_confers_approval(self):
+		import review_handoff as flow
+		self.targets(True)
+		Plan = dict(catalog="repo")
+		def current():
+			Data = harness.brief(self.Root)["lean"]
+			self.assertEqual(Data["desk_now"]["chain"]["strict"],0)
+			return Data["desk_now"]["state"]
+		Blind,Paper = "a"*64,"b"*64
+		def dispatch(Packet):
+			flow.notify(self.Dir,"dispatch",{},"packets/"+Packet+"/packet.json")
+		def receive(Packet,Kind):
+			Event = dict(verdict="APPROVED",kind=Kind,packet_sha256=Packet)
+			flow.notify(self.Dir,"receive",Event)
+			self.assertNotIn("handoff_warning",Event)
+		flow.remember(self.Dir,Plan,"A",Blind,"blind")
+		dispatch(Blind)
+		self.assertEqual(current(),"blind_sent")
+		receive(Blind,"formal-readback")
+		self.assertEqual(current(),"compare")
+		flow.remember(self.Dir,Plan,"A",Paper,"paper")
+		dispatch(Paper)
+		receive(Blind,"formal-readback")
+		self.assertEqual(current(),"paper_sent")
+		receive(Paper,"mathematics")
+		self.assertEqual(current(),"seal")
+		flow.remember(self.Dir,Plan,"A",Paper,"bind")
+		self.assertEqual(current(),"bind")
+		self.assertEqual(review.results.evidence(self.Root,review.claims(self.Root),"A")["A"]["tier"],"unreviewed")
+		self.Paper.write_text("The version under review has changed.")
+		self.assertEqual(current(),"files")
+
+	def test_successor_is_a_migration_hint_not_a_new_grade(self):
+		import review_handoff
+		def row(Key,*Parents):
+			return dict(id=Key,kind="lemma",links=[dict(id=P,type="corrects") for P in Parents])
+		Rows = [row("A"),row("B","A"),row("C","B")]
+		self.assertEqual(review_handoff.replacements(Rows,{"C"}),{"A":"C","B":"C"})
+		self.assertFalse(review_handoff.replacements(Rows,set()))
+		self.assertNotIn("A",review_handoff.replacements(Rows+[row("D","A")],{"C","D"}))
+		self.assertFalse(review_handoff.replacements([row("A","B"),row("B","A")],{"B"}))
+		Rows.append(dict(id="example",kind="counterexample",links=[dict(type="refutes",id="C")]))
+		self.assertFalse(review_handoff.replacements(Rows,{"C"}))
+
 	def test_supplement_requires_registration_for_formal_review(self):
 		self.targets()
 		Query = self.pull()

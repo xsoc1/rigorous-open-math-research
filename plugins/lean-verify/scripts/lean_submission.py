@@ -233,10 +233,15 @@ def batch_roots(Project, Plan, Review):
 
 
 def check_batch_contract(Root, Pin, Key, Contract, Receipt):
-	from lean_develop import load_targets
+	from lean_develop import bind_sources, load_targets, source_bindings
 	PathName, Digest, ManifestDigest = Pin
 	[(_, Expected, _)], Current = load_targets(Root, PathName, Key)
-	Expected["input_file_hashes"] = {**Expected.get("input_file_hashes",{}), str(PathName):Digest}
+	if("isolation" in Contract):
+		from lean_runtime import source_snapshot
+		_, Bindings = source_bindings(Contract["isolation"],Root,source_snapshot(Root))
+		bind_sources(Expected,Contract["isolation"],Bindings)
+	require(Expected.setdefault("input_file_hashes",{}).setdefault(str(PathName),Digest)==Digest,
+		"conflicting binding for the original target list")
 	require(Digest==Current and Receipt["manifest_sha256"]==ManifestDigest and Receipt["exact_root_passed"]
 		and Contract==Expected, "batch target does not match its original contract: "+Key)
 
@@ -361,6 +366,13 @@ def prepare_inputs(Project, PlanFile, Review, Preview=False):
 		PathName = Review.bound_path(Project, Manifest)
 		Extra = [Trace] if "catalog" in Plan and Goal else []
 		View, Scope, Record, Source, Inputs, RunDir = checked_target(PathName, IsCitation, *Extra)
+		Isolation = (Record.get("contract") or {}).get("isolation")
+		if(Isolation):
+			from lean_develop import check_absent
+			check_absent(Isolation)
+			if(Pins):
+				for Absent in Isolation["absent"]:
+					Before[str(Path(Isolation["root"])/Absent)] = None
 		if(Pins):
 			require(Before.get(str(PathName))==Record["manifest_sha256"] and Snapshots.setdefault(Scope[0],Inputs)==Inputs,
 				"inconsistent source or manifest while combining batches")
@@ -509,6 +521,21 @@ def coverage_page(Summary, Lang):
 	return ("\n".join(Lines) + "\n").encode("utf-8")
 
 
+def handoff(Project, Plan, Summary, Packet, Phase, Result):
+	"""Only the current, explicitly prepared catalog item gets a local next step."""
+	if("catalog_goal" not in Summary):
+		return Result
+	try:
+		workflow()
+		import review_handoff
+		Tip = review_handoff.remember(Project,Plan,Summary["catalog_goal"],Packet,Phase)
+		if(Tip and Phase in ("blind","paper")):
+			Result["handoff"] = dict(phase=Tip["phase"],**review_handoff.capability())
+	except (OSError,ValueError,TypeError,AttributeError,KeyError) as Error:
+		Result["handoff_warning"] = str(Error)
+	return Result
+
+
 def receive_comparison(Args, Review):
 	"""Capture an actual reviewer completion; the note has no role in sealing."""
 	Project = Args.project.resolve()
@@ -524,7 +551,8 @@ def receive_comparison(Args, Review):
 		Wire = workflow()
 		Root,Data = catalogue(Project,Plan,Wire)
 		Key = Summary["catalog_goal"]
-		require(any(R["id"]==Key for R in Wire.results.records(Data)),"unknown catalogue goal")
+		Row = next((R for R in Wire.results.records(Data) if R["id"]==Key),None)
+		require(Row,"unknown catalogue goal")
 		Target = Summary["roots"][Key]
 		Note = Wire.return_note(Review.read_json(Folder/"report.json"),Key)
 		# This is a local draft hint only; do not modify the ledger, bindings, grades or tracked files.
@@ -532,13 +560,16 @@ def receive_comparison(Args, Review):
 		with Wire.state.writer_lock(Wire.local(Root,".research-state/lean-return.lock")):
 			Old = Wire.state.read_optional(Item)
 			if(Note):
-				Wire.state.atomic_write(Item,Wire.state.json_bytes(dict(note=Note,
+				Wire.state.atomic_write(Item,Wire.state.json_bytes(dict(note=Note,version=Row.get("binding",{}).get("content"),
 					statement=Target["statement"],proofs=sorted(Target["proof_files"].values()))),Old)
-			elif(Old and Wire.parse(Old)["statement"]==Target["statement"]):
+			elif(Old and Wire.parse(Old)["statement"]==Target["statement"] and
+				Wire.parse(Old)["proofs"]==sorted(Target["proof_files"].values())):
 				# Retire only this local pointer; frozen reports remain in the review library.
 				Item.unlink()
 		if(Note):
 			Receipt["review_return"] = Note
+		import review_handoff
+		review_handoff.notify(Project,"receive",Receipt)
 	return Receipt
 
 
@@ -573,8 +604,14 @@ def run_gate(Args, Review):
 	if(Args.action=="prepare"):
 		return prepare_inputs(Project, Args.plan, Review, Preview=True)
 	Blind, Claims, Files, Stage, Summary, Formal, StageDir, Lang = prepare_inputs(Project, Args.plan, Review)
+	def packet(Spec, Phase):
+		Result = Review.create_packet(Project,Spec)
+		if("catalog_goal" in Summary):
+			Plan = Review.read_json(Review.bound_path(Project,Args.plan))
+			handoff(Project,Plan,Summary,Result["packet_sha256"],Phase,Result)
+		return Result
 	if(Args.action == "readback"):
-		return Review.create_packet(Project, Blind)
+		return packet(Blind,"blind")
 	Reader, Report = approved(Project, Review, Blind, Args.readback)
 	# Keep the comparison packet shallow even on platforms with limited path lengths.
 	Raw = Report.read_bytes()
@@ -584,7 +621,7 @@ def run_gate(Args, Review):
 	Comparison = dict(kind="mathematics", author_ids=Blind["author_ids"] + [Reader["reviewer_id"]],
 		claims=Claims, inputs=Inputs)
 	if(Args.action == "review"):
-		return Review.create_packet(Project, Comparison)
+		return packet(Comparison,"paper")
 	Audit, ComparisonReport = approved(Project, Review, Comparison, Args.review)
 	def session(Receipt):
 		return Receipt["reviewer_id"].casefold().removeprefix("external:")
@@ -616,9 +653,12 @@ def run_gate(Args, Review):
 				Plan = json.loads(Raw, object_pairs_hook=Review.unique_object)
 				desk_attachments(Packet, Summary, Plan, dict(readback=Report,review=ComparisonReport), Review)
 			Packet.rename(Out)
-	return dict(status=Summary["status"], claims=len(Summary["roots"]),
+	Result = dict(status=Summary["status"], claims=len(Summary["roots"]),
 		external_axioms=sorted(Summary["citations"]), review=Summary["review"],
 		output=str(Out) if Args.action == "seal" else None)
+	if(Args.action=="seal" and getattr(Args,"desk",False)):
+		handoff(Project,Plan,Summary,Summary["review"],"bind",Result)
+	return Result
 
 
 def main(ReviewTools=None):

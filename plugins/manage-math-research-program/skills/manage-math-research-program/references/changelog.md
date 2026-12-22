@@ -1,5 +1,9 @@
 # Release history
 
+## 2.5.1 (2026-12-22)
+
+The bundled CLI reports successful dispatch and receipt events to the local handoff queue. The standalone reviewer, identity checks and evidence format are unchanged.
+
 ## 2.5.0 (local development, 2026-12-18)
 
 Accept independently witnessed external review sessions without presenting them as native tool transcripts. Preserve the original packet and reviewer identity.

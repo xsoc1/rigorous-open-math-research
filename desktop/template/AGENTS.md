@@ -1,6 +1,6 @@
 # 研究约定
 
-从受信任的 MathDesk 运行 mathdesk brief --project . --compact 接续, 不执行项目附带的同名程序. Windows 可用 MathDesk.exe --cli 替代 mathdesk. 按需用 guide 读取项目、写作或核验规范.
+从受信任的 MathDesk 运行 mathdesk brief --project . --compact 接续, 不执行项目附带的同名程序. Windows 可用 MathDesk.exe --cli 替代 mathdesk. 若可获得派发和回传工具名, 用 MATHDESK_HOST_TOOLS 传给本机命令. 按需用 guide.
 
 语言和排版以用户指定或本机 brief 所选规范为准, 默认用 math-writing. 不把个人路径带进研究稿或仓库.
 
@@ -8,7 +8,7 @@
 
 批量审稿且获准写入时, 先列范围, 每篇随存随记审核、修订稿和覆盖说明. 沿用已有宿主队列, 否则用 mathdesk.cmd review 维护 state/review-batch.json. 续接用 brief. 不把作者核对算作整项核验.
 
-2026-12-17. 先补有价值的旧成果, 优先后续依赖的前提. 保留成果时按原陈述实际跑 Lean, 检查类型和公理. 受阻用 lean --suspend 保存目标、原因和恢复条件, 不作已证前提. 可继续独立或明确条件性的探索. 调研和试算不要求形式化.
+2026-12-17. 先补有价值的旧成果, 优先后续依赖的前提. 保留成果时按原陈述实际跑 Lean, 检查类型和公理. 从 brief 接续本机交接和退修, 独审能力不明时交协调者. 受阻用 lean --suspend 保存目标、原因和恢复条件, 不作已证前提. 可继续独立或明确条件性的探索. 调研和试算不要求形式化.
 
 路线可单独提 PR. 条件定理用 route, open 的设想用 proposed_route: 目标、共同条件、一项检验或实例. 用 source 署名. 反例用 refutes 指向原陈述, 尝试失败只记障碍. 用 brief --claim ID 查影响. assemble 只为固定目标备稿, 仍须整篇核验和独审.
 

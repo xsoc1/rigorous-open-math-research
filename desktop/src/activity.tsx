@@ -24,13 +24,15 @@ function Local({api}:{api:Actions})
 		}).catch(e=>{if(current)fail(String(e))})
 		return ()=>{current=false}
 	},[api.root,data.revision])
-	const latest=data.claims.find(c=>c.kind==="handoff"),reply=data.lean?.review_return
+	const latest=data.claims.find(c=>c.kind==="handoff"),reply=data.lean?.review_return,queue=data.lean?.delivery
 	const changed=data.claims.filter(c=>c.check?.code==="stale")
 	const focus=(id:string)=>{api.pick(id);api.go("home")}
-	if(!latest&&!reply&&!tasks.length&&!error&&!changed.length)return null
+	if(!latest&&!reply&&!queue&&!tasks.length&&!error&&!changed.length)return null
 	return <section className="ac-local">
 		<h2><BookMarked/>本地接续</h2>
-		{reply&&<button className="ac-entry" onClick={()=>focus(reply.claim)}><span>已退回</span><strong>{data.reading[reply.claim]?.title||reply.claim} · {reply.reason}</strong><ChevronRight/></button>}
+		{reply&&<button className="ac-entry" onClick={()=>{api.pick(reply.claim);api.go("delivery")}}><span>已退回</span><strong>{data.reading[reply.claim]?.title||reply.claim}</strong><ChevronRight/></button>}
+		{queue&&!reply&&<button className="ac-entry" onClick={()=>api.go("delivery")}><span>复核交接 · {queue.pending}</span>
+			<strong>{queue.next} · {data.reading[queue.claims[0]]?.title||queue.claims[0]}</strong><ChevronRight/></button>}
 		{changed.length>0&&<button className="ac-entry" onClick={()=>focus(changed[0].id)}><span>依据需重核</span>
 			<strong>{data.reading[changed[0].id]?.title}{changed.length>1&&" 等 "+changed.length+" 项"}</strong><ChevronRight/></button>}
 		{latest&&<button className="ac-entry" onClick={()=>focus(latest.id)}><span>最近交接</span>

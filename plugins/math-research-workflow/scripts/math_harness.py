@@ -241,7 +241,7 @@ def history(Root, Limit=10, Before=None, Capture=None):
 	return result(revision=len(Files), entries=Rows, before=Start + 1 if Start else None)
 
 
-def brief(Root, Count=1, Capture=None, *, Claim=None):
+def brief(Root, Count=1, Capture=None, *, Claim=None, Cache=None):
 	Report = history(Root, Count, Capture=Capture)
 	Pages, Warnings = {}, []
 	try:
@@ -276,7 +276,7 @@ def brief(Root, Count=1, Capture=None, *, Claim=None):
 	except (OSError,ValueError,TypeError,AttributeError,KeyError) as Error:
 		Warnings.append("Could not inspect review batch: "+str(Error))
 	try:
-		Lean = lean_step.brief(Root,Report["entries"],Claim=Claim,Rows=Rows,Main=Report.get("research",{}).get("main",[]))
+		Lean = lean_step.brief(Root,Report["entries"],Claim=Claim,Rows=Rows,Main=Report.get("research",{}).get("main",[]),Cache=Cache)
 		if(Lean):
 			Report["lean"] = Lean
 	except (OSError,ValueError,TypeError,AttributeError,KeyError) as Error:
@@ -339,6 +339,8 @@ def parser(Program=None):
 	PR.add_argument("--base",help="confirmed GitHub default branch, e.g. trunk")
 	for Action in ("init", "brief", "record", "link", "history", "read", "job", "reuse", "find", "board", "mcp", "lean", "review","research","intake","modules","ci","delivery","assemble"):
 		P = Sub.add_parser(Action,description="Start a manuscript batch with items, or update the current id with audit, paper, registered, decision and report. Resume with brief." if Action=="review" else None)
+		if(Action in ("brief","delivery","lean","assemble")):
+			P.add_argument("--host-tools",help="visible delegation and completion tool names, comma-separated; a routing hint only")
 		if(Action != "find"):
 			P.add_argument("--project", type=Path, required=True, action="append" if Action in ("board","intake") else "store")
 		if(Action in ("mcp", "find")):
@@ -560,12 +562,20 @@ def execute(Args):
 		return read_page(Root, Args.path, Args.offset)
 	if(Args.action == "history"):
 		return history(Root, Args.limit, Args.before)
-	Report = dict(brief(Root,Claim=Args.claim), hint_topics=start_project.TOPICS)
-	Focus = Report.get("lean",{}).get("desk_now",{}).get("focus")
-	# Desktop preferences are private to the local CLI and registered projects.
-	import agent_review
+	import agent_review, review_handoff
 	try:
 		Cache = agent_review.registered_workspace(Root)
+		Problem = None
+	except (OSError,ValueError,KeyError,TypeError,AttributeError) as Error:
+		Cache,Problem = None,str(Error)
+	Report = dict(brief(Root,Claim=Args.claim,Cache=Cache),hint_topics=start_project.TOPICS)
+	if(Problem):
+		Report["warnings"].append("Could not read local workspace context: "+Problem)
+	if(getattr(Args,"host_tools",None) or Report.get("lean",{}).get("delivery") or os.environ.get("MATHDESK_HOST_TOOLS")):
+		Report["review_host"] = review_handoff.capability(getattr(Args,"host_tools",None))
+	Focus = Report.get("lean",{}).get("desk_now",{}).get("focus")
+	# Desktop preferences are private to the local CLI and registered projects.
+	try:
 		if(Cache is not None):
 			if(Focus):
 				Note = agent_review.current_return(Root,Focus,Cache)

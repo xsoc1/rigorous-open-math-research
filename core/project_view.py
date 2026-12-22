@@ -8,7 +8,7 @@ import math_harness as harness
 import project_modules as modules
 
 
-def research(Root, Data, Full):
+def research(Root, Data, Full, Cache=None):
 	import lean_step
 	import research_notes as notes
 	Rows = Data["claims"]
@@ -44,12 +44,13 @@ def research(Root, Data, Full):
 	for Row in Rows:
 		Row.get("check",{}).pop("piece",None)
 	try:
-		Lean = lean_step.brief(Root,Main=Data.get("research",{}).get("main",[]),Checked=Rows)
+		Lean = lean_step.brief(Root,Main=Data.get("research",{}).get("main",[]),Checked=Rows,Cache=Cache)
 		Debt = []
 		from collections import Counter
 		Uses = Counter(K for R in Rows for K in R.get("needs",[]))
 		for R in Rows:
-			if(R["kind"] in ("result","method","counterexample","lemma") and R.get("check",{}).get("code") not in ("strict","external")):
+			if(R["kind"] in ("result","method","counterexample","lemma") and R.get("check",{}).get("code") not in ("strict","external")
+				and R["id"] not in Lean.get("corrections",{})):
 				Debt.append(dict(id=R["id"],uses=Uses[R["id"]]))
 		Lean["debt"] = sorted(Debt,key=lambda D:-D["uses"])
 		Data["lean"] = Lean
@@ -133,16 +134,7 @@ def catalogue(Root):
 def read(Root, Cache=None, *, Summary=False, Survey=False, Reviews=False):
 	"""The caller owns a project_modules.snapshot() for this read only."""
 	Data = snapshot(Root,Summary)
-	research(Root,Data,Survey)
-	Lean = Data.get("lean",{})
-	if(Cache is not None and Lean.get("desk_now") and not Lean.get("review_return")):
-		try:
-			import agent_review
-			Note = agent_review.current_return(Root,Lean["desk_now"]["focus"],Cache)
-			if(Note):
-				Lean["review_return"] = Note
-		except (OSError,ValueError,KeyError,TypeError,AttributeError) as Error:
-			Data["warnings"].append("无法读取本机退回意见: "+str(Error))
+	research(Root,Data,Survey,Cache)
 	if(Reviews):
 		import review_batch
 		Data["reviews"] = review_batch.read(Root,Data,Summary)

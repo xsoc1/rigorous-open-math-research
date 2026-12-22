@@ -138,6 +138,27 @@ class RealDevelopControls(unittest.TestCase):
 		self.assertTrue(any("contract_input:" in Reason for Reason in Stale["reasons"]))
 		self.Results.append({"test": self.id(), "probe": Probe, "failed_trial": Bad, "revised_trial": Good, "save": Saved, "verification": Result, "contract_changed": Stale})
 
+	def test_isolated_batch_tracks_transitive_originals_not_parallel_experiments(self):
+		Root, Output, _ = self.project()
+		(Root/"Main.lean").write_text("import Parent\ntheorem Generic.result (n : Nat) : n + 0 = n := Parent.add n\n")
+		(Root/"Parent.lean").write_text("import BaseTerm\ntheorem Parent.add (n : Nat) : n + 0 = n := BaseTerm.add n\n")
+		Leaf = Root/"BaseTerm.lean"
+		Leaf.write_text("theorem BaseTerm.add (n : Nat) : n + 0 = n := Nat.add_zero n\n")
+		Probe = Root/"research/work/local/Scratch.lean"
+		Probe.parent.mkdir(parents=True)
+		def while_checking(Args):
+			Probe.write_text("unrelated experiment\n")
+			return verify_project(Args)
+		with patch("lean_develop.verify_project",side_effect=while_checking):
+			Result = verify_targets(self.arguments(Root,Output,self.target_list(Root),Extra=["--isolate"]))
+		self.assertTrue(Result["exact_root_passed"],Result)
+		self.assertEqual(set(Result["isolated"]["sources"]),{"Main.lean","Parent.lean","BaseTerm.lean","lean-toolchain"})
+		Manifest = Result["targets"][0]["manifest"]
+		Leaf.write_text(Leaf.read_text()+"-- edited after verification\n")
+		Stale = recheck_manifest(Manifest)
+		self.assertFalse(Stale["exact_root_passed"])
+		self.assertTrue(any("BaseTerm.lean" in s for s in Stale["reasons"]))
+
 	def test_wrong_extra_hypotheses_missing_roots_and_transitive_assumptions(self):
 		Root, Output, _ = self.project()
 		Cases = [

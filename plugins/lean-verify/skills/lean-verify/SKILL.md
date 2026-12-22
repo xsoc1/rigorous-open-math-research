@@ -10,8 +10,8 @@ library search, interface probes, trial/save and durable jobs. Test small
 lemmas directly. Warm compiler sessions are fine. No submission paperwork.
 Pin all main statements first. Return lemmas to their consumers. For
 `assemble` candidates check the actual root and every premise. Verify all
-targets with `lean_develop.py verify` or workflow `lean`. Switch only at a
-specific blocker; failed automation alone is not an obstruction.
+targets with workflow `lean` (isolated batches) or `lean_develop.py verify`.
+Switch only at a concrete blocker, not a failed tactic.
 
 For a result, write the intended Lean type from the original problem before
 checking the [exact declaration](references/v2-verification.md). Inspect

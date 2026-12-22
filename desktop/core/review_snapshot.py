@@ -112,18 +112,14 @@ def status(Root, Config, Request, Tasks=None):
 
 def checks(Reader, Head, Index, Data, Selected, Tasks=None):
 	# Include original reports for verification. Never put them in the independent reviewer's packet.
-	Pending,Seen,Names = list(Selected),set(),set()
-	while Pending:
-		Key = Pending.pop()
-		if(Key in Seen or Key not in Index):
-			continue
-		Seen.add(Key)
-		Pending.extend(Index[Key]["needs"])
+	import proof_delivery
+	Seen = proof_delivery.related(Index.values(),Selected)
+	Names = set()
+	for Key in Seen:
 		for F in Index[Key]["files"]:
 			Name = review.attachment(F["path"])
 			if(Name in Reader.trees[Head]):
 				Names.add(Name)
-	import proof_delivery
 	Names.update(review.results.unlisted_targets([Index[K] for K in Seen if K in Index], Reader.trees[Head]))
 	Files = {Name:Raw for (Rev,Name),Raw in Data.items() if Rev==Head}
 	Files.update({K[1]:V for K,V in Reader.read([(Head,N) for N in sorted(Names) if N not in Files],Limits=queue.EVIDENCE).items()})
@@ -134,7 +130,14 @@ def checks(Reader, Head, Index, Data, Selected, Tasks=None):
 			Target.parent.mkdir(exist_ok=True,parents=True)
 			review.fresh_file(Target,Raw)
 		Rows = proof_delivery.focused(Folder,review.claims(Folder),Selected)
-		Report = proof_delivery.plan(Folder,Rows,Selected)
+		# Evidence always comes from the PR. Only matching local version hints may
+		# change the suggested action; do not substitute a working tree for a commit.
+		Notes,Tips = {},{}
+		if(Head in Reader.here and integration.git(Reader.root,"rev-parse","HEAD").strip()==Head):
+			import review_handoff
+			Notes = review_handoff.returns(Reader.root,Rows,review.registered_workspace(Reader.root))
+			Tips = review_handoff.hints(Reader.root,Rows)
+		Report = proof_delivery.plan(Folder,Rows,Selected,Catalog=list(Index.values()),Notes=Notes,Tips=Tips)
 		Steps = {I["id"]:I for I in Report["items"]}
 		if(Tasks is not None):
 			for Key in Tasks:

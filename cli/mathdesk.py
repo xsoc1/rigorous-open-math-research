@@ -29,6 +29,9 @@ def tool(Name):
 	if(Name=="submission"):
 		import lean_submission
 		sys.exit(lean_submission.main(runtime.MANAGE))
+	if(Name=="reviewer"):
+		import research_review, review_handoff
+		sys.exit(research_review.main(review_handoff.notify))
 	runpy.run_path(str(Entry),run_name="__main__")
 
 
@@ -38,7 +41,8 @@ def command():
 	Version = runtime.distribution()["version"]
 	Parser.description = "MathDesk "+Version+" · Start with: mathdesk brief --project . --compact"
 	Parser.add_argument("--version",action="version",version="MathDesk "+Version)
-	Commands.add_parser("info",help="show this distribution and its agent entry")
+	Info = Commands.add_parser("info",help="show this distribution and its agent entry")
+	Info.add_argument("--host-tools",help="visible delegation and completion tool names, comma-separated")
 	Guide = Commands.add_parser("guide",help="read just one part of the built-in guidance")
 	Guide.add_argument("topic",nargs="?",default="agent",choices=["agent",*runtime.GUIDES,"writing"])
 	Guide.add_argument("--project",type=Path,help="respect the registered project's local writing preference")
@@ -54,7 +58,9 @@ def command():
 		Commands.add_parser(Name,help=Description)
 	Args = Parser.parse_args()
 	if(Args.action=="info"):
-		return dict(runtime.distribution(),agent=str(runtime.AGENT),root=str(runtime.ROOT))
+		import review_handoff
+		return dict(runtime.distribution(),agent=str(runtime.AGENT),root=str(runtime.ROOT),
+			review_host=review_handoff.capability(Args.host_tools))
 	if(Args.action=="guide"):
 		return runtime.guide(Args.topic,workflow.project(Args.project) if Args.project else None)
 	if(Args.action in ("snapshot","catalogue")):

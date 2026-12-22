@@ -1,5 +1,9 @@
 # Release history
 
+## 2.32.0 · MathDesk 0.9.1 (2026-12-22)
+
+Resume returns, independent reviews and corrected premises through a shared plan. Queue successful author checks locally, and advise on isolated or witnessed dispatch.
+
 ## 2.31.0 · MathDesk 0.9.0 (2026-12-21)
 
 MathDesk desktop and headless clients share the project reader and verification tools. Use compact briefs, the common offline archive and optional local workspace handoff. Record proposal edit tokens separately from handoff revisions.

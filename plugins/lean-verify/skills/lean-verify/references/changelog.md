@@ -1,5 +1,9 @@
 # Release history
 
+## 2.32.0 · MathDesk 0.9.1 (2026-12-22)
+
+Capture a separate source tree per MathDesk batch. Keep exact original bindings, transitive imports and evidence checks. Send stage changes to the local handoff queue.
+
 ## 2.31.0 · MathDesk 0.9.0 (2026-12-21)
 
 MathDesk submission and development commands use the bundled verification and review tools. The compatibility adapter resolves only the matching workflow directory. Root, axiom, source and independent review checks are unchanged.

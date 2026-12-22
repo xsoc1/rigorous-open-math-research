@@ -347,7 +347,7 @@ def verify_review_bundle(project, BundlePath):
 		formalization="NOT_INFERRED_FROM_REVIEW_APPROVAL", limitations=Report["limitations"])
 
 
-def main():
+def main(Notify=None):
 	Parser = argparse.ArgumentParser(description=__doc__)
 	Parser.add_argument("--project", required=True)
 	Sub = Parser.add_subparsers(dest="command", required=True)
@@ -371,6 +371,8 @@ def main():
 			Result = receive_review(Args.project, Args.bundle, read_json(Path(Args.completion_transcript)))
 		else:
 			Result = verify_review_bundle(Args.project, Args.bundle)
+		if(Notify and Args.command in ("dispatch","receive")):
+			Notify(Args.project,Args.command,Result,Args.packet if Args.command=="dispatch" else None)
 		print(json.dumps(Result, ensure_ascii=False, indent=2))
 		return 0 if Result.get("verdict", "APPROVED") == "APPROVED" else 1
 	except (OSError, ValueError, TypeError, KeyError) as Error:

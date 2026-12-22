@@ -57,3 +57,14 @@
 .co-proof+.co-proof{border-top:1px solid var(--rule)}
 .co-proof .bar small{white-space:nowrap}
 .co-proof .proof-path,.co-proof>p{display:block;margin:6px 0 0;color:#89521f;line-height:1.65}
+
+.handoff-list{margin:16px 0 22px}
+.handoff-list h3{display:flex;align-items:baseline;gap:12px}
+.handoff-list h3 small{font-weight:400}
+.handoff-item{display:grid;grid-template-columns:minmax(0,1fr) auto;gap:8px 20px;align-items:baseline;padding:13px 0;border-bottom:1px solid var(--rule);overflow-wrap:anywhere}
+.handoff-item strong{font-size:15px}
+.handoff-item details{grid-column:1/-1;border:0;padding:0}
+.handoff-item details[open]{border-inline-start:2px solid var(--rule);padding-left:14px}
+.handoff-item summary{cursor:pointer;color:var(--accent)}
+.handoff-item p{max-width:86ch;line-height:1.75;margin:8px 0;white-space:pre-wrap}
+@media(max-width:780px){.handoff-item{grid-template-columns:minmax(0,1fr)}}

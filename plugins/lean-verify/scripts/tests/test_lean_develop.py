@@ -41,6 +41,29 @@ class DevelopControls(unittest.TestCase):
 		write_json(PathValue, {"targets": Items})
 		return PathValue
 
+	def test_private_lake_paths_keep_original_manifest_and_reject_conflicts(self):
+		from lean_develop import bind_sources, source_bindings, LAKE_OVERRIDES
+		Shared = self.Base/"shared"
+		Shared.mkdir()
+		Workspace = dict(root=str(self.Root),lake=True)
+		Entry = dict(type="path",name="Shared",dir="../shared")
+		Manifest = "lake-manifest.json"
+		write_json(self.Root/Manifest,dict(version="1.2.0",packages=[Entry]))
+		shutil.copyfile(self.Root/Manifest,self.Output/Manifest)
+		Files = source_snapshot(self.Output)
+		Originals,Bindings = source_bindings(Workspace,self.Output,Files,Prepare=True)
+		self.assertEqual(Originals,source_snapshot(self.Root))
+		Override = self.Output/LAKE_OVERRIDES
+		self.assertEqual(json.loads(Override.read_bytes())["packages"],[dict(Entry,dir=str(Shared))])
+		self.assertEqual(Bindings[str(Override)],sha256_file(Override))
+		self.assertEqual(source_bindings(Workspace,self.Output,Files),(Originals,Bindings))
+		for Declared in ([],{Manifest:"0"*64},{"notes":"a"*64,"./notes":"b"*64}):
+			with self.assertRaises(ValueError):
+				bind_sources(dict(input_file_hashes=Declared),Workspace,Bindings)
+		Override.write_text("{}")
+		with self.assertRaisesRegex(ValueError,"no longer match"):
+			source_bindings(Workspace,self.Output,Files)
+
 	def test_target_list_binds_explicit_type_representation(self):
 		Base = {"id": "one", "file": "Main.lean", "declaration": "goal", "expected_type": "True"}
 		Default, _ = load_targets(self.Root, self.targets([Base]))

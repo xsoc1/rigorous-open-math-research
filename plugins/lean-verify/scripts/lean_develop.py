@@ -728,6 +728,158 @@ class DevelopSession:
 		return Result
 
 
+LAKE_OVERRIDES = ".lake/package-overrides.json"
+
+
+def lake_paths(Origin, Stage, Originals, Prepare):
+	"""Keep the manifest byte-identical. Only relocate path dependencies for this Lake invocation."""
+	Manifest = Stage/"lake-manifest.json"
+	Data = json.loads(Manifest.read_bytes()) if Manifest.is_file() else {}
+	Local = Origin/LAKE_OVERRIDES
+	Entries = {}
+	for Entry in Data.get("packages",[]):
+		if(Entry.get("type")=="path" and not Path(Entry["dir"]).is_absolute()):
+			Entries[Entry["name"]] = Entry
+	if(Local.is_file()):
+		Raw = Local.read_bytes()
+		Originals[LAKE_OVERRIDES] = hash_bytes(Raw)
+		Data = json.loads(Raw)
+		for Entry in Data["packages"]:
+			Entries[Entry["name"]] = Entry
+	for Entry in Entries.values():
+		if(Entry["type"]=="path"):
+			Entry["dir"] = str((Origin/Entry["dir"]).resolve(strict=True))
+	File = Stage/LAKE_OVERRIDES
+	if(not Entries):
+		if(File.exists()):
+			raise ValueError("unexpected isolated Lake package overrides")
+		return {}
+	Raw = json.dumps(dict(version=Data["version"],packages=list(Entries.values())),ensure_ascii=False).encode("utf-8")
+	if(Prepare):
+		File.parent.mkdir(parents=True,exist_ok=True)
+		with File.open("xb") as Stream:
+			Stream.write(Raw)
+	elif(File.read_bytes()!=Raw):
+		raise ValueError("isolated Lake paths no longer match the original project")
+	return {str(File):hash_bytes(Raw)}
+
+
+def source_bindings(Workspace, Stage, Files, Prepare=False):
+	Root = Path(Workspace["root"])
+	if(not Root.is_absolute() or Root.resolve()!=Root):
+		raise ValueError("expected the original absolute Lean project")
+	Originals = Files.copy()
+	Bindings = lake_paths(Root,Stage,Originals,Prepare) if Workspace.get("lake") else {}
+	for Name,Digest in Originals.items():
+		File = Root/Name
+		if(File.resolve()!=File or not File.is_relative_to(Root)):
+			raise ValueError("invalid original source: "+Name)
+		Bindings[str(File)] = Digest
+	return Originals,Bindings
+
+
+def bind_sources(Contract, Workspace, Bindings):
+	"""Bind the live originals as well as the separately compiled source tree."""
+	Declared = Contract.get("input_file_hashes",{})
+	if(not isinstance(Declared,dict)):
+		raise ValueError("contract input_file_hashes must map paths to SHA-256 values")
+	Inputs = Bindings.copy()
+	for Name,Digest in Declared.items():
+		File = (Path(Workspace["root"])/Name).resolve()
+		if(not Name or Inputs.setdefault(str(File),Digest)!=Digest):
+			raise ValueError("conflicting declared input: "+Name)
+	Contract.update(isolation=Workspace,input_file_hashes=Inputs)
+
+
+def check_absent(Workspace):
+	# A new local source shadowing a previously external import changes resolution.
+	Root = Path(Workspace["root"])
+	for Name in Workspace["absent"]:
+		if((Root/Name).is_file()):
+			raise ValueError("new local import or configuration: "+Name)
+
+
+def stage_sources(Runtime, Targets, Output, Timeout):
+	"""Follow Lean's parser, not filename heuristics. No other proof or scratch work is copied."""
+	from lean_runtime import CONFIGURATION_NAMES
+	Origin = Runtime.Root
+	Stage = Output/"source"
+	Stage.mkdir()
+	Probe = Output/"headers"
+	Probe.mkdir()
+	Environment = Runtime.environment()
+	Files,Absent = {},set()
+
+	def capture(Name):
+		Source = Origin/Name
+		if(Source.resolve()!=Source):
+			raise ValueError("linked Lean input: "+Name)
+		Raw = Source.read_bytes()
+		File = Stage/Name
+		File.parent.mkdir(parents=True,exist_ok=True)
+		with File.open("xb") as Stream:
+			Stream.write(Raw)
+		Files[Name] = hash_bytes(Raw)
+
+	for Name in CONFIGURATION_NAMES:
+		if((Origin/Name).is_file()):
+			capture(Name)
+		else:
+			Absent.add(Name)
+	Pending = [Contract["file"] for _,Contract,_ in Targets]
+	Parsed = set()
+	while(Pending):
+		Name = Pending.pop()
+		if(Name in Parsed):
+			continue
+		Parsed.add(Name)
+		if(Name not in Files):
+			capture(Name)
+		Result = Runtime.source_dependencies(Stage/Name, Probe, Timeout)
+		if(result_status(Result)!="passed"):
+			raise ValueError("cannot parse imports: "+Name+"; see "+str(Probe))
+		Imports, Dependencies = source_imports(Result, Origin)
+		for Item, Source in zip(Imports,Dependencies):
+			Parts = Item["components"]
+			Relative = Path(*Parts[:-1])/(Parts[-1]+".lean")
+			if(Source is None):
+				Absent.add(str(Relative))
+			elif(Origin/Relative != Source):
+				raise ValueError("linked local import: "+str(Relative))
+			else:
+				Pending.append(str(Relative))
+
+	# Only Lake's dependency cache is shared. Local imports are still built
+	# from the captured bytes and checked against the run's own fresh library.
+	for Name in (".lake/packages",".lake/build/lib/lean"):
+		Source = Origin/Name
+		if(Source.is_dir()):
+			Cache = Stage/Name
+			Cache.parent.mkdir(parents=True,exist_ok=True)
+			if(os.name=="nt"):
+				import _winapi
+				_winapi.CreateJunction(str(Source.resolve()),str(Cache))
+			else:
+				Cache.symlink_to(Source.resolve(),target_is_directory=True)
+
+	Workspace = dict(root=str(Origin))
+	if(not Runtime.Direct):
+		Workspace["lake"] = True
+		if(not (Origin/LAKE_OVERRIDES).is_file()):
+			Absent.add(LAKE_OVERRIDES)
+	Workspace["absent"] = sorted(Absent)
+	check_absent(Workspace)
+	Originals,Bindings = source_bindings(Workspace,Stage,Files,Prepare=True)
+	for _, Contract, Item in Targets:
+		bind_sources(Contract,Workspace,Bindings)
+		if(Item.get("semantic_audit")):
+			Item["semantic_audit"] = str((Origin/Item["semantic_audit"]).resolve())
+	Isolated = LeanRuntime(Stage, Output/"environment", Runtime.Lean, Runtime.Lake, Runtime.Direct)
+	if(Isolated.environment()!=Environment or source_snapshot(Stage)!=Files):
+		raise ValueError("the isolated Lean environment or inputs differ from the original")
+	return Isolated,Workspace,Files,Originals
+
+
 def batch_input_snapshot(Runtime, ListPath, Targets):
 	"""Observed declared inputs/version, not an OS-wide filesystem transaction."""
 	development_layout(Runtime.Root, Runtime.LogDir)
@@ -795,7 +947,13 @@ def verify_targets(Arguments):
 	Targets, ListHash = load_targets(Root, Arguments.targets, Arguments.target_id)
 	ListPath = Path(Arguments.targets).resolve()
 	Runtime = LeanRuntime(Root, Output, Arguments.lean, Arguments.lake, Arguments.direct)
+	Isolated = getattr(Arguments, "isolate", False)
+	if(Isolated):
+		Runtime,Workspace,Files,Originals = stage_sources(Runtime, Targets, Output, Arguments.timeout)
+		Root = Runtime.Root
 	Initial = batch_input_snapshot(Runtime, ListPath, Targets)
+	if(Isolated and (Initial["sources"]!=Files or any(Initial["bound_files"].get(str(Path(Workspace["root"])/N))!=H for N,H in Originals.items()))):
+		raise ValueError("Lean source changed while preparing the isolated directory")
 	Batch = BatchBuild() if len(Targets) > 1 else None
 	Paths = set()
 	Results = []
@@ -804,7 +962,8 @@ def verify_targets(Arguments):
 		Directory.mkdir(parents=True, exist_ok=True)
 		ContractPath = Directory / "contract.json"
 		# Keep the independently authored source list available to the verifier snapshot.
-		Contract["input_file_hashes"] = {**Contract.get("input_file_hashes", {}), str(Path(Arguments.targets).resolve()): ListHash}
+		if(Contract.setdefault("input_file_hashes",{}).setdefault(str(ListPath),ListHash)!=ListHash):
+			raise ValueError("conflicting binding for the original target list")
 		write_json(ContractPath, Contract)
 		Argv = ["--project", str(Root), "--output", str(Directory), "--contract", str(ContractPath), "--lean", Arguments.lean, "--lake", Arguments.lake, "--build-timeout", str(Arguments.timeout), "--strict-exit"]
 		if(Arguments.direct):
@@ -815,11 +974,15 @@ def verify_targets(Arguments):
 		Results.append(checked_summary(Id, Contract, Argv, Batch, Paths))
 	# Earlier root checks cannot authorize the later combined result. Observe a
 	# common input/version epoch on both sides of one terminal pass over all roots.
+	if(Isolated):
+		check_absent(Workspace)
 	Before = batch_input_snapshot(Runtime, ListPath, Targets)
 	EvidenceBefore = batch_evidence_snapshot(Results, Paths=Paths)
 	Checks = [recheck_manifest(Item["manifest"]) for Item in Results]
 	EvidenceAfter = batch_evidence_snapshot(Results, Paths=Paths)
 	After = batch_input_snapshot(Runtime, ListPath, Targets)
+	if(Isolated):
+		check_absent(Workspace)
 	ListCurrent = After["bound_files"].get(str(ListPath)) == ListHash
 	Changed = [Key for Key in Initial if Initial[Key] != Before[Key] or Before[Key] != After[Key]]
 	if(any(EvidenceBefore.get(R["manifest"]) != R["manifest_sha256"] for R in Results)):
@@ -840,6 +1003,8 @@ def verify_targets(Arguments):
 	SnapshotPath = Output / "batch-inputs.json"
 	write_json(SnapshotPath, {"initial": Initial, "before_terminal_rechecks": Before, "after_terminal_rechecks": After, "evidence_before": EvidenceBefore, "evidence_after": EvidenceAfter})
 	Result = {"status": "verified" if all(Item["exact_root_passed"] for Item in Results) else "incomplete", "target_list": str(ListPath), "target_list_sha256": ListHash, "targets": Results, "batch": {"current": BatchCurrent, "changed": Changed, "input_snapshot": str(SnapshotPath), "input_snapshot_sha256": sha256_file(SnapshotPath), "scope": "declared inputs/version and listed evidence observed stable across terminal rechecks; no OS-wide filesystem transaction"}, "exact_root_passed": bool(Results) and all(Item["exact_root_passed"] for Item in Results), "scope": "selected nonempty exact roots checked by existing verifier and terminal evidence pass with common input/version bindings; semantic acceptance and publication separate"}
+	if(Isolated):
+		Result["isolated"] = dict(sources=Originals,absent=Workspace["absent"])
 	write_json(Output / "development-result.json", Result)
 	return Result
 
@@ -980,6 +1145,8 @@ def make_parser():
 		Part = Sub.add_parser(Name)
 		Part.add_argument("--targets", required=True)
 		Part.add_argument("--target-id")
+		if(Name == "verify"):
+			Part.add_argument("--isolate", action="store_true", help="capture exact local imports in a private directory and bind their originals")
 		if(Name == "start"):
 			Part.add_argument("--job-id", required=True)
 			Part.add_argument("--job-timeout", type=float)
