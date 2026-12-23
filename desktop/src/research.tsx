@@ -1,5 +1,6 @@
 import {useState,Fragment} from "react"
 import {Atlas,Preview} from "./atlas"
+import {Batches} from "./batches"
 import {ArrowRight,ArrowUpRight,BookOpen,ChevronDown,ChevronRight,Diamond,Download,FileText,GitFork,History,NotebookPen,Search,TriangleAlert} from "lucide-react"
 import {Actions,Claim,Observation,call,kinds,roles,stateNames} from "./model"
 import {heading,instructions} from "./reading"
@@ -290,6 +291,7 @@ function Checklist({api,rows}:{api:Actions,rows:Claim[]})
 export function Delivery({api}:{api:Actions})
 {
 	const {claim:r,data}=api
+	const [detail,show]=useState(!data.modules&&data.mode!=="claims")
 	const [busy,setBusy]=useState(false)
 	// Preserve manifest order for the version check, regardless of presentation order.
 	const nodes=data.claims.filter(n=>r?.closure.includes(n.id))
@@ -304,7 +306,11 @@ export function Delivery({api}:{api:Actions})
 	}
 	const alerts=r?data.reading[r.id].alerts.filter((_,i)=>r.issues[i]!==r.id+" · "+r.gap):[]
 	return <div className="delivery">
-		<div className="heading"><h1>交付核对</h1><div className="inline"><button className="primary" disabled={busy||!r} onClick={output}><Download/>导出研究稿</button></div></div>
+		<div className="heading"><h1>交付核对</h1><div className="flow-tabs">
+			<button aria-pressed={!detail} onClick={()=>show(false)}>交付批次</button>
+			<button aria-pressed={detail} onClick={()=>show(true)}>逐项核对</button></div></div>
+		{!detail?<Batches api={api}/>:<>
+		<div className="inline flow-draft"><button className="outline" disabled={busy||!r} onClick={output}><Download/>导出研究稿</button></div>
 		<AssemblyQueue api={api}/>
 		<CheckQueue api={api}/>
 		{!r?<p>先选择有原文的命题，或记录一份交接。</p>:<>
@@ -314,6 +320,6 @@ export function Delivery({api}:{api:Actions})
 			<div className="bar inventory"><h3>命题与材料</h3><small>点击题名读原文，左侧箭头展开依据。</small></div>
 			<Checklist key={r.id} rows={[r,...nodes.filter(n=>n!==r)]} api={api}/>
 			<p className="muted">导出仅含所选命题和直接、间接前提。缺失或与登记版本不符的材料不随稿导出。</p>
-		</>}
+		</>}</>}
 	</div>
 }

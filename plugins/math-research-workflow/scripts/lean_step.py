@@ -392,6 +392,13 @@ def run(Root, Args):
 			if(all(isinstance(T.get("axioms"),list) for T in Result["targets"])):
 				Goal["declarations"] = [{K:T[K] for K in ("id","declaration","axioms","manifest_sha256")} for T in Result["targets"]]
 			Goal["batch"] = str(Directory / "development-result.json")
+			try:
+				import flow_assets
+				Usage = flow_assets.detect(Root,Goal,Result,Directory)
+				if(Usage):
+					Goal["premise_hint"] = Usage
+			except (KeyError,ValueError,OSError,TypeError,IndexError,AttributeError,RecursionError) as Error:
+				Goal["premise_hint"] = dict(advisory=True,error=str(Error)[:240])
 			import review_handoff
 			try:
 				Handoff = review_handoff.enqueue(Directory,Goal,getattr(Args,"host_tools",None))

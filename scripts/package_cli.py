@@ -20,6 +20,7 @@ def package(Output, Digest=None):
 	for Required in ("mathdesk.json","cli/mathdesk.py","mathdesk","mathdesk.cmd","cli/README.md",
 		"core/project_view.py","core/desk_runtime.py","agent/mathdesk/skills/mathdesk/SKILL.md",
 		"plugins/math-research-workflow/scripts/math_harness.py","plugins/lean-verify/scripts/lean_submission.py",
+		"plugins/math-research-workflow/scripts/delivery_flow.py","plugins/math-research-workflow/scripts/flow_catalogue.py",
 		"plugins/manage-math-research-program/runtime/blueprintctl.py"):
 		if(Required not in Files):
 			raise ValueError("missing tracked distribution input: "+Required)

@@ -2,6 +2,7 @@
 
 mod workspace;
 mod update;
+mod flow;
 use workspace::Workspace;
 use std::{io::Write, path::PathBuf, process::{Command, Stdio}, sync::Mutex};
 use serde_json::{json, Value};
@@ -21,6 +22,7 @@ struct Desk
 	launch: Option<PathBuf>,
 	pending: Mutex<Option<PathBuf>>,
 	update: Mutex<update::Update>,
+	flow: Mutex<Option<flow::Preview>>,
 }
 
 fn register(desk: &Desk, path: PathBuf) -> Result<String,String>
@@ -107,6 +109,15 @@ async fn desk_call(desk: State<'_,Desk>, mut request: Value) -> Result<Value,Str
 	}
 	request["output"] = Value::Null;
 	request["frozen"] = Value::Null;
+	if request["op"] == "flow"
+	{
+		if !flow::select(&desk,&root,&mut request).await? { return Ok(Value::Null); }
+		let grant = request.clone();
+		let result = tauri::async_runtime::spawn_blocking(move || execute(base,data,request))
+			.await.map_err(|e|e.to_string())??;
+		flow::observe(&desk,root,&grant,&result);
+		return Ok(result);
+	}
 	if request["op"] == "review-frozen-open"
 	{
 		let picked = rfd::AsyncFileDialog::new().set_title("选择独审任务 · packet.json")
@@ -235,7 +246,7 @@ fn main()
 			let launch = launch_folder(std::env::args_os().nth(1));
 			if let Some(path) = &launch { workspace.register(path.clone())?; }
 			app.manage(Desk {base, data:workspace.dir.clone(), workspace:Mutex::new(workspace),
-				launch, pending:Mutex::new(None), update:Mutex::new(update::Update::new())});
+				launch, pending:Mutex::new(None), flow:Mutex::new(None), update:Mutex::new(update::Update::new())});
 			if let Err(error) = install_tray(app)
 			{
 				eprintln!("无法创建托盘图标, 关闭窗口将退出 MathDesk: {error}");

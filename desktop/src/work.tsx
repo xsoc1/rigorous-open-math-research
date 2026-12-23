@@ -5,6 +5,7 @@ import {Markdown,Modal} from "./read"
 import {FileChoice} from "./filechoice"
 import {PurposeLine} from "./standards"
 import {Proposition} from "./links"
+import {Families} from "./families"
 import {instructions} from "./reading"
 
 type History = {branch:string,commits:{id:string,title:string,date:string}[],changes:{path:string,flag:string}[],skipped:number}
@@ -82,6 +83,7 @@ type Hit={title?:string,material?:string,path:string,snippet:string,line:number,
 type Results={root:string,query:string,results:Hit[],more:boolean,count:number,errors:string[],error?:string}
 export function Library({api,catalog,jump}:{api:Actions,catalog:Catalog,jump:(r:string,p:string,offset?:number)=>void})
 {
+	const [assets,browse]=useState(false)
 	const [q,setQ]=useState(""),[busy,setBusy]=useState(false),[roots,setRoots]=useState([api.root])
 	const [hits,setHits]=useState<Results[]>([])
 	const needle=q.trim().toLowerCase()
@@ -125,7 +127,10 @@ export function Library({api,catalog,jump}:{api:Actions,catalog:Catalog,jump:(r:
 		for(const root of roots)await fetchPage(root,q)
 		setBusy(false)
 	}
-	return <><div className="heading"><h1>资产检索</h1></div>
+	return <><div className="heading"><h1>资产检索</h1><div className="flow-tabs">
+		<button aria-pressed={!assets} onClick={()=>browse(false)}>全部材料</button>
+		<button aria-pressed={assets} onClick={()=>browse(true)}>命题与复用</button></div></div>
+	{assets?<Families api={api} catalog={catalog} jump={jump}/>:<>
 	<div className="panel"><form className="inline" onSubmit={e=>{e.preventDefault();find()}}>
 		<label className="input"><Search/><input placeholder="搜索定理、证明步骤、反例或符号…" value={q} onChange={e=>{setQ(e.target.value);setHits([])}}/></label>
 		<button className="primary" disabled={!q.trim()||busy||!roots.length}>{busy?"检索正文中…":"检索全文"}</button></form>
@@ -140,7 +145,7 @@ export function Library({api,catalog,jump}:{api:Actions,catalog:Catalog,jump:(r:
 		{!!h.errors.length&&<details><summary>{h.errors.length} 处读取失败</summary>{h.errors.map(e=><p key={e}>{e}</p>)}</details>}
 		{h.results.map(r=>hit(r,h.root))}
 		{h.more&&<button className="action" disabled={busy} onClick={async()=>{setBusy(true);await fetchPage(h.root,h.query,h.results.length);setBusy(false)}}>显示更多</button>}
-	</section>)}</>
+	</section>)}</>}</>
 }
 
 export function Handoff({api,close}:{api:Actions,close:()=>void})

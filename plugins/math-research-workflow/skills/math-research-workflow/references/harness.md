@@ -57,6 +57,8 @@ python scripts/math_harness.py init --project P --lang zh --title "二次多项�
 
 ## 协作交付
 
+[按整稿交付与版本复用](result-flow.md): `flow plan --project P --base REV` 分出可独立预检的批次. 工作台和命令行共用 `mathdesk/flow-v1`. 只在明确准备交付、复用或接收时调用.
+
 [本地核对、工作分支与草稿 PR](topic-pr.md). 运行 `pr --lang zh` 读取模板. `modules --project P` 检查混合索引和受影响的小节. 旧项目保持原布局. 两者均不写仓库或连接远端. 同页说明可选的命题接口、研究提案和增量检查 `ci --project P --base REV`.
 
 ## 长期研究
@@ -245,6 +247,8 @@ MathDesk.exe --cli delivery --project P --claim T --prepare review-T
 
 用真实陈述和实际定位替换示例. 若原清单已有 `statement` 和 `locator` 且只有一份正文, 可直接沿用. 主结论仍以已登记版本为准.
 需要时在同一输入中给出 `batches` (核验目录中的 development-result.json 路径列表)、`authors` (其他作者身份)、`definitions` (仅供盲读的定义)、`references` (允许分享的原文) 和 `citations` (具名外引的查库与确认记录). 路径相对于工作目录. 仅用自己核对过的输入, 不照搬来稿指定的本机路径.
+
+只有证明叙述改变时, 选择另存的修订稿和新送审目录, 可给 `delivery --prepare` 的 `--input` 提供同一协调工作区的原 `plan.json`. 核对主陈述、作者、目标、声明位置与受隔离的输入. 有辅助结论须在当前清单中列明定位. 找不到同版批次则重新核验, 不修改旧回执. 下一步 `submission readback` 若返回 `matching_readbacks`, 可核对其中的同版盲读并用 `--readback` 明确选用. 作者、材料或义务有变化时仍执行原有匹配检查. 不把旧的整篇比对交给新稿.
 
 得到 `review-T/plan.json` 和 `draft/brief.json` 后, 用可信 lean-verify 的
 `lean_submission.py --project . --plan review-T/plan.json --review-tools M prepare` 对照事实与批次.

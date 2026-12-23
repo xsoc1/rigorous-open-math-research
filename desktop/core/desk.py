@@ -10,7 +10,9 @@ import uuid
 # Portable builds ship both in core/.
 Here = Path(__file__).resolve().parent
 if(Here.parent.name=="desktop" and not (Here/"project_view.py").is_file()):
-	sys.path.insert(0,str(Here.parents[1]/"core"))
+	sys.path[:0] = [str(Here),str(Here.parents[1]/"core")]
+	import desk_runtime
+	sys.path.insert(0,str(desk_runtime.WORKFLOW))
 
 import claims
 import project_view
@@ -49,6 +51,19 @@ def handle(Request, Cache):
 	Root = Path(Request["root"])
 	if(not Root.is_absolute() or not Root.is_dir()):
 		raise ValueError("项目位置不可访问. 请选择本地文件夹.")
+	if(Op=="flow"):
+		import delivery_flow as flow
+		Body = Request["flow"]
+		if(Body["operation"] in flow.NETWORK):
+			import github_board
+			Config = github_board.dispatch(Root,dict(op="board-status"),Cache)["config"]
+			if(not Config or Config!=Request.get("config") or Config["repo"]!=Body["repository"]):
+				raise ValueError("请核对工作台当前连接的账号和仓库")
+		else:
+			Config = None
+		return flow.execute(Root,Body,Cache=Cache,Confirm=Request.get("confirm"),Connection=Config,
+			Source=Path(Request["source"]) if Request.get("source") else None,
+			Output=Path(Request["output"]) if Request.get("output") else None)
 	if(Op=="route-origin"):
 		return versions.proposal_origin(Root,Request["claim"])
 	if(Op=="route-update"):

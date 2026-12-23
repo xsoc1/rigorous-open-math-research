@@ -174,6 +174,14 @@ With MathDesk, replace `python scripts/lean_submission.py` by
 `python M/research_review.py`. Both commands use the trusted distribution,
 even if the project contains similarly named files. No approval is automatic.
 
+When revising prose, use a fresh preparation directory. An existing witnessed
+blind readback is offered in `matching_readbacks` only when the new blind
+packet has the same identity and passes the original reader checks. Pass
+the selected bundle explicitly via `--readback`. The new comparison must
+still match every manuscript input. Use `mathdesk flow register` with a
+`seal --desk` directory's `registration.json` to preview a separate registered
+version. It will not replace the earlier draft or grant it the new verdict.
+
 Let `M` be the trusted manage skill's scripts directory containing
 `research_review.py`. Run commands with the same P, plan and M throughout:
 

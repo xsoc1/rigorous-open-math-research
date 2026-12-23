@@ -158,7 +158,7 @@ def natural(Row, File, Body, Proofs, Out, Sources):
 	return {P for P in Paths if not any(F["path"]==P and "替换范围" in F["locator"] for F in Row["files"])}
 
 
-def proof_sheet(Row, Packet, Reports):
+def proof_sheet(Row, Packet, Reports, *, WithKeys=False):
 	"""Show the exact statements from this manuscript, not independent grades for other claims."""
 	if(Row["formal"]["coverage"]!="full"):
 		return []
@@ -186,7 +186,7 @@ def proof_sheet(Row, Packet, Reports):
 			Digest = Root.get("proof_files",{}).get(Name)
 			if(Digest in Proofs and Packet["files"].get(Name)==Digest and isinstance(Loc,str) and Loc.strip()):
 				Rows.append(dict(statement=Root["statement"],locator=Loc,path=Proofs[Digest],digest=Digest,
-					current=Key==Row["formal"]["root"],external=External))
+					current=Key==Row["formal"]["root"],external=External,**({"root":Key} if WithKeys else {})))
 	return sorted(Rows,key=lambda R:(not R["current"],R["path"],int(M[1]) if (M:=re.match(r"L([1-9]\d{0,8})\b",R["locator"])) else 0))
 
 

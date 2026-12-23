@@ -233,6 +233,61 @@ def worksheet(Root, Row, Answers):
 	return dict(goal=Goal,facts=Facts,proofs=Locations,unmapped=Open)
 
 
+def previous_inputs(Root, Row, Selected, Plan):
+	"""Only reuse the isolated machine inputs of an explicitly selected earlier submission."""
+	Work = Root.parent
+	ensure(Selected.name=="plan.json" and Selected.resolve().is_relative_to(Work)
+		and not Selected.resolve().is_relative_to(Root),"请选择协调者工作区中的原送审计划")
+	Stage = local(Work,Plan["stage"])
+	ensure(Stage.resolve()==Selected.resolve().parent/"draft" and Plan["brief"]=="brief.json",
+		"原计划与送审原件不是同一批")
+	Previous = parse(review.read(local(Stage,"brief.json")))
+	ensure(Previous["goal"]==Row["id"] and set(Plan["author_ids"])==set(Row["author_ids"]),
+		"原计划的主声明或作者已变化")
+	Found,Extra,Invalid,Targets,Clashes = inventory(Root,[Row])
+	ensure(not (Extra or Invalid or Clashes) and Plan["batches"] and Plan["proofs"].keys()==Targets.keys(),
+		"请核对完整的目标清单和原批次")
+	Facts = {}
+	for Fact in Previous["facts"]:
+		Id = Fact["id"]
+		ensure(Id in Targets and Id not in Facts,"前后目标不一致")
+		Main = Id==Row["id"]
+		Statement = Row["text"] if Main else Targets[Id].get("statement",Fact["statement"])
+		ensure(Statement==Fact["statement"],"陈述已变化，须重新核对目标："+Id)
+		Facts[Id] = dict(statement=Statement,kind=Fact["kind"])
+		if(not Main):
+			ensure(Targets[Id].get("locator"),"辅助结论的新版定位待补："+Id)
+		if("external_axioms" in Fact):
+			Facts[Id]["external_axioms"] = Fact["external_axioms"]
+	ensure(Facts.keys()==Targets.keys(),"缺少原审核义务")
+	Lists = {review.state.file_hash(local(Root,N)):N for N in target_lists(Row)}
+	Used = set()
+	for Name in Plan["batches"]:
+		File = local(Work,Name)
+		ensure(File.name=="development-result.json" and not File.is_relative_to(Root),"所选批次不在核验目录")
+		Batch = parse(review.read(File))
+		Digest = Batch["target_list_sha256"]
+		ensure(Digest in Lists and Digest not in Used and Batch["exact_root_passed"] is True and Batch.get("isolated"),
+			"目标清单或机器输入不符。请重新核验受影响的声明")
+		Used.add(Digest)
+		# Never follow a machine path embedded in the old receipt. Resolve the source
+		# root from the current bound module and the corresponding relative name.
+		Files = Batch["isolated"]["sources"]
+		Roots = set()
+		for Key in Found[Lists[Digest]]:
+			Module = Targets[Key]["file"]
+			for F in Row["files"]:
+				if(F["role"]=="lean" and F["sha256"]==Files.get(Module) and ("/"+F["path"]).endswith("/"+Module)):
+					Roots.add(local(Root,F["path"]).parents[len(Path(Module).parts)-1])
+		ensure(len(Roots)==1,"无法确定原核验的源码目录")
+		Project = Roots.pop()
+		ensure(all(review.state.file_hash(local(Project,Path(N).as_posix()))==D for N,D in Files.items())
+			and not any(local(Project,Path(N).as_posix()).exists() for N in Batch["isolated"]["absent"]),
+			"定义、导入源码或工具链已变化，请重核")
+	ensure(Used==Lists.keys(),"未覆盖全部目标清单")
+	return dict(facts=Facts,batches=Plan["batches"],citations=Plan.get("citations",{}))
+
+
 def prepare(Root, Row, Out, Options):
 	"""Write a new private stage in the evidence project. No dispatch, approval or network."""
 	Work = Root.parent
@@ -317,10 +372,14 @@ def run(Root, Args):
 	if(Args.prepare):
 		ensure(Args.claim and len(Report["items"])==1,"一次准备一份稿件，请指定 --claim")
 		Item = Report["items"][0]
-		ensure(Item["state"] in ("prepare","checked"),Item["action"]+": "+Args.claim)
 		Row = next(R for R in Rows if R["id"]==Args.claim)
 		Options = parse(review.read(Args.input,1_000_000)) if Args.input else {}
-		if(isinstance(Options,dict) and Options.get("schema")=="mathdesk/review-request-v1"):
+		Prior = isinstance(Options,dict) and {"stage","brief","batches","proofs","catalog","author_ids"}<=Options.keys()
+		ensure(Item["state"] in ("prepare","checked") or Prior and Item["state"]=="retry",Item["action"]+": "+Args.claim)
+		if(Prior):
+			Options = previous_inputs(Root,Row,Args.input,Options)
+			Report["reuse"] = "仅沿用所选机器输入。重验清单后核对盲读，另做本版整篇比对。"
+		elif(isinstance(Options,dict) and Options.get("schema")=="mathdesk/review-request-v1"):
 			# Never accept batch locations or a verdict from a handoff. Resolve
 			# all current batches through the receiving project's own checks.
 			ensure(any(B.get("request") and review_handoff.request(B)==Options for B in batches(Root,Row,Progress)),

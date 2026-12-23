@@ -37,7 +37,7 @@ Stage shareable definitions in `review/definitions.txt` and original excerpts in
 Seal only reviewed bytes (`--desk` includes reports). Keep each root’s axiom closure; cite each
 external premise at its original version and locator. Use the generated
 appendix. Separate strict, relative and partial coverage; builds are not reviews.
-For registered results set `catalog` in the plan to bind reused premises and
-return feedback. Recheck changes; keep review and publication separate.
+Use `catalog` to bind premises. Check `premise_hint` against actual uses;
+recheck changes. In MathDesk preview the seal with `flow register`.
 
 [Release history](references/changelog.md).

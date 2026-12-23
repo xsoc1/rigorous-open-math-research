@@ -198,6 +198,7 @@ def instructions(Packet):
 		"阅读 claims.json 和 manifest.json。按 inputs 中的 snapshot 打开原件；checked_paths 只列实际查过的原始路径（inputs 的键）。\n\n"+
 		Goal+"\n\n只返回一个 UTF-8 JSON 对象（或另存为 report.json）。逐项给出具体理由。verdict 取 APPROVED、CHANGES_REQUIRED 或 INCOMPLETE。"
 		"发现明确错误用 CHANGES_REQUIRED，findings 逐条给出位置与理由；无法核查用 INCOMPLETE，limitations 列缺项。"
+		"看论证是否真的使用该断言，不能仅据措辞判缺证。纯编辑建议可另列 editorial 字符串数组，不代替问题或缺项。"
 		"逐项 citations 填实际核对的 references 键。核对范围写入 reason。仅在全部输入和各项均已核实且无缺口时通过，此时 findings 和 limitations 必须为空。不要填写身份、权限或等级。"
 		"\n\n以下为空白模板，请替换占位内容：\n\n"+state.json_bytes(Example).decode())
 
@@ -251,6 +252,8 @@ def report_for(P, Raw):
 	ensure(R.get("verdict") in VERDICTS,"无效的整体裁决")
 	for Key in ("checked_paths","findings","limitations"):
 		ensure(isinstance(R.get(Key),list) and all(isinstance(S,str) and S.strip() for S in R[Key]),"无效字段: "+Key)
+	Edits = R.get("editorial",[])
+	ensure(isinstance(Edits,list) and all(isinstance(S,str) and S.strip() for S in Edits),"编辑建议需逐条列出")
 	Paths = R["checked_paths"]
 	ensure(len(Paths)==len(set(Paths)) and set(Paths)<=P["inputs"].keys(),"核对记录包含重复或未知材料")
 	Claims = R.get("claim_results")

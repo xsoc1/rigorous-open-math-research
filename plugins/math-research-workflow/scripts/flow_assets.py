@@ -1,0 +1,339 @@
+"""On-demand projections. A family groups versions for reading, never for approval."""
+from collections import defaultdict
+from pathlib import Path
+import json
+import re
+
+import agent_review as review
+import project_modules as modules
+import proof_delivery as delivery
+import research_check as checks
+import research_state as state
+import result_record as results
+import review_handoff
+from reading_materials import local
+from agent_review import ensure
+
+
+def revision(Root, Name):
+	if(not Name):
+		return ""
+	ensure((Root/".git").exists(), "请先在 Git 检出中选择基线")
+	ensure(isinstance(Name,str) and len(Name)<=256 and not Name.startswith("-"),"无效的基线")
+	return checks.git(Root,"rev-parse","--verify","--end-of-options",Name+"^{commit}").decode().strip()
+
+
+def seal_file(Row):
+	return next((F for F in Row["files"] if F["role"]=="build" and F["path"].endswith("/LEAN.json")),None)
+
+
+def proof_key(Row):
+	File = seal_file(Row)
+	return File.get("sha256") if File else None
+
+
+def parts(Row, Index):
+	"""A thematic ‘part of the question’ edge is not a shared evidence packet."""
+	Proof = proof_key(Row)
+	return [L["id"] for L in Row.get("links",[]) if L["type"]=="part" and Proof
+		and L["id"] in Index and proof_key(Index[L["id"]])==Proof]
+
+
+def paper_axioms(Row):
+	return sorted({A for Entry in Row["check"]["appendix"].get("coverage",[]) for A in Entry["external"]})
+
+
+def version(Row):
+	return Row.get("binding",{}).get("content")
+
+
+def same_version(Row, Other):
+	"""The frozen content has a separate binding for the actual direct premise versions."""
+	return bool(Row and Other and version(Row) and Row["binding"]==Other.get("binding")
+		and results.signature(Row)==results.signature(Other))
+
+
+def sources_for(Row):
+	"""Explicit provenance only. Follow the saved chain as data, never as file paths."""
+	Key = Row["id"]
+	Pin = Row.get("borrowed")
+	Seen = {}
+	while(Pin is not None):
+		Repo = Pin["repository"]
+		ensure(isinstance(Repo,str) and Repo and Repo not in Seen,"来源为空或循环："+Key)
+		ensure(Pin["id"]==Key and Pin["version"]==version(Row)
+			and Pin.get("parents",{})==Row["binding"]["parents"],"引入版本与原登记不匹配："+Key)
+		Seen[Repo] = Pin
+		Pin = Pin.get("upstream")
+	return Seen
+
+
+def workspace_holds(View, Cache):
+	"""Check only explicit upstream pins against user-registered projects. No paths from a claim."""
+	Pins = {K:sources_for(R) for K,R in View.raw.items() if R.get("borrowed")}
+	Blocked = {}
+	if(not Pins or not Cache or not (Cache/"workspace.json").is_file()):
+		return Blocked
+	from flow_materials import source_repo
+	from flow_impact import compare_pins
+	Registry = review.parse(review.read(Cache/"workspace.json"))
+	Roots = {Path(P) for P in Registry["projects"]}
+	if(View.root not in Roots):
+		return Blocked
+	Repositories = {Name for Chain in Pins.values() for Name in Chain}
+	for Other in Roots-{View.root}:
+		if(not Other.is_absolute() or not Other.is_dir()):
+			continue
+		Repo = source_repo(Other)
+		if(not Repo and any(R.startswith("local:") for R in Repositories)):
+			Repo = local_id(results.catalog(Other)["claims"])
+		if(Repo not in Repositories):
+			continue
+		try:
+			Peer = Library(Other,Cache=Cache,CheckPins=False)
+			for I in compare_pins(View,Peer,Repo):
+				if(I["status"]=="hold"):
+					Blocked[I["id"]] = "上游版本需复查："+(I["reason"] or "声明或原件已改变")
+		except (ValueError,KeyError,AttributeError,OSError,TypeError):
+			Blocked.update({K:"无法核对来源项目的登记" for K,P in Pins.items() if Repo in P})
+	return Blocked
+
+
+def local_id(Rows):
+	Questions = [results.signature(R) for R in Rows if R["kind"]=="question"]
+	return "local:"+state.digest(state.json_bytes(sorted(Questions))) if Questions else ""
+
+
+class Library:
+	"""Resolve through the installed reader once per explicit request, including old catalogues."""
+	def __init__(self, Root, Base="", Cache=None, *, CheckPins=True):
+		self.root = Root
+		self.base = revision(Root,Base)
+		self.before,self.registry = checks.original(Root,self.base) if self.base else ({},{G:{} for G in modules.GROUPS})
+		Data = results.catalog(Root)
+		self.raw = {R["id"]:R for R in Data["claims"]}
+		# The merged display omits module-owned citations and reading files. Export their actual owner.
+		import flow_catalogue
+		flow_catalogue.attach(Root,self.raw)
+		self.modules = modules.unpack(modules.files(Root))[0]
+		self.raw.update(self.modules)
+		self.rows = {R["id"]:R for R in results.checked_rows(Root,Data,"*")}
+		Rows = list(self.rows.values())
+		self.returns = review_handoff.returns(Root,Rows,Cache)
+		self.disputed = {L["id"] for R in Rows for L in R.get("links",[]) if L["type"]=="refutes"}
+		self.children = review_handoff.successors(Rows)
+		self.users = defaultdict(set)
+		self.pieces = defaultdict(list)
+		for R in Rows:
+			for Key in R["needs"]:
+				self.users[Key].add(R["id"])
+			for Key in parts(R,self.rows):
+				self.pieces[Key].append(R["id"])
+		self.eligible = {K for K,R in self.rows.items() if R["kind"] in review.review_evidence.DELIVERABLE
+			and not R.get("aliasOf") and delivery.sealed(R) and R["check"].get("piece")
+			and K not in self.returns and K not in self.disputed}
+		self.holds = workspace_holds(self,Cache) if CheckPins else {}
+		self.scope_checks = {}
+		self.eligible.difference_update(self.holds)
+		self.replaced = review_handoff.replacements(Rows,self.eligible)
+		self.modular = modules.enabled(Root)
+		self.tree = {}
+		if(self.base):
+			for Entry in checks.git(Root,"ls-tree","-rz",self.base).split(b"\0"):
+				if(Entry):
+					Meta,Name = Entry.split(b"\t",1)
+					self.tree[Name.decode()] = Meta.decode().split()
+
+	def matches(self, Name, File):
+		Mode,Kind,Oid = self.tree[Name]
+		if(Mode not in ("100644","100755") or Kind!="blob" or not File.is_file()):
+			return False
+		return checks.git(self.root,"cat-file","blob",Oid)==review.read(File,8_000_000)
+
+	def integrated(self, Key):
+		return Key in self.before and all(same_version(self.rows[K],self.before.get(K)) for K in self.rows[Key]["closure"])
+
+	def reason(self, Key):
+		R = self.rows.get(Key)
+		if(not R):
+			return "找不到登记："+Key
+		if(Key in self.holds):
+			return self.holds[Key]
+		if(Key in self.disputed):
+			return "有反例，先核对适用范围"
+		if(Key in self.children):
+			return "已有更正，先对照新旧声明" if Key in self.replaced else "更正尚未确认或存在分歧"
+		if(Key in self.returns):
+			return "本版有退回意见"
+		if(R["issues"]):
+			return R["issues"][0]
+		if(Key not in self.eligible):
+			return "需按原版本核对整项证明、作者与两份独审依据"
+		if(Key in self.before and not self.integrated(Key)):
+			return "主线已有不同版本，保留两份原件并另立编号"
+		if(Key not in self.scope_checks):
+			from flow_impact import require_scope
+			try:
+				require_scope(self.root,[R])
+				self.scope_checks[Key] = ""
+			except (ValueError,OSError,KeyError,TypeError,AttributeError,StopIteration) as Error:
+				self.scope_checks[Key] = str(Error) or "需核对整稿原件"
+		return self.scope_checks[Key]
+
+	def closure(self, Keys, WithParts=True):
+		"""A real proof edge is never removed to get a smaller PR."""
+		All,Pending = set(),list(Keys)
+		while(Pending):
+			Key = Pending.pop()
+			if(Key in All):
+				continue
+			Why = self.reason(Key)
+			ensure(not Why,Key+" · "+Why)
+			All.add(Key)
+			R = self.rows[Key]
+			Pending.extend(R["needs"])
+			Pending.extend(parts(R,self.rows))
+			if(WithParts and Key in Keys):
+				Pending.extend(k for k in self.pieces[Key] if k in self.eligible and k not in self.children)
+		return sorted(All)
+
+	def families(self):
+		# Distinct forks and cycles remain visible; do not invent equivalences from titles.
+		Families = defaultdict(list)
+		for K in self.rows:
+			Families[self.replaced.get(K,K)].append(K)
+		return Families
+
+	def assets(self, Query="", Key=None, Search=False):
+		ensure(isinstance(Query,str) and len(Query)<=400,"检索词过长")
+		Groups = self.families()
+		Items = []
+		if(Key):
+			ensure(Key in self.rows,"未知命题")
+		for K,Members in Groups.items():
+			R = self.rows[K]
+			if(R.get("aliasOf") or Key and Key not in Members):
+				continue
+			if(Query and not any(Query.casefold() in str(self.raw[Id]).casefold() for Id in Members)):
+				continue
+			Selected = self.rows[Key] if Key else R
+			Code = Selected["check"]["code"]
+			Problems = [dict(id=N,reason=self.reason(N)) for N in Selected["closure"] if self.reason(N)]
+			Item = dict(id=Selected["id"],title=Selected["title"],kind=Selected["kind"],status=Code,
+				family=K,versions=[dict(id=M,title=self.rows[M]["title"],version=version(self.rows[M]),
+					changed=self.rows[M]["text"]!=R["text"] or self.rows[M].get("interface")!=R.get("interface"),
+					status=self.rows[M]["check"]["code"]) for M in Members],
+				parts=sorted(self.pieces[K]),parents=parts(Selected,self.rows),uses=sorted(self.users[Selected["id"]]),
+				pin=version(Selected),needs=Selected["needs"],blockers=Problems,
+				mode="reading" if Problems else "conditional" if any(paper_axioms(self.rows[I]) for I in Selected["closure"]) else "verified")
+			if(Search):
+				Item["search"] = " ".join(str(self.raw[M].get(F,"")) for M in Members
+					for F in ("text","gap","purpose","next","proposed_route","route"))
+			if(Key):
+				Original = self.raw[Key]
+				Item.update(text=Selected["text"],scope=Selected.get("formal",{}).get("scope",""),
+					assumptions=Selected.get("formal",{}).get("assumptions",{}),
+					purpose=Original.get("purpose",""),borrowed=Original.get("borrowed"),
+					history=Original.get("history_links",[]),
+					proof=[dict(path=F["path"],locator=F["locator"]) for F in Selected["files"] if F["role"]=="proof"],
+					downstream=descendants(self.users,Key),alternatives=self.children.get(Key,[]))
+			Items.append(Item)
+		return Items
+
+
+def descendants(Reverse, Key):
+	Seen,Todo = set(),[Key]
+	while(Todo):
+		Id = Todo.pop()
+		if(Id not in Seen):
+			Seen.add(Id)
+			Todo.extend(Reverse.get(Id,()))
+	return sorted(Seen-{Key})
+
+
+def inspect_calls(LibraryView, Raw, Expected=None):
+	"""Walk proof terms to the first recorded external calls, not the transitive import list.
+	Recommendations alone never set needs. link_premises independently verifies every selected use.
+	"""
+	Run = json.loads(Raw)
+	Target = Run["target"]
+	Goal = Target["declaration"]
+	ensure(not Expected or Goal==Expected,"声明与所选目标不符")
+	ensure(Run["root_closure"]["exact_root_passed"] is True,"只能从通过的精确目标提取调用")
+	Bodies = {D["name"]:D["body_dependencies"] for D in Target["dependencies"]}
+	ensure(Goal in Bodies,"缺少证明项依赖")
+	Known = defaultdict(list)
+	for K,R in LibraryView.rows.items():
+		Spec = R.get("formal")
+		if(Spec and Spec["declaration"]!=Goal and not R.get("aliasOf")):
+			Known[Spec["declaration"]].append(K)
+	# Expose an unlisted lemma only when a reviewed proof packet for this exact
+	# source and independent proof locations already exists.
+	from flow_impact import coverage
+	Offers = defaultdict(list)
+	Inputs = Run["input_hashes"]
+	for Key in sorted(LibraryView.eligible):
+		Paper = LibraryView.rows[Key]
+		if(parts(Paper,LibraryView.rows) or LibraryView.reason(Key) or not any(
+			F["role"]=="lean" and F.get("sha256") in Inputs.values() for F in Paper["files"])):
+			continue
+		P = review.parse(review.read(local(LibraryView.root,seal_file(Paper)["path"])))
+		for Item in coverage(LibraryView,Key)["offers"]:
+			F = P["roots"][Item["root"]]
+			if(F["declaration"]!=Goal and Inputs.get(F["file"])==F["source_sha256"]):
+				Offers[F["declaration"]].append(dict(owner=Key,root=Item["root"],declaration=F["declaration"]))
+	Found = defaultdict(set)
+	Seen,Todo = set(),[Goal]
+	while(Todo):
+		Name = Todo.pop()
+		if(Name in Seen):
+			continue
+		Seen.add(Name)
+		for Child in Bodies.get(Name,()):
+			if(Child in Known or Child in Offers):
+				Found[Child].add(Name)
+			else:
+				Todo.append(Child)
+	Recommendations = []
+	for Name,Calls in sorted(Found.items()):
+		Hits = Known[Name]
+		Usable = []
+		for K in Hits:
+			Row = LibraryView.rows[K]
+			if(any(LibraryView.reason(P) for P in Row["closure"])):
+				continue
+			File = seal_file(Row)
+			Receipt = json.loads(local(LibraryView.root,File["path"]).read_bytes())
+			Source = Receipt["roots"][Row["formal"]["root"]]
+			if(Run["input_hashes"].get(Source["file"])==Source["source_sha256"]):
+				Usable.append(K)
+		Recommendations.append(dict(declaration=Name,fromDeclarations=sorted(Calls),candidates=sorted(Hits),
+			id=Usable[0] if len(Usable)==1 else None))
+	return dict(declaration=Goal,links=Recommendations,advisory=True,
+		offers=[I for Name in sorted(Found) for I in Offers.get(Name,())])
+
+def detect(Root, Goal, Result, Directory):
+	"""A local hint only for a newly checked main target with an existing catalogue."""
+	if(not modules.enabled(Root) and not local(Root,"state/claims.json").is_file()):
+		return None
+	Target = next((T for T in Result["targets"] if T["id"]==Goal["claim"]),None)
+	if(not Target):
+		return None
+	with modules.snapshot():
+		Catalog = results.catalog(Root)
+		Imported = set(Goal.get("isolated",{}).get("sources",{}).values())
+		if(not any(R.get("formal") and any(F["role"]=="lean" and F.get("sha256") in Imported
+			for F in R["files"]) for R in Catalog["claims"])):
+			return None
+		View = Library(Root,Cache=review.registered_workspace(Root))
+		File = Path(Target["manifest"]).resolve(strict=True)
+		ensure(File.is_relative_to(Directory) and File.name=="run-manifest.json","核验清单不在本次输出目录")
+		Raw = review.read(File,256_000_000)
+		ensure(state.digest(Raw)==Target["manifest_sha256"],"核验清单已变化")
+		Trace = inspect_calls(View,Raw,Target["declaration"])
+		Used = sorted({I["id"] for I in Trace["links"] if I["id"]})
+		Unknown = [I["declaration"] for I in Trace["links"] if not I["id"]]
+		Listed = set(View.raw.get(Goal["claim"],{}).get("needs",[]))
+		if(Used or Unknown or Listed):
+			return dict(advisory=True,detected=Used,unlisted=sorted(set(Used)-Listed),
+				notObserved=sorted(Listed-set(Used)),unresolved=Unknown,offers=Trace["offers"])

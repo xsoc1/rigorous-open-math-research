@@ -150,7 +150,11 @@ flowchart TD
 
 **[从作者核验到独审](../plugins/math-research-workflow/skills/math-research-workflow/references/harness.md#从作者核验到独审).** 完成本批精确声明核验后, 探索可继续. 交付时用 delivery 检查缺少的目标、前提和可复用引理, 再按正文整理事实清单. 草稿也能交接给本机协调者, 或经确认邀请合作者协审. 先由新会话只读冻结的实际类型和定义, 再由另一会话比对整稿、引文及查库记录. 原接收器核对身份与输入, 退回应保留并另版补正. 对已登记的稿件, `seal --desk` 可在本机汇集两份独审报告和登记依据. 复核通过的文件按新版本绑定; 单纯的编译、邀请、回帖和交接都不能改变等级.
 
-**[合入与复用](../plugins/math-research-workflow/skills/math-research-workflow/references/agent-review.md#integration).** 工作区同时记住本地目录和 GitHub 仓库. 在[本地与 GitHub](../desktop/README.md#本地与-github)分开看提交差、工作区改动和合入成果. 在 MathDesk 0.9.1 中, 由维护者决定是否更新候选分支, 审阅当前两端后手动确认合并. “检查上游”另行确认本地快进, 冲突或分叉交由获准的协作者处理. 未获授权的 Agent 只提交意见, 不代替维护者合入. 以实际主线的原件、直接前提和复核附录决定复用范围, 有更正先核下游. 不把合并当数学批准.
+**[按整稿交付](../plugins/math-research-workflow/skills/math-research-workflow/references/result-flow.md).** 研究分支可以长期保留. `flow plan --project P --base REV` 只列独立批次和缺口. 从一篇整稿出发, 带上同版分项、直接前提的完整依赖、可复核的源码与引文. 减去主线已具备的同版材料后, `flow stage` 从固定基线另建检出, 补充阅读入口、复现表和已核对的综述章节, 在该候选上执行完整交付检查. `flow publish` 须另行核实授权、账号、两端版本和文件差异, 再确认发起草稿 PR. 变动的输入使旧预览失效.
+
+**退修与回传.** 事实及引文错误必须处理. 语义疑点交独审人对照原文, 仅措辞建议单列. 只改文字时可用原计划重新核对同一批机器输入, 沿用精确匹配的盲读, 新版仍需全文比对. 本机 `flow register` 接入审定版本, `pack` 或 `share` 回传, 对方用 `receive` 核实来源、受影响的原稿与前提. 不转移本机审阅权限或执行记录.
+
+**[合入与复用](../plugins/math-research-workflow/skills/math-research-workflow/references/agent-review.md#integration).** 工作区同时记住本地目录和 GitHub 仓库. 在[本地与 GitHub](../desktop/README.md#本地与-github)分开看提交差、工作区改动和合入成果. 由维护者决定是否更新候选分支, 审阅当前两端后手动确认合并. “检查上游”另行确认本地快进, 冲突或分叉交由获准的协作者处理. 未获授权的 Agent 只提交意见, 不代替维护者合入. 以实际主线的原件、直接前提和复核附录决定复用范围, 有更正先核下游. 不把合并当数学批准. 以 `flow assets` 查看版本和引用, `borrow` 引入外部项目的同版原件, `pins` 核对来源的撤回或变更. 用 `sources` 准备本机重新编译所需的源码, 由 `trace` 提示首层实际调用, `coverage` 对照逐项覆盖. 上游成立不代替下游的适用性证明.
 
 **[README 规范](../plugins/math-research-workflow/skills/math-research-workflow/references/project-pages.md).** 一屏回答“在研究什么、可靠地知道什么、从哪里读或复现、如何参与”. 直接链接证明和适用范围. 文献比较、路线叙述、记号与引文进综述, 工作记录进接续页.
 

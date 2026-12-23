@@ -1,5 +1,9 @@
 # Release history
 
+## 2.33.0 · MathDesk 0.9.3 (2026-12-23)
+
+Pair the existing verifier with the delivery and source-reuse adapter. Checked statements, premise provenance, distinct readers and axiom checks retain their original meaning.
+
 ## 2.32.0 · MathDesk 0.9.1 (2026-12-22)
 
 Capture a separate source tree per MathDesk batch. Keep exact original bindings, transitive imports and evidence checks. Send stage changes to the local handoff queue.

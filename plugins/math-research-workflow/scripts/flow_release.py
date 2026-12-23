@@ -1,0 +1,320 @@
+"""Plan and verify a small, pinned contribution without touching a research checkout."""
+from collections import defaultdict
+from pathlib import Path
+import json
+import os
+import re
+import subprocess
+import tempfile
+from urllib.parse import quote
+
+import agent_review as review
+import project_modules as modules
+import public_delivery as public
+import research_check as checks
+import research_notes as notes
+import research_state as state
+import result_record as records
+import review_evidence
+import proof_delivery
+from agent_review import ensure
+from reading_materials import local
+from flow_assets import Library, paper_axioms, parts, proof_key, seal_file, same_version
+from flow_materials import Collection
+from flow_exchange import proposal, commit_additions, token
+
+
+def plan(View, Repo="", Detailed=None):
+	"""Read the actual review queue; build only metadata, not a second release ledger."""
+	Rows = list(View.rows.values())
+	Keys = [R["id"] for R in Rows if R["kind"] in review_evidence.DELIVERABLE and not R.get("aliasOf")]
+	Changed = [K for K in Keys if not View.integrated(K)]
+	import lean_step
+	State = lean_step.progress(View.root)[2]
+	Queue = proof_delivery.plan(View.root,Rows,Changed,State["checked"],Notes=View.returns,Busy=lean_step.busy(State))
+	Actions = {I["id"]:I for I in Queue["items"]}
+	Groups = []
+	Covered = set()
+	for K in Changed:
+		Row = View.rows[K]
+		if(any(Parent in Changed for Parent in parts(Row,View.rows))):
+			continue
+		A = Actions[K]
+		Reason = ""
+		if(A["state"]=="sealed"):
+			try:
+				Batch = View.closure([K])
+				Include = [N for N in Batch if not View.integrated(N)]
+				Present = sorted(set(Batch)-set(Include))
+				Details = {}
+				if(Detailed==K and View.base):
+					Details = Collection(View,[K],Publish=True,Repository=Repo).describe()
+				RootKeys = {proof_key(View.rows[N]) for N in Include}
+				Entry = dict(id=K,title=Row["title"],state="candidate" if View.base else "portable",
+					claims=Include,required=Present,articles=len(RootKeys),parts=[P for P in View.pieces[K] if P in Include],
+					external=[N for N in Batch if paper_axioms(View.rows[N])],
+					declarations=A["listed"],details=Details)
+				Groups.append(Entry)
+				Covered.update(Include)
+				continue
+			except (OSError,ValueError) as Error:
+				Reason = str(Error)
+		Entry = dict(id=K,title=Row["title"],state="blocked" if Reason else A["state"],reason=Reason or A["action"],
+			blocked=A["blocked"],uses=A["uses"],migrations=A.get("migrations",{}),successor=A.get("successor"))
+		Entry.update({Field:A[Field] for Field in ("local","listed","missing","conflicts","invalid","return","packet") if Field in A})
+		Groups.append(Entry)
+	for K in Changed:
+		if(K not in Covered and parts(View.rows[K],View.rows) and all(I["id"]!=K for I in Groups)):
+			Groups.append(dict(id=K,title=View.rows[K]["title"],state="reuse",reason=Actions[K]["action"],owner=parts(View.rows[K],View.rows)))
+	Groups.sort(key=lambda I:(0 if "claims" in I else 2 if I["state"]=="history" else 1,
+		len(I.get("claims",[])),I["title"]))
+	return dict(base=View.base,mode="modules" if View.modular else "ledger",groups=Groups,
+		registered=len(Keys),changed=len(Changed),ready=sum(1 for I in Groups if I["state"]=="candidate"),
+		conflicts=Queue["conflicts"],unlisted=Queue["unlisted"],invalid=Queue["invalid"])
+
+
+def git(Root, *Args, Identity=False, Timeout=90):
+	# No checkout-selected hooks, filter program, credential or external diff.
+	Env = {K:V for K,V in os.environ.items() if not K.upper().startswith("GIT_")}
+	if(not Identity):
+		Env.update(GIT_CONFIG_NOSYSTEM="1",GIT_CONFIG_GLOBAL=os.devnull)
+	else:
+		for Key in ("GIT_CONFIG_GLOBAL","GIT_CONFIG_NOSYSTEM"):
+			if(Key in os.environ):
+				Env[Key] = os.environ[Key]
+	Env.update(GIT_TERMINAL_PROMPT="0",GIT_NO_LAZY_FETCH="1")
+	Cmd = ["git","--no-replace-objects","-c","core.longpaths=true","-c","core.autocrlf=false",
+		"-c","core.hooksPath="+os.devnull,"-c","core.fsmonitor=false","-c","submodule.recurse=false",
+		"-c","credential.interactive=false",*Args]
+	P = subprocess.run(Cmd,cwd=Root,env=Env,capture_output=True,timeout=Timeout,**state.hidden_child_options())
+	ensure(P.returncode==0,"Git 未完成，请核对分支和工作目录："+P.stderr.decode("utf8","replace")[:310])
+	return P.stdout.decode("utf8","strict").strip()
+
+
+def checkout(Group, Folder, Branch):
+	"""Start from a *base only* fetch. No checkout of the research branch, even transiently."""
+	Root = Group.root
+	Base = Group.view.base
+	ensure(Base,"需明确选择已获取的目标基线")
+	ensure(re.fullmatch(r"[\w][\w.-]*(?:/[\w][\w.-]*)+",Branch,re.ASCII),"请使用独立工作分支，例如 codex/result")
+	git(Root,"check-ref-format","--branch",Branch)
+	ensure(Branch.rsplit("/",1)[-1] not in (".",".."),"无效的工作分支")
+	ensure(not any(M[0] not in ("100644","100755") for M in Group.view.tree.values()),"基线含子模块或链接，须由维护者在隔离检出中核对")
+	Folder.mkdir()
+	git(Folder,"init","--quiet","--template=","--initial-branch="+Branch)
+	git(Folder,"fetch","--quiet","--no-tags","--no-recurse-submodules","--no-auto-maintenance",str(Root),Base)
+	git(Folder,"checkout","--quiet","--no-track","-b",Branch,Base)
+	ensure(git(Folder,"rev-parse","HEAD")==Base and not git(Folder,"status","--porcelain"),"基线检出不一致")
+	if(Group.repository):
+		git(Folder,"remote","add","origin","https://github.com/"+Group.repository+".git")
+
+
+START = "<!-- mathdesk:verified-start -->"
+END = "<!-- mathdesk:verified-end -->"
+
+
+def append_index(Root, Page, NewLines, Protected):
+	"""Maintain only the labelled block. Never replace a human-authored section."""
+	ensure(Page not in Protected,"阅读页已绑定为原件，请先人工维护: "+Page)
+	Item = local(Root,Page)
+	Original = state.read_optional(Item)
+	Body = Original.decode("utf-8") if Original else ("# 复核与复现" if Page=="REPRODUCE.md" else "# 研究地图")
+	ensure(Body.count(START)==Body.count(END)<=1,"自动索引标记不完整："+Page)
+	if(START in Body):
+		Before,Rest = Body.split(START)
+		Current,After = Rest.split(END)
+	else:
+		Before,Current,After = Body.rstrip()+"\n\n","","\n"
+	BeforeLinks = set(re.findall(r"\]\(([^)]+)\)",Body))
+	Lines = [L for P,L in NewLines if P not in BeforeLinks]
+	if(not Lines):
+		return
+	Current = Current.rstrip() or "\n## 已核对的成果\n"
+	Text = Before+START+Current+"\n"+"\n".join(Lines)+"\n"+END+After
+	state.atomic_write(Item,Text.encode("utf8"),Original)
+
+
+def paper_counts(Root, Index, Before):
+	"""Count one evidence packet per whole paper, not one per separately indexed lemma."""
+	Packets = {}
+	Prior = set()
+	for Key,R in Index.items():
+		Seal = seal_file(R)
+		if(not Seal or not R.get("formal") or R.get("aliasOf") or R["kind"]=="withdrawn"
+			or R["formal"]["coverage"]!="full" or parts(R,Index)):
+			continue
+		Tag = Seal["sha256"]
+		if(Tag not in Packets):
+			Raw = review.read(local(Root,Seal["path"]))
+			ensure(state.digest(Raw)==Tag,"复现表所列原件发生变化："+Seal["path"])
+			Packets[Tag] = review.parse(Raw)
+		if(Key in Before and proof_key(Before[Key])==Tag):
+			Prior.add(Tag)
+	def count(Tags):
+		Names = {D["declaration"] for Tag in Tags for D in Packets[Tag]["declarations"]}
+		return dict(articles=len(Tags),declarations=len(Names),external=any(Packets[T]["citations"] for T in Tags))
+	return dict(before=count(Prior),after=count(Packets))
+
+
+def lean_label(Version):
+	Match = re.search(r"\b\d+\.\d+\.\d+(?:[-+][\w.-]+)?",Version)
+	return "Lean "+Match[0] if Match else "Lean"
+
+
+def update_readers(Root, Group):
+	"""Derive only checked navigation; the author still owns mathematical interpretation."""
+	Manifest = records.catalog(Root)
+	Index = {R["id"]:R for R in Manifest["claims"]}
+	Protected = {F["path"] for R in Index.values() for F in R.get("files",[])}
+	Changed = {}
+	Road,Table,Seen = [],[],set()
+	for Key in Group.selected:
+		R = Index[Key]
+		if(parts(R,Index) or proof_key(R) in Seen):
+			continue
+		Seen.add(proof_key(R))
+		Paper = next(F["path"] for F in R["files"] if F["role"]=="proof")
+		Proof = seal_file(R)["path"]
+		Packet = review.parse(review.read(local(Root,Proof)))
+		Title = re.sub(r"[\[\]\n\r|]"," ",R["title"]).strip()
+		Link = quote(Paper,safe="/-_.")
+		Folder = Proof.rsplit("/",1)[0]+"/"
+		Source = Folder+"README.md"
+		Report = quote(Source if local(Root,Source).is_file() else Proof,safe="/-_.")
+		Tags = sorted({lean_label(D["lean_version"]) for D in Packet["declarations"] if D.get("lean_version")})
+		Policy = "含外引公理" if Packet.get("citations") else "严格核验"
+		Table.append((Report,"- ["+Title+"]("+Link+") · [复核原件]("+Report+") · "+str(len(Packet["roots"]))+" 条声明 · "+Policy+
+			(" · "+", ".join(Tags) if Tags else "")))
+		Links = []
+		for K in R.get("needs",[]):
+			Pathname = next(F["path"] for F in Index[K]["files"] if F["role"]=="proof")
+			Label = re.sub(r"[\[\]\n\r|]"," ",Index[K]["title"]).strip()
+			Links.append("["+Label+"]("+quote(Pathname,safe="/-_.")+")")
+		Road.append((Link,"- ["+Title+"]("+Link+")"+("，直接使用："+"、".join(Links) if Links else "")))
+	if(Table):
+		append_index(Root,"REPRODUCE.md",Table,Protected)
+		append_index(Root,"research_map.md",Road,Protected)
+		# Recognise the verifiable count sentence without reformatting hand-written tables.
+		Page = local(Root,"REPRODUCE.md")
+		Body = Page.read_bytes()
+		Text = Body.decode()
+		Pattern = r"当前 \d+ 篇共有 \d+ 条核验声明(，均未引入额外数学公理)?"
+		Counts = paper_counts(Root,Index,Group.view.before)
+		Changed["totals"] = Counts
+		Stats = Counts["after"]
+		Sentence = f"当前 {Stats['articles']} 篇共有 {Stats['declarations']} 条核验声明"
+		if(not Stats["external"]):
+			Sentence += "，均未引入额外数学公理"
+		New = re.sub(Pattern,Sentence,Text,count=1) if re.search(Pattern,Text) else Text.replace(
+			START+"\n## 已核对的成果\n",START+"\n## 已核对的成果\n\n"+Sentence+"。\n",1)
+		if(New!=Text):
+			state.atomic_write(Page,New.encode(),Body)
+	Changed["articles"] = len(Seen)
+	if(Group.chapters):
+		Data = notes.load(Root)[1]
+		Rows = notes.claims(Root)
+		Writes = {}
+		# Only unchanged chapters already reviewed in the source can move. Do not clear
+		# unrelated warnings or silently sign prose changes in the working project.
+		Book = notes.survey(Root,Data,Rows,list(Group.chapters.values()),Writes)
+		for File,(Body,Old) in Writes.items():
+			ensure(File not in Protected,"综述同步记录已绑定")
+			state.atomic_write(local(Root,File),Body,Old)
+		ensure(not any(s["issues"] for s in Book["sections"]),"先对照受影响的其他综述小节")
+		ensure(public.PAGE not in Protected,"GitHub 阅读版已冻结")
+		Out = public.refresh(Root,Book,Rows,Data["topics"],notes.LINK)
+		ensure(Out["status"]=="current","阅读版尚需处理："+str(Out.get("reason",Out["status"])))
+		Changed["survey"] = list(Group.chapters.values())
+	return Changed
+
+def check_files(Root, Base):
+	Report = checks.check(Root,Base)
+	Reasons = [dict(category=K,**R) for K,C in Report["checks"].items() for R in C["issues"]]
+	return dict(ok=Report["ok"],review=Report["review"],checked=Report["checked"],downstream=Report["downstream"],
+		steps={K:V["state"] for K,V in Report["checks"].items()},issues=Reasons)
+
+
+def assemble(View, Group, Folder, Branch):
+	checkout(Group,Folder,Branch)
+	with modules.snapshot():
+		Target = Library(Folder)
+		for Key in Group.inherited:
+			ensure(not Target.reason(Key) and same_version(View.rows[Key],Target.rows[Key]),"主线前提需复查："+Key)
+		Writes,Old,Added = proposal(Target,Group.records,Group.paths)
+		commit_additions(Target,Writes,Old)
+	with modules.snapshot():
+		Pages = update_readers(Folder,Group)
+	Generated = list(Writes)+["research_map.md","REPRODUCE.md",public.PAGE,".gitignore"]
+	Generated += [Name[:-3]+".sync.json" for Name in Group.chapters]
+	# Use exact paths, including names with spaces, and check ignored files explicitly.
+	Names = sorted({N for N in Generated if local(Folder,N).is_file()})
+	for I in range(0,len(Names),60):
+		git(Folder,"--literal-pathspecs","add","--",*Names[I:I+60])
+	Files = sorted(public.git_paths(Folder,"diff","--cached","--no-renames","--name-only","-z",View.base))
+	ensure(Files and set(Files)<=set(Names),"请核对实际变动范围")
+	Checks = check_files(Folder,View.base)
+	ensure(set(Added)<=set(Checks["review"]),"检查范围没有覆盖全部交付项")
+	ensure(not git(Folder,"diff","--name-only") and not git(Folder,"ls-files","--others","--exclude-standard"),"候选仍有未纳入的文件")
+	# Whitespace in immutable evidence (including Markdown hard breaks) is part of
+	# the reviewed bytes. Reject conflict markers everywhere, lint generated text separately.
+	git(Folder,"-c","core.whitespace=-blank-at-eol,-blank-at-eof,-space-before-tab","diff","--cached","--check")
+	GeneratedText = [N for N in Files if N not in Group.paths]
+	if(GeneratedText):
+		git(Folder,"--literal-pathspecs","diff","--cached","--check","--",*GeneratedText)
+	Description = Group.describe()
+	Titles = [View.rows[K]["title"] for K in Group.keys]
+	Title = "；".join(Titles)[:180]
+	Body = ["**本次交付**", ""]
+	for K in Group.keys:
+		R = View.rows[K]
+		Body += ["- "+R["title"]+"："+R["text"]]
+	Body += ["","**复核范围**", "",f"{len(Added)} 项登记。直接沿用主线前提 {len(Group.inherited)} 项。"]
+	for K in Group.selected:
+		R = View.rows[K]
+		if(not parts(R,View.rows)):
+			Body.append("- "+R["title"]+" · "+("整稿含外引公理" if paper_axioms(R) else R["check"]["label"]))
+	for Change in Group.hints:
+		if(Change["type"]=="history"):
+			if("url" in Change):
+				Body.append("- [历史原件："+Change["id"]+"]("+Change["url"]+")")
+			else:
+				Body.append("- 原稿存于研究仓库："+Change["commit"]+" · "+Change["path"])
+	Body += ["","请按本次差异和各稿的独立复核附录核对适用条件。"]
+	Stats = []
+	for Line in git(Folder,"diff","--cached","--numstat","--no-renames","-z",View.base).split("\0"):
+		if(Line):
+			Plus,Minus,Name = Line.split("\t",2)
+			Stats.append(dict(path=Name,add=Plus,remove=Minus,roles=sorted(Group.reasons.get(Name,()))))
+	Preview = dict(diff=Stats,repository=Group.repository,branch=Branch,base=View.base,source=Group.commit,
+		title=Title,body="\n".join(Body),paths=Files,claims=Added,checks=Checks,reading=Pages,selection=Description)
+	Preview["token"] = token(Preview,{N:local(Folder,N).read_bytes() for N in Files})
+	return Preview
+
+
+def stage(View, Keys, Repository, Branch, Output=None, Confirm=None, Account=None):
+	Group = Collection(View,Keys,Publish=True,Repository=Repository)
+	if(Output):
+		Output = Output.resolve()
+		ensure(not Output.exists() and Output.parent.is_dir() and not Output.is_relative_to(View.root)
+			and not View.root.is_relative_to(Output),"请为交付候选选择项目之外的新目录")
+	with tempfile.TemporaryDirectory(dir=Output.parent if Output else None) as Tmp:
+		Folder = Path(Tmp)/"proposed"
+		Detail = assemble(View,Group,Folder,Branch)
+		if(Account):
+			import flow_github
+			if(any(Note["type"] in ("link","history") for Note in Group.hints)):
+				Remote = flow_github.gh("repos/"+Account["repository"]+"/git/commits/"+Group.commit)
+				ensure(Remote["sha"]==Group.commit,"请先把引用的历史版本推送到同一仓库")
+			Detail["account"] = Account
+			Detail["token"] = state.digest(state.json_bytes([Detail["token"],Account]))
+			if(Confirm):
+				ensure(Confirm==Detail["token"],"账号、主线或候选已变化，请重新确认")
+				Detail["pull"] = flow_github.send_pull(Folder,Account,Detail)
+		if(Output):
+			ensure(Confirm==Detail["token"],"本批材料或基线已变化，重新预览")
+			ensure(Detail["checks"]["ok"],"交付检查仍有缺件")
+			# No absolute paths from the research checkout are written to the candidate.
+			ensure(not Output.exists(),"目标目录已存在")
+			Folder.rename(Output)
+			Detail["directory"] = str(Output)
+		return Detail

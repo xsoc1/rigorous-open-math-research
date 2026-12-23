@@ -489,6 +489,23 @@ def approved(Project, Review, Spec, Bundle):
 	return Receipt, Folder / "report.json"
 
 
+def existing_readbacks(Project, Review, Spec, Hash):
+	"""Offer only previously witnessed approvals of this same blind input; never a paper verdict."""
+	Out = []
+	for Folder in sorted((Review.review_root(Project)/"runs").glob(Hash+"-*")):
+		if(Folder.is_symlink() or not (Folder/"receipt.json").is_file()):
+			continue
+		try:
+			Binding = Review.library.relative(Project,Folder)
+			Receipt, _ = approved(Project,Review,Spec,Binding)
+		except (ValueError,OSError,TypeError,AttributeError,KeyError):
+			# A missing or stale receipt cannot be offered. The explicit check still reports its error.
+			continue
+		if(Receipt["packet_sha256"]==Hash):
+			Out.append(Binding)
+	return Out
+
+
 def coverage_page(Summary, Lang):
 	def tr(Zh, En):
 		return En if Lang == "en" else Zh
@@ -611,7 +628,11 @@ def run_gate(Args, Review):
 			handoff(Project,Plan,Summary,Result["packet_sha256"],Phase,Result)
 		return Result
 	if(Args.action == "readback"):
-		return packet(Blind,"blind")
+		Result = packet(Blind,"blind")
+		Reusable = existing_readbacks(Project,Review,Blind,Result["packet_sha256"])
+		if(Reusable):
+			Result["matching_readbacks"] = Reusable
+		return Result
 	Reader, Report = approved(Project, Review, Blind, Args.readback)
 	# Keep the comparison packet shallow even on platforms with limited path lengths.
 	Raw = Report.read_bytes()

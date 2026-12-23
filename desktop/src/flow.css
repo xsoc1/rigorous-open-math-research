@@ -1,0 +1,60 @@
+.flow-tabs,.flow-tools,.flow-check,.flow-version,.flow-link,.flow-controls,.flow-ok,.flow-empty,.flow-batches h3,.flow-branch>label{display:flex;align-items:center;gap:10px}
+.flow-tabs{flex-wrap:wrap;gap:2px;padding:4px;background:var(--paper);border:1px solid var(--rule);border-radius:10px}
+.flow-tabs button{font-weight:550;padding:7px 15px;font-size:14px;color:var(--muted);border-radius:7px;white-space:nowrap}
+.flow-tabs button[aria-pressed=true]{background:white;box-shadow:0 1px 5px #1320441a;color:var(--accent)}
+.flow-tools{flex-wrap:wrap;margin:0 0 16px}
+.flow-tools .action[aria-pressed=true]{color:var(--accent);text-decoration:underline}
+.flow-tools .input{flex:1 1 280px;margin:0}
+.flow-tools select{max-width:min(350px,100%);width:auto;margin:0}
+.flow-filter{display:block;width:min(100%,440px);margin-bottom:22px}
+.flow-check{white-space:nowrap;cursor:pointer;margin:0;color:var(--muted);font-size:14px}
+.flow-check input{width:17px;height:17px;margin:0;accent-color:var(--accent)}
+.flow-batches h3{margin:26px 0 12px;font-size:18px}
+.flow-batches h3 small{font-size:15px;font-weight:500}
+.flow-row{border-top:1px solid var(--rule)}
+.flow-row:last-child{border-bottom:1px solid var(--rule)}
+.flow-summary{display:flex;justify-content:space-between;align-items:center;gap:18px;padding:16px 2px}
+.flow-summary>div{min-width:0}
+.flow-summary>button{flex-shrink:0}
+.flow-summary>div>button{font-size:16px;font-weight:600;color:var(--ink);padding:0;line-height:1.6}
+.flow-summary>div>button:hover{color:var(--accent)}
+.flow-summary small{display:block;color:var(--muted);margin-top:5px;font-size:14px}
+.flow-summary [aria-expanded=true] svg{transform:rotate(180deg)}
+.flow-row.selected{background:#fbfbff;border-left:3px solid #968ae3;padding:0 19px}
+.flow-inspect{padding:0 0 20px;overflow-wrap:anywhere}
+.flow-inspect>.md{max-width:88ch}
+.flow-inspect>.md p:first-child{margin-top:0}
+.flow-inspect p{margin:9px 0}
+.flow-inspect .proposition{padding:0;color:var(--accent)}
+.flow-inspect>.inline{margin-top:15px}
+.flow-link,.flow-controls{margin-top:18px;flex-wrap:wrap}
+.flow-controls{justify-content:flex-end;padding:14px 0 16px;border-top:1px solid var(--rule);position:sticky;bottom:-26px;background:white;z-index:1;margin-bottom:-16px}
+.flow-link input,.flow-link code{margin:0;min-width:0;flex:1 1 190px}
+.flow-note,.flow-caption{color:var(--muted);font-size:14px}
+.flow-path,.flow-link code,.flow-call code,.flow-fact code{overflow-wrap:anywhere;white-space:normal}
+.flow-branch{margin:16px 0 4px;padding:16px 0 0;border-top:1px solid var(--rule)}
+.flow-branch>label,.flow-version{font-size:14px;color:var(--muted);margin:0 0 14px}
+.flow-branch input,.flow-version select{width:min(480px,80%);margin:0;min-width:0}
+.flow-branch small{display:block;margin-top:10px}
+.flow-branch details,.flow-coverage>details,.flow-part{margin-top:14px}
+.flow-batches summary,.flow-result summary{line-height:1.6;cursor:pointer;color:var(--accent);font-weight:550;padding:3px 0}
+.flow-history,.flow-end{margin-top:24px}
+.flow-call,.flow-files>div{display:flex;align-items:baseline;justify-content:space-between;gap:12px;font-size:14px;overflow-wrap:anywhere}
+.flow-call code,.flow-files small{color:var(--muted)}
+.flow-files small{flex-shrink:0}
+.flow-files>div{font-size:13px}
+.flow-changes>details,.flow-record,.flow-files,.flow-fact,.flow-call,.flow-pins{border-top:1px solid var(--rule);padding:13px 0}
+.flow-result{overflow-wrap:anywhere}
+.flow-result .flow-ok,.flow-fact strong{color:#236b57}
+.flow-empty{flex-wrap:wrap;padding:22px 0;border-top:1px solid var(--rule);color:var(--muted)}
+.flow-empty svg{color:#30715e}
+.flow-draft{justify-content:flex-end;margin:5px 0 16px}
+@media(max-width:1000px){
+	.flow-summary,.flow-call{align-items:flex-start;flex-wrap:wrap;gap:6px}
+	.flow-summary>button{font-size:14px;padding:5px 8px}
+	.flow-tools>.inline{gap:10px}
+}
+.flow-edits{margin:18px 0;font-size:14px;line-height:1.7}
+.flow-edits s,.flow-edits ins{display:block;text-decoration:none;padding:8px 12px;border-left:3px solid}
+.flow-edits s{background:#fff2ec;border-color:#d68b68}
+.flow-edits ins{background:#edf9f5;border-color:#60aa92}

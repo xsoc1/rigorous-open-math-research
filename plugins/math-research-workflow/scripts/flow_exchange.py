@@ -1,0 +1,540 @@
+"""Portable result packages. File transport never conveys an active session or a verdict."""
+from copy import deepcopy
+from pathlib import Path, PurePosixPath
+import io
+import json
+import re
+import tempfile
+from zipfile import ZipFile, ZipInfo, ZIP_DEFLATED, BadZipFile
+
+import agent_review as review
+import project_modules as modules
+import flow_catalogue
+import research_state as state
+import result_record as records
+import review_evidence
+import proof_delivery
+import reading_materials as reading
+import research_notes as notes
+from reading_materials import local
+from agent_review import ensure
+from flow_assets import parts, version, seal_file, proof_key, same_version, sources_for
+from flow_impact import coverage, require_scope
+from flow_materials import material_path, MAX_FILES, MAX_FILE, MAX_TOTAL, Collection
+
+FORMAT = "mathdesk/result-bundle-v1"
+CLAIMS = flow_catalogue.CLAIMS
+
+
+def fingerprint(Value):
+	return state.digest(state.json_bytes(Value))
+
+
+def token(Manifest, Blobs):
+	"""Pin both the actual inputs and the chosen destinations before any mutation."""
+	return fingerprint(dict(manifest=Manifest,contents={K:state.digest(V) for K,V in Blobs.items()}))
+
+
+def pack(Group):
+	ensure(not Group.publish,"发布差异不能代替跨机原件")
+	Manifest = dict(schema=FORMAT,repository=Group.repository,commit=Group.commit,roots=Group.keys,
+		records=Group.records,pins={K:version(Group.records[K]) for K in Group.records},
+		context={K:records.signature(Group.view.raw[K]) for K in Group.context},
+		files={N:state.digest(Raw) for N,Raw in Group.paths.items()})
+	Raw = state.json_bytes(Manifest)
+	ensure(len(Raw)<=6_000_000,"登记清单过大，请分批")
+	Stream = io.BytesIO()
+	with ZipFile(Stream,"w",ZIP_DEFLATED) as Z:
+		Z.writestr(ZipInfo("manifest.json"),Raw,ZIP_DEFLATED)
+		for Name in sorted(Group.paths):
+			Z.writestr(ZipInfo("files/"+Name),Group.paths[Name],ZIP_DEFLATED)
+	return Stream.getvalue(),Manifest
+
+
+def unpack(Raw):
+	ensure(0<len(Raw)<=MAX_TOTAL+8_000_000,"核验包过大")
+	try:
+		with ZipFile(io.BytesIO(Raw)) as Z:
+			Entries = Z.infolist()
+			ensure(1<len(Entries)<=MAX_FILES+1 and sum(e.file_size for e in Entries)<=MAX_TOTAL+6_000_000,"核验包超限")
+			for Entry in Entries:
+				ensure(Entry.compress_type in (0,ZIP_DEFLATED) and not Entry.is_dir() and Entry.orig_filename==Entry.filename and
+					0<Entry.file_size<=MAX_FILE and (Entry.external_attr>>16)&0o170000 in (0,0o100000)
+					and not Entry.flag_bits&1,"含有特殊或超限条目")
+				review.safe_name(Entry.filename)
+			ensure(len({E.filename.casefold() for E in Entries})==len(Entries),"核验包包含重名文件")
+			P = review.parse(Z.read("manifest.json"))
+			ensure(set(P)=={"schema","repository","commit","roots","records","pins","context","files"} and P["schema"]==FORMAT,
+				"不是可接收的成果包，普通审阅包请在审阅与讨论中打开")
+			ensure(isinstance(P["roots"],list) and P["roots"] and isinstance(P["records"],dict)
+				and set(P["roots"])<=P["records"].keys() and P["pins"].keys()==P["records"].keys(),"成果索引不完整")
+			from flow_materials import REPO
+			ensure((P["repository"]=="" or REPO.fullmatch(P["repository"]) and not set(P["repository"].split("/"))&{".",".."})
+				and (P["commit"]=="" or re.fullmatch(r"[0-9a-f]{40,64}",P["commit"])),"来件来源格式错误")
+			ensure({E.filename for E in Entries}=={"manifest.json",*("files/"+n for n in P["files"])},"文件清单与封装不符")
+			Blobs = {}
+			for Name,Digest in P["files"].items():
+				material_path(Name)
+				Body = Z.read("files/"+Name)
+				ensure(state.digest(Body)==Digest,"原件已变化: "+Name)
+				Blobs[Name] = Body
+			return P,Blobs
+	except (BadZipFile,KeyError,RuntimeError,NotImplementedError) as Error:
+		raise ValueError("无法读取完整成果包: "+str(Error)[:120]) from Error
+
+
+def dependencies(View, Additions):
+	Index = dict(View.raw,**Additions)
+	Used,Todo = set(),list(Additions)
+	while(Todo):
+		Key = Todo.pop()
+		if(Key in Used):
+			continue
+		ensure(Key in Index,"找不到前提："+Key)
+		if(Key not in Additions):
+			ensure(not View.reason(Key),Key+" · "+View.reason(Key))
+		Used.add(Key)
+		Todo.extend(Index[Key].get("needs",[]))
+	return Used
+
+
+def proposal(View, Records, Files):
+	"""Additive registry adapter for both layouts. No in-place rewriting of issued identifiers."""
+	Writes = {}
+	Root = View.root
+	Legacy = local(Root,CLAIMS)
+	Old = {CLAIMS:state.read_optional(Legacy)}
+	Central = review.parse(Old[CLAIMS]) if Old[CLAIMS] is not None else dict(schema="mathdesk/claims-v1",claims=[])
+	Modules = modules.files(Root).copy()
+	Additions = []
+	for Key,Row in Records.items():
+		ensure(isinstance(Key,str) and re.fullmatch(r"[\w][\w.-]{0,71}",Key) and Key==Row["id"],"非法命题编号")
+		ensure("reading_refs" not in Row,"请从来源项目导出实际阅读材料")
+		ensure(Row["kind"] in review_evidence.DELIVERABLE and not Row.get("aliasOf") and Row.get("author_ids"),
+			"只可接入有署名、非别名的成果")
+		ensure(not any(K!=Key and K.casefold()==Key.casefold() for K in View.raw),"编号大小写冲突："+Key)
+		if(Key in View.raw):
+			Prior = View.raw[Key].get("borrowed")
+			if(Prior and Row.get("borrowed")):
+				ensure(Prior["repository"]==Row["borrowed"]["repository"],"同名引入项来自不同项目："+Key)
+			ensure(reviewed_same(View.raw[Key],Row),"现有同名登记与来件不同，请另立修订版："+Key)
+			ensure(not View.reason(Key),Key+" · "+View.reason(Key))
+			continue
+		Additions.append(Key)
+		if(View.modular):
+			Name = modules.RESULTS+Key+"/claim.json"
+			ensure(not local(Root,Name).exists(),"已有未登记文件："+Name)
+			Modules[Name] = state.json_bytes(Row)
+			ensure(len(Modules[Name])<=1_000_000,"登记过大："+Key)
+			Writes[Name] = Modules[Name]
+	New = {K:Records[K] for K in Additions}
+	if(View.modular):
+		Old[notes.INDEX],Book = notes.load(Root)
+		Old[flow_catalogue.MATERIALS] = state.read_optional(local(Root,flow_catalogue.MATERIALS))
+		modules.registry(Book,(New,None))
+		Existing = reading.manifest_rows(Root,flow_catalogue.MATERIALS,8_000_000,reading.SCHEMA,"items")
+		modules.materials(Existing,(New,None))
+	else:
+		Book = flow_catalogue.prepare(Root,New,Central,Writes,Old)
+	Catalog = records.catalog(None,Central,Modules)
+	Rows = records.records(Catalog)
+	Index = {R["id"]:R for R in Rows}
+	Used = dependencies(View,Records)
+	for K in Records:
+		Row = Records[K]
+		for Group,Entries in Row.get("research",{}).items():
+			for Metadata in Entries.values():
+				notes.validate(Root,Group,Metadata,set(Index),CheckFiles=False)
+				Name = Metadata.get("path")
+				if(Name and Name not in Files):
+					reading.check_file(Root,material_path(Name))
+		for M in Row.get("materials",[]):
+			Name = reading.fields(dict(M,claims=[K]),set(Index))
+			if(Name not in Files):
+				reading.check_file(Root,material_path(Name))
+		sources_for(Row)
+		for Owner in parts(Index[K],Index):
+			ensure(Owner in Index and proof_key(Index[Owner])==proof_key(Index[K]),"分项与整稿的依据不同："+K)
+			if(Owner not in Records):
+				ensure(not View.reason(Owner),Owner+" · "+View.reason(Owner))
+	for Name,Body in Files.items():
+		P = local(Root,material_path(Name))
+		if(P.exists()):
+			ensure(P.is_file() and review.read(P,MAX_FILE)==Body,"同路径原件内容不同，原件保留："+Name)
+		else:
+			Writes[Name] = Body
+	ensure(len({N.casefold() for N in Writes})==len(Writes),"接收路径冲突")
+	with tempfile.TemporaryDirectory() as Tmp:
+		Folder = Path(Tmp)
+		# Recheck all proof materials in isolation. Never open a checkout-selected script.
+		for K in Used:
+			for F in Index[K]["files"]:
+				Name = material_path(F["path"])
+				Dest = local(Folder,Name)
+				if(Dest.is_file()):
+					continue
+				Body = Files.get(Name)
+				if(Body is None):
+					Body = review.read(local(Root,Name),MAX_FILE)
+				Dest.parent.mkdir(parents=True,exist_ok=True)
+				review.fresh_file(Dest,Body)
+		IndexFile = local(Folder,notes.INDEX)
+		IndexFile.parent.mkdir(parents=True,exist_ok=True)
+		review.fresh_file(IndexFile,state.json_bytes(Book))
+		Checked = records.checked_rows(Folder,Catalog,list(Records))
+		for R in Checked:
+			ensure(proof_delivery.sealed(R) and R.get("binding",{}).get("version")==2,
+				R["id"]+" · 未能验证同版声明、证明、前提和两份独立报告")
+			Packet = review.parse(review.read(local(Folder,seal_file(R)["path"])))
+			ensure(R["formal"]["root"]==Packet["catalog_goal"] or any(
+				Index[K].get("formal",{}).get("root")==Packet["catalog_goal"] for K in parts(Index[R["id"]],Index)),
+				"分项缺少同版整稿："+R["id"])
+			ensure(R["id"] not in View.disputed and R["id"] not in View.returns,"先处理该版异议")
+		require_scope(Folder,Checked)
+		# Existing, unlisted sibling lists in a receiving checkout are not in the ZIP.
+		_,Extras,_,_,_ = proof_delivery.inventory(Root,Checked)
+		ensure(not Extras,"接收目录另有未列目标："+", ".join(sorted(Extras)))
+	return Writes,Old,Additions
+
+
+def reviewed_same(Left, Right):
+	return bool(same_version(Left,Right)
+		and all(Left.get(K)==Right.get(K) for K in ("route","links","aliasOf","research","assembly")))
+
+
+def check_inventory(P, Blobs):
+	"""A valid receipt is not authority to add other unrelated files."""
+	Have = P["records"]
+	Required = set(P["roots"])
+	Required.update(K for K,R in Have.items() if set(parts(R,Have))&set(P["roots"]))
+	Pending = list(Required)
+	while(Pending):
+		Key = Pending.pop()
+		ensure(Key in Have,"缺少随附前提："+Key)
+		for K in [*Have[Key].get("needs",[]),*parts(Have[Key],Have)]:
+			if(K not in Required):
+				Pending.append(K)
+				Required.add(K)
+	ensure(Required==Have.keys(),"包中夹带了无关登记")
+	Expected = {L["id"] for R in Have.values() for L in R.get("links",[]) if L["id"] not in Have}
+	ensure(Expected==P["context"].keys(),"原稿和上下文清单不符")
+	Allowed = set()
+	Inputs = set()
+	for Key,R in P["records"].items():
+		ensure(version(R)==P["pins"][Key]==records.signature(R),"登记内容已变化: "+Key)
+		for F in R["files"]:
+			Name = F["path"]
+			ensure(Name in Blobs and state.digest(Blobs[Name])==F["sha256"],"缺少对应原件: "+Name)
+			Allowed.add(Name)
+			if(Name.endswith(".lean")):
+				Inputs.add(Name)
+		for Item in R.get("materials",[]):
+			ensure(Item["path"] in Blobs,"缺少所列的阅读材料")
+			Allowed.add(Item["path"])
+		for Group in R.get("research",{}).values():
+			for Item in Group.values():
+				if(Item.get("path")):
+					ensure(Item["path"] in Blobs,"缺少登记引用")
+					Allowed.add(Item["path"])
+		Folder = PurePosixPath(seal_file(R)["path"]).parent
+		for Name in ("README.md","lean-toolchain","material/review/sources.json"):
+			Allowed.add(str(Folder/Name))
+	from flow_materials import lean_imports, local_references, relative_module
+	for Name in Allowed.intersection(Blobs):
+		if(Name.endswith(".md")):
+			Inputs.update(n for _,n in local_references(Blobs[Name].decode("utf8"),Name) if n.endswith(".lean") and n in Blobs)
+	Queue = list(Inputs)
+	while(Queue):
+		Name = Queue.pop()
+		Allowed.add(Name)
+		for Mod in lean_imports(Blobs[Name].decode("utf8")):
+			Matches = {N for N in Blobs if ("/"+N).endswith("/"+relative_module(Mod))}
+			Queue.extend(Matches-Inputs)
+			Inputs.update(Matches)
+	ensure(set(Blobs)<=Allowed,"包中夹带无关文件")
+
+
+def receive(View, Raw):
+	Manifest,Blobs = unpack(Raw)
+	check_inventory(Manifest,Blobs)
+	for Key,Sig in Manifest["context"].items():
+		ensure(Key in View.raw and records.signature(View.raw[Key])==Sig,"缺少相同上下文："+Key)
+		ensure(all(F["state"]=="same" for F in View.rows[Key]["files"] if F["role"]=="proof"),
+			"本地所引原稿已变化或未绑定，不能自动接入："+Key)
+	Writes,Old,Added = proposal(View,Manifest["records"],Blobs)
+	return Manifest,Writes,Old,Added
+
+def published_part(View, Key, RootId, Title, Parents, As=None):
+	"""Expose an already approved fact as an independently citeable part, without forging new evidence."""
+	ensure(Key in View.eligible and not View.reason(Key),"请选择有效的整篇核验记录")
+	ensure(any(I["root"]==RootId for I in coverage(View,Key)["offers"]),"没有该分项的完整同版核验与独审范围，或已登记")
+	Parent = View.raw[Key]
+	F = seal_file(Parent)
+	P = review.parse(review.read(local(View.root,F["path"])))
+	ensure(RootId in P["roots"] and RootId!=Parent["formal"]["root"],"请选择整稿内另一条声明")
+	Fact = P["roots"][RootId]
+	Mapping = dict(zip(Fact["proof_files"].values(),(Fact["proof_locators"][N] for N in Fact["proof_files"])))
+	ensure(Mapping and len(Mapping)==len(Fact["proof_files"]),"需要唯一的分项证明位置")
+	Inventory = proof_delivery.inventory(View.root,[View.rows[Key]])[0]
+	# Keep the list that owns this target and its registered sibling lists. The
+	# parent retains the assembly wrapper and unrelated modules.
+	Folders = {PurePosixPath(N).parent for N,Ids in Inventory.items() if RootId in Ids}
+	Files = []
+	for Original in Parent["files"]:
+		Item = dict(Original)
+		if(Item["role"]=="lean" and Item["sha256"]!=Fact["source_sha256"]):
+			continue
+		if(Item["path"] in Inventory and PurePosixPath(Item["path"]).parent not in Folders):
+			continue
+		if(Item["role"]=="proof"):
+			if(Item.get("sha256") not in Mapping):
+				continue
+			Item["locator"] = Mapping[Item["sha256"]]
+		if(Item["role"]=="build" and Item["path"]==F["path"]):
+			Item["locator"] = "roots."+RootId
+		if(Item["role"]=="lean" and Item.get("sha256")==Fact["source_sha256"]):
+			Item["locator"] = Fact["declaration"]
+		Files.append(Item)
+	ensure(isinstance(Title,str) and Title.strip() and len(Title)<240,"为分项填写简短题名")
+	ensure(isinstance(Parents,list) and len(set(Parents))==len(Parents),"核实分项的实际直接前提")
+	Witnessed = Fact.get("premises",{})
+	ensure(set(Witnessed)==set(Parents),"分项只能列出逐项核实的直接前提；同稿其他声明不是调用证据")
+	for K in Parents:
+		ensure(K in View.eligible and not View.reason(K) and K!=Key and
+			version(View.rows[K])==Witnessed[K]["version"],"分项前提须有同版原件："+K)
+	Spec = dict(root=RootId,declaration=Fact["declaration"],scope=Fact["statement"],coverage="full",
+		assumptions={N:P["citations"][N]["citation"] for N in Fact["external_axioms"]})
+	Id = As or RootId
+	Row = dict(id=Id,kind="lemma",title=Title.strip(),text=Fact["statement"],needs=Parents,
+		author_ids=Parent["author_ids"],formal=Spec,files=Files,links=[dict(type="part",id=Key)])
+	records.bind(Row,View.raw)
+	return {Id:Row},{}
+
+
+def registration(View, Pathname, Key, As=None):
+	"""Adapt the existing seal --desk directory, never a free-standing status flag."""
+	Sheet = review.parse(review.read(Pathname))
+	Folder = Pathname.parent
+	ensure(Pathname.name=="registration.json" and Sheet["id"]==Key and Key in View.raw,"请选本稿的 registration.json")
+	Original = View.raw[Key]
+	ensure(Original.get("binding") and not Original.get("formal") and Original.get("author_ids"),"需要已绑定、有署名的研究稿")
+	Spec = Sheet["formal"]
+	Packet = review.parse(review.read(local(Folder,"LEAN.json")))
+	ensure(Packet["catalog_goal"]==Spec["root"]==Key and Spec["scope"]==Original["text"] and Spec["coverage"]=="full",
+		"封装主结论与所选原稿不符")
+	New = As or Key+"Checked"
+	ensure(New!=Key and re.fullmatch(r"[\w][\w.-]{0,71}",New),"请选择正式版的新编号")
+	Base = modules.RESULTS+New+"/"
+	Old = modules.RESULTS+Key+"/"
+	Blobs,Files = {},[]
+	Row = deepcopy(Original)
+	Row.pop("binding")
+	Row.update(id=New,files=Files,formal=Spec,links=[dict(type="corrects",id=Key)]+
+		[L for L in Original.get("links",[]) if L["type"]!="corrects"])
+	for F in Original["files"]:
+		ensure(F["role"] not in ("readback","review") and not F["path"].endswith("/LEAN.json"),"旧稿已有不同审阅材料，请核对版本")
+		Name = F["path"]
+		Raw = review.read(local(View.root,Name))
+		ensure(state.digest(Raw)==F["sha256"],"作者原件已变化: "+Name)
+		Dest = Base+Name[len(Old):] if Name.startswith(Old) else Name
+		if(F["role"]=="proof"):
+			Fact = Packet["roots"][Key]
+			ensure(Name in Fact["proof_files"] and Name in Fact["proof_locators"],"缺少稿件对应的证明位置："+Name)
+			Digest = Fact["proof_files"][Name]
+			if(Digest!=F["sha256"]):
+				# A coordinator may have corrected the text in a private worktree. Only the
+				# independently reviewed, sealed bytes go into the new version.
+				ensure(Dest!=Name,"修订证明需要独立目录，不能改写原件："+Name)
+				Raw = review.read(local(Folder,"material/"+Name))
+				ensure(state.digest(Raw)==Digest==Packet["files"][Name],"封装中的修订正文已变化："+Name)
+			F = dict(F,sha256=Digest,locator=Fact["proof_locators"][Name])
+		Blobs[material_path(Dest)] = Raw
+		Files.append(dict(F,path=Dest))
+	Approved = {"build","review","readback"}
+	for F in Sheet["files"]:
+		Name = review.safe_name(F["path"])
+		ensure(F["role"] in Approved and (Name in ("LEAN.json","material/brief.json","material/evidence/brief.json")
+			or re.fullmatch(r"[a-f0-9]{64}-[\w.@-]+/report\.json",Name)),"非标准封装入口："+Name)
+		Dest = Base+"verification/"+Name
+		Raw = review.read(local(Folder,Name))
+		Blobs[Dest] = Raw
+		Files.append(dict(role=F["role"],path=Dest,locator=F["locator"],sha256=state.digest(Raw)))
+	Brief = [F for F in Files if F["path"].endswith("/brief.json") and F["role"]=="build"]
+	ensure(len(Brief)==1 and Brief[0]["sha256"]==Packet["files"][Brief[0]["path"].split("/material/",1)[1]],"事实清单与送审版本不符")
+	for Name,Title,Digest in records.review_sources(Packet):
+		if(not any(f["role"]=="source" and f["sha256"]==Digest for f in Files)):
+			Raw = review.read(local(Folder,"material/"+Name))
+			ensure(state.digest(Raw)==Digest,"引文或定义不匹配")
+			Dest = Base+"verification/"+Name
+			Files.append(dict(path=Dest,role="source",sha256=Digest,locator=Title))
+			Blobs[Dest] = Raw
+	for Name in ("review/sources.json","evidence/review/sources.json"):
+		if(Name in Packet["files"]):
+			Raw = review.read(local(Folder,"material/"+Name))
+			ensure(state.digest(Raw)==Packet["files"][Name],"引文索引不匹配")
+			Blobs[Base+"verification/material/review/sources.json"] = Raw
+	for Name in ("lean-toolchain","README.md"):
+		OldPath = local(View.root,Old+"verification/"+Name)
+		if(Name=="lean-toolchain" and OldPath.is_file()):
+			Blobs[Base+"verification/"+Name] = review.read(OldPath)
+	for Group,Entries in list(Row.get("research",{}).items()):
+		Relocated = {}
+		for K,Meta in Entries.items():
+			for Attr in ("claims","depends"):
+				if(Attr in Meta):
+					Meta[Attr] = [New if V==Key else V for V in Meta[Attr]]
+			if(Meta.get("path","").startswith(Old)):
+				Meta["path"] = Base+Meta["path"][len(Old):]
+			Relocated[New[:38]+"-"+fingerprint([Group,K])[:12]] = Meta
+		Row["research"][Group] = Relocated
+	Row.pop("materials",None)
+	records.bind(Row,View.raw)
+	Proof = next(F["path"] for F in Files if F["role"]=="proof")
+	import posixpath
+	def link(Name):
+		return posixpath.relpath(Name,Base+"verification")
+	Reports = {F["role"]:link(F["path"]) for F in Files if F["role"] in ("readback","review")}
+	Readme = "# "+Row["title"]+"\n\n[正文]("+link(Proof)+") · [核验依据](LEAN.json) · [事实清单]("+link(Brief[0]["path"])+")\n\n"
+	Readme += "[独立类型盲读]("+Reports["readback"]+") · [独立全文比对]("+Reports["review"]+")\n"
+	Blobs[Base+"verification/README.md"] = Readme.encode()
+	return {New:Row},Blobs
+
+
+def commit_additions(View, Writes, Old):
+	"""Write immutable originals first. Every central ledger participates in the same rollback."""
+	Root = View.root
+	if(not Writes):
+		return
+	with state.writer_lock(local(Root,".research-state/claims.lock")):
+		for Name,Before in Old.items():
+			ensure(state.read_optional(local(Root,Name))==Before,"项目登记在预览后发生了变化："+Name)
+		with modules.snapshot():
+			ensure(modules.enabled(Root)==View.modular and modules.unpack(modules.files(Root))[0]==View.modules,
+				"项目在预览后有新登记，请重新检查")
+		Created,Saved = [],[]
+		try:
+			for Name in sorted(Writes.keys()-Old.keys(),key=lambda N:(N.endswith("/claim.json"),N)):
+				File = local(Root,Name)
+				File.parent.mkdir(parents=True,exist_ok=True)
+				with File.open("xb") as F:
+					Created.append((File,Writes[Name]))
+					F.write(Writes[Name])
+			for Name in (notes.INDEX,flow_catalogue.MATERIALS,CLAIMS):
+				if(Name in Writes):
+					state.atomic_write(local(Root,Name),Writes[Name],Old[Name])
+					Saved.append(Name)
+			with modules.snapshot():
+				Data = records.catalog(Root)
+				Added = sorted({R["id"] for R in Data["claims"]}-View.raw.keys())
+				if(Added):
+					Rows = records.checked_rows(Root,Data,Added)
+					require_scope(Root,Rows)
+		except Exception:
+			for Name in reversed(Saved):
+				File = local(Root,Name)
+				if(state.read_optional(File)!=Writes[Name]):
+					raise ValueError("登记在保存中被其他程序修改，已保留原件，请核对："+Name)
+				if(Old[Name] is None):
+					File.unlink()
+				else:
+					state.atomic_write(File,Old[Name],Writes[Name])
+			for File,Expected in reversed(Created):
+				if(File.is_file() and File.read_bytes()==Expected):
+					File.unlink()
+			raise
+
+
+def source_id(Upstream):
+	from flow_materials import source_repo
+	Repo = source_repo(Upstream.root)
+	if(Repo):
+		return Repo
+	# Local-only provenance has no public machine path. Never infer identity from the title.
+	from flow_assets import local_id
+	Key = local_id(Upstream.raw.values())
+	ensure(Key,"本地资料库需有可辨认的问题登记或原仓地址")
+	return Key
+
+
+def borrow(Upstream, Keys):
+	"""Pin original facts, not a proof of their applicability in a different project."""
+	Group = Collection(Upstream,Keys,WithParts=False)
+	Repo = source_id(Upstream)
+	for K,R in Group.records.items():
+		Keep,History = [],[]
+		for L in R.get("links",[]):
+			if(L["id"] in Group.records):
+				Keep.append(L)
+			else:
+				ensure(L["type"] in ("question","corrects","related","generalizes","specializes","source","part"),
+					"跨项目复用不能丢失必要关系："+L["id"])
+				History.append(dict(L,version=records.signature(Upstream.raw[L["id"]])))
+		if("links" in R):
+			R["links"] = Keep
+		# A topic in the source is never a topic in the recipient by coincidental name.
+		for Entries in R.get("research",{}).values():
+			for Item in Entries.values():
+				ensure(set(Item.get("depends",[]))<=Group.records.keys(),"必须一并核对所引用的前提")
+				if("claims" in Item):
+					Item["claims"] = [N for N in Item["claims"] if N in Group.records]
+		Pin = dict(repository=Repo,commit=Group.commit,id=K,version=version(R),parents=R["binding"]["parents"],context=History)
+		if("borrowed" in R):
+			Pin["upstream"] = R["borrowed"]
+		R["borrowed"] = Pin
+	return Group
+
+
+def proof_changes(View, Old, Row, Writes):
+	"""Quote the first differing line only. New files are never patched into old locations."""
+	from itertools import zip_longest
+	Files = [F for F in View.raw[Old]["files"] if F["role"]=="proof"]
+	New = [F for F in Row["files"] if F["role"]=="proof"]
+	Changes = []
+	for A,B in zip_longest(Files,New):
+		if(A and B and A["sha256"]==B["sha256"]):
+			continue
+		Item = dict(previous=Old,before=A and A["path"],after=B and B["path"])
+		if(A and B and Path(A["path"]).suffix.lower() in (".md",".tex",".txt")):
+			Before = review.read(local(View.root,A["path"])).decode("utf-8-sig").splitlines()
+			Raw = Writes.get(B["path"]) or review.read(local(View.root,B["path"]))
+			After = Raw.decode("utf-8-sig").splitlines()
+			for N,(Left,Right) in enumerate(zip_longest(Before,After),1):
+				if(Left!=Right):
+					Item.update(line=N,original=(Left or "")[:500],revised=(Right or "")[:500])
+					break
+		Changes.append(Item)
+	return Changes
+
+
+def preview(View, Operation, Entries, Writes, Added, Source):
+	"""Readable intake impact. The token binds the exact input and the local destination."""
+	from flow_assets import descendants
+	Summary,Origins,Downstream = [],set(),set()
+	for K,R in Entries.items():
+		F = seal_file(R)
+		Raw = Writes.get(F["path"]) or review.read(local(View.root,F["path"]))
+		P = review.parse(Raw)
+		Prior = [L["id"] for L in R.get("links",[]) if L["type"]=="corrects"]
+		Origins.update(Prior)
+		Changes = []
+		for Old in Prior:
+			Downstream.update(descendants(View.users,Old))
+			if(Old in View.raw):
+				Changes.extend(proof_changes(View,Old,R,Writes))
+		Summary.append(dict(id=K,title=R["title"],text=R["text"],version=version(R),previous=Prior,edits=Changes,
+			needs=R.get("needs",[]),formal=R["formal"]["declaration"],count=len(P["roots"]),
+			reports=len(P["reviewers"]),axioms=P["roots"][R["formal"]["root"]]["external_axioms"],
+			paperAxioms=sorted(P["citations"])))
+	Sections = []
+	if(Origins and (local(View.root,notes.INDEX).is_file() or modules.names(View.root,Survey=True))):
+		Book = notes.load(View.root)[1]
+		Impact = {}
+		notes.survey(View.root,Book,notes.claims(View.root),Impact=Impact)
+		for Title,(Name,Inputs) in Impact.items():
+			Text = review.read(local(View.root,Name)).decode("utf-8-sig")
+			if(Origins.intersection(Id for Kind,Id in notes.LINK.findall(Text) if Kind=="claim")):
+				Sections.append(Title)
+	Result = dict(source=Source,claims=list(Entries),added=Added,records=Summary,downstream=sorted(Downstream),
+		sections=Sections,paths=sorted(Writes),total=sum(len(Raw) for Raw in Writes.values()))
+	Result["token"] = token(dict(operation=Operation,destination=str(View.root),summary=Result,records=Entries),Writes)
+	return Result

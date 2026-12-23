@@ -18,7 +18,7 @@ REVIEW_SOURCES = {"review/definitions.txt":"盲读定义","review/references.md"
 
 
 def target_name(Name):
-	return bool(re.fullmatch(r"(?:[^/]+[-_.])?targets(?:[-_.][^/]+)?\.json",Name.rsplit("/",1)[-1],re.I))
+	return bool(re.fullmatch(r"(?:[^/]+[-_.])?targets?(?:[-_.][^/]+)?\.json",Name.rsplit("/",1)[-1],re.I))
 
 
 def target_lists(Row):
@@ -124,6 +124,11 @@ def attach_review_sources(Root, Row):
 				raise ValueError("缺少本版"+Title+". 请把封装中的 material/"+Name+" 与 LEAN.json 一同交付.")
 
 
+def report_file(Files, Role, Token):
+	[Evidence] = [F for F in Files if F["role"]==Role and Path(F["path"]).parent.name.startswith(Token+"-")]
+	return Evidence
+
+
 def receipt(Row, Read):
 	"""Check an already sealed lean-submission/v1 packet, not a local build log."""
 	Spec = Row["formal"]
@@ -173,7 +178,7 @@ def receipt(Row, Read):
 	for Role in ("readback","review"):
 		Token = Packet[Role]
 		state.require_hash(Token)
-		[Evidence] = [F for F in Files if F["role"]==Role and Path(F["path"]).parent.name.startswith(Token+"-")]
+		Evidence = report_file(Files,Role,Token)
 		Report = Read(Evidence)
 		check(Report["packet_sha256"]==Token and Report["verdict"]=="APPROVED" and Report["claim_results"]
 			and all(R["verdict"]=="APPROVED" for R in Report["claim_results"]))

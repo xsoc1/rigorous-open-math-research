@@ -1,5 +1,9 @@
 # MathDesk
 
+## 0.9.3
+
+Separate long-running research from reviewable deliveries. Use the same flow contract for paper coverage, local candidates, draft PRs, verified returns and pinned reuse, with or without a window.
+
 ## 0.9.1
 
 Isolated Lean batches and version-specific review handoffs. Hosts can advertise their available tools without granting review authority.

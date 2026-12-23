@@ -1,5 +1,9 @@
 # Release history
 
+## 2.33.0 · MathDesk 0.9.3 (2026-12-23)
+
+Add on-demand delivery sets and versioned, portable handoffs. Expose checked declarations and first proof-term uses; keep evidence and reading links distinct. Confirm the exact diff before writing or sending.
+
 ## 2.32.0 · MathDesk 0.9.1 (2026-12-22)
 
 Resume returns, independent reviews and corrected premises through a shared plan. Queue successful author checks locally, and advise on isolated or witnessed dispatch.

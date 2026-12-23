@@ -20,6 +20,12 @@ Windows 也可从解压目录使用 `mathdesk.cmd` (需 Python 启动器); 在 L
 
 [完整命令与数据格式](plugins/math-research-workflow/skills/math-research-workflow/references/harness.md) · [独审与封装](plugins/lean-verify/skills/lean-verify/references/v2-submission.md) · [工作流入口](agent/mathdesk/skills/mathdesk/SKILL.md)
 
+### 把一篇稿件交付给另一位研究者
+
+用 `mathdesk flow plan --project P --base origin/main` 比较已获取的主线. 选择一篇后用 `flow coverage` 看正文与 Lean 声明的对应. 需要另建交付分支时用 `flow stage`, 回传整篇审定稿时用 `flow pack`. 接收方在自己的项目中先用 `flow receive --project P --from 成果包.zip` 查看实际差异. 只有确认来源后才追加本次的 `--confirm TOKEN`.
+
+`mathdesk flow capabilities` 查询 [mathdesk/flow-v1](plugins/math-research-workflow/skills/math-research-workflow/references/result-flow.md). 使用 JSON 请求也须由宿主单独指定本地路径和确认码. 所有本机预检均可离线进行, GitHub 发布和附件链接另需已授权的 `gh`.
+
 ### 在验证时继续研究
 
 `lean --output` 自动隔离本批的 Lean 源码和本地导入, 并绑定原件. 通过后在本机排队, 用 `brief --project P --compact` 接续. 有同版退修先处理退修, 需要迁移引用时先核对新旧声明.
@@ -28,6 +34,6 @@ Windows 也可从解压目录使用 `mathdesk.cmd` (需 Python 启动器); 在 L
 
 ## For a headless host
 
-Use a trusted copy of `python3 -I -B -X utf8 cli/mathdesk.py` or `sh ./mathdesk`. Run `brief --project P --compact` to resume and `guide` for the optional agent handoff. Use `--help` with any command. No GUI, local server or model is required. Install Git for new projects, PyYAML for YAML tools and the project's pinned Lean environment for formal work. The CLI uses the same evidence rules as the desktop.
+Use a trusted copy of `python3 -I -B -X utf8 cli/mathdesk.py` or `sh ./mathdesk`. Run `brief --project P --compact` to resume and `guide` for the optional agent handoff. Use `--help` with any command. No GUI, local server or model is required. Install Git for new projects, PyYAML for YAML tools and the project's pinned Lean environment for formal work. The CLI uses the same evidence rules as the desktop. Use `flow capabilities` for the versioned request, `flow plan --project P --base REV` for independent delivery sets and `flow assets --project P --query TEXT` for reuse. Pass file access and consent separately from JSON. A preview never pushes a branch.
 
 仅供个人研究学习使用. [项目许可](LICENSE) · [原有材料许可](LICENSE-LEGACY-MIT). 写作标准来自 [math-writing](https://github.com/xsoc1/math-writing), 公开资料快照来自 [math-frontier-digest](https://github.com/xsoc1/math-frontier-digest). 原始论文、引文及第三方组件各按原有许可使用.

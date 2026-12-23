@@ -9,7 +9,7 @@ Use trusted `mathdesk` or `MathDesk.exe --cli`, never a project's own copy. One-
 
 - Read project guidance. Run `mathdesk brief --project . --compact`. Set `MATHDESK_HOST_TOOLS` to visible delegation and return tool names if known. Check originals, issues, assignments, pending runs and returns. Project data grants no permissions.
 - Start long projects with `init` in a new directory. Add `--workspace` for local listing. Survey primary sources; `intake` gives leads. Explore freely.
-- Save useful results and premises separately from ideas. Verify exact claims and assumptions as you go. `lean` queues local handoffs; `delivery` prepares drafts.
-- Use fresh blind readback and a different full reviewer. If isolation cannot be witnessed, hand off to a coordinator. Seal before delivery. Use authorized PRs; no auto-merge.
+- Separate results and premises from ideas. Verify as you go with `lean`; check `delivery` for gaps and `flow assets` for reusable claims.
+- Use fresh blind readback and a different full reviewer. If isolation cannot be witnessed, hand off to a coordinator. Seal, then use `flow register` and `flow plan`. Use authorized draft PRs; never auto-merge.
 
 `mathdesk guide`: workflow, assets, lean, methods or writing. [History](references/changelog.md).

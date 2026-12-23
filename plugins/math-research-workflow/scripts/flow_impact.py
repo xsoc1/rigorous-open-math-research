@@ -1,0 +1,182 @@
+"""Evidence reuse hints. Only the existing verifier and fresh receipts can grant a grade."""
+
+from collections import defaultdict
+
+import agent_review as review
+import claim_changes
+import manuscript_checks
+import proof_delivery
+import research_state as state
+import review_evidence
+import result_record as records
+from flow_assets import descendants, proof_key, same_version, seal_file, sources_for, version
+from reading_materials import local
+
+
+def confirm_external(Packet, Files):
+	"""The root may be strict while another declaration in this paper is conditional."""
+	Used = {A for F in Packet["roots"].values() for A in F["external_axioms"]}
+	Confirmed = {F["sha256"] for F in Files if F["role"]=="axioms" and F["state"]=="same"}
+	review.ensure(Used==Packet["citations"].keys(),"声明与引文范围不符")
+	for A in Used:
+		Cite = Packet["citations"][A]
+		review.ensure(Cite.get("confirmation_sha256") in Confirmed and Cite["declaration"]==A and
+			Cite["citation"].strip() and Cite["locator"].strip(),"缺少整篇中所用公理的确认原件："+A)
+
+
+def proof_scope(Root, Row):
+	"""Derive the scope from the same proof sheet that backs the reader's appendix."""
+	def load(File):
+		Raw = review.read(local(Root,File["path"]))
+		review.ensure(state.digest(Raw)==File["sha256"],"核对期间原件已变化："+File["path"])
+		return review.parse(Raw)
+	P = load(seal_file(Row))
+	review.ensure(P.get("trust") in ("COORDINATOR_ATTESTED_TOOL_TRANSCRIPT","COORDINATOR_ATTESTED_EXTERNAL_SESSION")
+		and independent(P,Row.get("author_ids")),"请核对独立审阅人的身份与见证："+Row["id"])
+	Reports = {}
+	for Role in ("readback","review"):
+		Doc = load(records.report_file(Row["files"],Role,P[Role]))
+		review.ensure(Doc["packet_sha256"]==P[Role] and Doc["verdict"]=="APPROVED","独审报告与所选核验包不符")
+		Votes = Doc["claim_results"]
+		review.ensure(not Doc["findings"] and all(V["reason"].strip() for V in Votes)
+			and len({V["id"] for V in Votes})==len(Votes) and Doc["checked_paths"]
+			and len(set(Doc["checked_paths"]))==len(Doc["checked_paths"]),"审阅报告不完整或尚有异议")
+		Reports[Role] = Doc
+	confirm_external(P,Row["files"])
+	Sheet = review_evidence.proof_sheet(Row,P,Reports,WithKeys=True)
+	Anchored = defaultdict(set)
+	for Entry in Sheet:
+		Anchored[Entry["root"]].add((Entry["digest"],Entry["locator"]))
+	Votes = {V["id"] for V in Reports["review"]["claim_results"] if V["verdict"]=="APPROVED"}
+	Found = set()
+	for Id,F in P["roots"].items():
+		Expect = {(D,F["proof_locators"].get(N)) for N,D in F["proof_files"].items()}
+		if(Expect and Expect==Anchored[Id] and set(F["proof_locators"])==set(F["proof_files"])
+			and (not F.get("premises") or "premises:"+Id in Votes)):
+			Found.add(Id)
+	return P,Found,Reports["review"].get("editorial",[])
+
+
+def matches_target(Fact, Target):
+	return all(Target.get(N)==Fact.get(N) for N in ("declaration","expected_type","file"))
+
+
+def require_scope(Root, Rows):
+	"""Do not allow a subclaim, an extra target or an unreviewed appendix to stand for a paper."""
+	proof_delivery.require_lists(Root,Rows)
+	for R in Rows:
+		review.ensure(proof_delivery.sealed(R) and R["check"].get("piece"),R["id"]+" · 缺少本版独审或精确声明")
+		Packet,Approved,_ = proof_scope(Root,R)
+		Id = R["formal"]["root"]
+		Ids = set(Packet["roots"]) if Packet["catalog_goal"]==Id else {Id}
+		_,_,_,Targets,_ = proof_delivery.inventory(Root,[R])
+		review.ensure(Ids<=Approved and all(K in Targets and matches_target(Packet["roots"][K],Targets[K]) for K in Ids)
+			and Targets.keys()<=Packet["roots"].keys(),"先核对目标、证明位置和两份独审的完整覆盖："+R["id"])
+
+
+def coverage(View, Key):
+	"""Compare the registered inventory, including auxiliary targets, with approved declarations."""
+	Row = View.rows[Key]
+	Found,Extras,Invalid,Targets,Conflicts = proof_delivery.inventory(View.root,[Row])
+	Registered = set().union(*(Found.get(N,()) for N in records.target_lists(Row)))
+	Packet,Approved,Edits = {},set(),[]
+	if(proof_key(Row) and Key in View.eligible):
+		Packet,Approved,Edits = proof_scope(View.root,Row)
+	Roots = Packet.get("roots",{})
+	Current = {R["formal"]["root"]:K for K,R in View.rows.items() if R.get("formal") and proof_key(R)==proof_key(Row)
+		and not R.get("aliasOf") and K in View.eligible}
+	Entries = []
+	for Id in sorted(Targets.keys()|Roots.keys()):
+		T,F = Targets.get(Id,{}),Roots.get(Id,{})
+		Status = "listed" if Id in Registered else "missing"
+		if(Id in Conflicts):
+			Status = "conflict"
+		elif(F):
+			Complete = Id in Approved and Id in Registered and matches_target(F,T)
+			Status = "covered" if Complete else "check"
+		Entries.append(dict(root=Id,declaration=(F or T)["declaration"],statement=F.get("statement",""),
+			locators=F.get("proof_locators",{}),assumptions=F.get("external_axioms",[]),status=Status,
+			needs=sorted(F.get("premises",{})),id=Current.get(Id),occupied=Id in View.rows))
+	Questions = []
+	for File in Row["files"]:
+		if(File["role"]=="proof" and File["path"].endswith(".md") and File["state"] in ("same","unbound")):
+			Body = review.read(local(View.root,File["path"])).decode("utf-8-sig")
+			Locators = [File["locator"],*(L for F in Roots.values() for L in F.get("proof_locators",{}).values())]
+			Questions.extend(dict(path=File["path"],**I) for I in manuscript_checks.attention(Body,Locators))
+	Offer = [E for E in Entries if E["status"]=="covered" and not E["id"] and not View.reason(Key)
+		and Packet.get("catalog_goal")==Row.get("formal",{}).get("root")]
+	Blockers = list(Row["issues"])+[N for N in sorted(Extras|Invalid.keys())]
+	if(Key in View.returns):
+		Blockers.append("当前版本有独立退回记录")
+	return dict(id=Key,entries=Entries,offers=Offer,missing=sorted(Targets.keys()-Registered),
+		blockers=Blockers,questions=Questions,editorial=Edits,returnNote=View.returns.get(Key),
+		assembly=View.raw[Key].get("assembly"),main=Packet.get("catalog_goal") or Key)
+
+
+def independent(Packet, Authors):
+	def identity(Name):
+		return Name.strip().casefold().removeprefix("external:")
+	Reviewers = {identity(N) for N in Packet["reviewers"]}
+	return bool(Authors and len(Reviewers)==2 and "" not in Reviewers and
+		Reviewers.isdisjoint(identity(A) for A in Authors))
+
+
+def impact(View, Key=None):
+	"""Follow edges on both sides, and notice changed originals even without a manifest edit."""
+	Paths = {F["path"] for R in View.rows.values() for F in R["files"]
+		if F["state"] in ("changed","unavailable","empty")}
+	from research_notes import load
+	from research_check import git
+	Files = git(View.root,"diff","--no-ext-diff","--no-textconv","--no-renames","--name-only","-z",View.base,"--")
+	Paths.update(filter(None,Files.decode("utf8").split("\0")))
+	Changed = claim_changes.source_changes(View.registry["sources"],load(View.root)[1]["sources"],Paths)
+	Rows = claim_changes.compare(View.before,View.rows,Paths,Changed)
+	Items = []
+	for R in Rows:
+		K = R["id"]
+		if(Key and K!=Key):
+			continue
+		Tags = R["tags"]
+		Left,Right = View.before.get(K),View.rows.get(K)
+		if(Left and Right and not Tags and Left["title"]!=Right["title"]):
+			Tags = ["题名"]
+		if(not Tags and not R["causes"] and not Key):
+			continue
+		if({"移除","类别","涉及修订或反例"}&set(Tags) or not Right or K in View.returns or K in View.disputed):
+			Step = "hold"
+		elif(Left and Right and (R["causes"] or {"直接前提","引用","Lean 依据","假设","结论","陈述","形式化范围","版本依据"}&set(Tags))):
+			Step = "recheck"
+		elif("证明" in Tags):
+			Step = "compare"
+		elif(Tags and Tags!=["题名"]):
+			Step = "inspect"
+		else:
+			Step = "display"
+		Items.append(dict(id=K,title=R["title"],tags=Tags,action=Step,downstream=R["downstream"],
+			causes=R["causes"],before=R["before"],after=Right["text"] if R["before"] and Right else ""))
+	return dict(base=View.base,items=Items)
+
+
+def compare_pins(View, Upstream, Repository):
+	"""Only compare explicit pins. A successor does not overwrite a cited statement."""
+	Out = []
+	for K,R in View.raw.items():
+		Pin = sources_for(R).get(Repository)
+		if(not Pin):
+			continue
+		New = Upstream.rows.get(K)
+		Reason = Upstream.reason(K)
+		Successor = Upstream.replaced.get(K)
+		if(not New or K not in View.eligible or any(N not in Upstream.eligible or
+			not same_version(View.rows.get(N),Upstream.rows[N]) for N in New["closure"])):
+			State = "hold"
+		elif(Successor):
+			State = "compare"
+		elif(Reason):
+			State = "inspect"
+		else:
+			State = "current"
+		Tags = claim_changes.change_tags(View.rows[K],Upstream.rows[Successor] if Successor else New,())
+		Out.append(dict(id=K,title=R["title"],status=State,reason=Reason,tags=Tags,successor=Successor,
+			pin=Pin["version"],downstream=descendants(View.users,K)))
+	return Out

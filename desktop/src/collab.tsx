@@ -4,6 +4,7 @@ import {Actions,call,roles,stateNames} from "./model"
 import {Markdown} from "./read"
 import "./collab.css"
 import {PurposeLine} from "./standards"
+import {Receive} from "./flow"
 import {Invite} from "./invite"
 import {CitationNotice} from "./impact"
 
@@ -17,7 +18,7 @@ type RecordPage={rows:TaskRow[],past?:Past,error?:string}
 type Past={task:Task,current:boolean,raw:string,reportId:string,changes:string[],blocks:string[],reports:{id:string,verdict:string}[],
 	gaps?:{title:string,role:string,state:string}[]}
 type Verdict={reportId:string,trust:string,action:string,blocks:string[],natural:Record<string,unknown>,
-	report:{verdict:string,claim_results:{id:string,verdict:string,reason:string}[],limitations:string[],findings:string[]}}
+	report:{verdict:string,claim_results:{id:string,verdict:string,reason:string}[],limitations:string[],findings:string[],editorial?:string[]}}
 type Preview={account:string,pr:PR,writable:boolean,action:string,body:string}
 const tabs=[["send","准备送审",Send],["independent","整篇独审",PackageOpen],["receive","核对报告",Inbox],["history","审阅记录",History]] as const
 const goals:Record<string,string>={research:"研究稿",formal:"正式成果",strict:"严格核验"}
@@ -52,7 +53,8 @@ function Independent({api}:{api:Actions})
 		{error&&<p role="alert" className="alert">{error}</p>}
 		{!task?<><p>选择协调者用 Lean 复核工具生成的任务文件。没有任务文件时，先到研究贡献里准备本版材料。</p>
 			<dl><dt>类型盲读</dt><dd>新会话只从实际声明、定义和环境还原数学陈述，不接触作者原稿。</dd>
-				<dt>整篇比对</dt><dd>接收盲读结果后，由另一独立会话逐项核对正文、前提和引文。</dd></dl></>:
+				<dt>整篇比对</dt><dd>接收盲读结果后，由另一独立会话逐项核对正文、前提和引文。</dd></dl>
+			<div className="inline flow-end"><button className="action" onClick={()=>api.go("delivery")}>去交付核对登记封装或回传</button><Receive api={api}/></div></>:
 			<><p>{task.count} 项核对 · {task.inputs} 份原件 · <code>{task.packet.slice(0,12)}</code></p>
 				<p>{blind?"只交给未读过原稿的独立会话。不要附上 PR 讨论或结论。":"请交给不同于作者和盲读者的全新会话。核对整篇，不沿用已有裁决。"}</p>
 				<div className="co-actions"><button className="primary" disabled={busy} onClick={()=>open("export")}><Archive/>导出独审包</button>
@@ -62,6 +64,14 @@ function Independent({api}:{api:Actions})
 					<button className="link" onClick={()=>copy(task.output)}>复制报告路径</button></div>
 				<small>回传只表示收到材料。协调者还须核实独立身份、执行记录和原件版本，再交原验收工具接收。</small></>}
 	</section>
+}
+
+function Notes({report}:{report:Verdict["report"]}){
+	return <>
+		{report.findings.map((s,i)=><p key={i}><strong>需修改：</strong>{s}</p>)}
+		{report.limitations.map((s,i)=><p key={i}><strong>{report.verdict==="APPROVED"?"复核范围":"需补核"}：</strong>{s}</p>)}
+		{!!report.editorial?.length&&<details><summary>编辑建议 · 不影响交付</summary>{report.editorial.map((s,i)=><p key={i}>{s}</p>)}</details>}
+	</>
 }
 
 function AttachedFiles({packet,api}:{packet:Packet,api:Actions})
@@ -96,7 +106,7 @@ function ReviewRecord({past,fresh,choose,resume}:{past:Past,fresh:boolean,choose
 		</div>:<p role="status">正在核对当前原件与报告…</p>}
 		{report&&<div className="co-verdict"><h3>{!fresh||!current||blocks.length?"送审时的意见":"审阅意见"} · {names[report.verdict]}</h3>
 			{report.claim_results.map(c=><p key={c.id}>{task.selected.length>1&&<strong>{task.titles[task.selected.indexOf(c.id)]} · {names[c.verdict]}<br/></strong>}{c.reason}</p>)}
-			{[...new Set([...report.findings,...report.limitations])].map((s,i)=><p key={i}>{s}</p>)}</div>}
+			<Notes report={report}/></div>}
 		{fresh&&<div className="co-next"><strong>下一步</strong>　{action}
 			{current&&<button className="action" onClick={resume}>{raw?"重新核对报告":"继续委托"}<ArrowRight/></button>}</div>}
 		{past.reports.length>1&&<div className="co-actions">{past.reports.map((r,i)=><button className="outline" key={r.id}
@@ -270,7 +280,7 @@ export function Collab({api,seed,revision,independent}:{api:Actions,seed?:Review
 					<small>只保存到本机工作区，不修改命题等级。旧任务可从历史记录打开。</small></>:<>
 					<div className="co-verdict"><h3>建议动作 · {names[result.action]}</h3><small>{witness?"已登记协调者见证":"未见证 · 仅供参考"}</small>
 						{result.report.claim_results.map(c=><p key={c.id}><strong>{title(c.id)} · 审阅人意见：{names[c.verdict]}</strong><br/>{c.reason}</p>)}
-						{[...result.report.findings,...result.report.limitations,...result.blocks].map((s,i)=><p key={i}>{s}</p>)}</div>
+						<Notes report={result.report}/>{result.blocks.map((s,i)=><p key={i}>{s}</p>)}</div>
 					{!witness&&(packet?.authors?<details><summary>登记独立审阅见证</summary>
 						<input placeholder="独立审阅人的会话标识" value={reviewer} onChange={e=>identify(e.target.value)}/>
 						<input placeholder="派发及完成记录的位置" value={reference} onChange={e=>referenceAt(e.target.value)}/>

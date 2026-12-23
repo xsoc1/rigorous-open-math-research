@@ -1,0 +1,84 @@
+# 从一份证明交付独立成果
+
+研究分支可以继续积累草稿. 一次交付只选能单独核对的完整成果. 下面的 `mathdesk` 也可以换成 `MathDesk.exe --cli` 或可信安装目录下的 `python -I -B -X utf8 cli/mathdesk.py`. 只用本地命令时不需要 GitHub、模型服务或图形窗口.
+
+## 先看实际缺口
+
+```sh
+mathdesk flow plan --project P --base origin/main
+mathdesk flow coverage --project P --claim T
+mathdesk flow impact --project P --base origin/main
+```
+
+- `P` 是研究目录. `origin/main` 应换成已获取的目标主线或提交. 不给 `--base` 时按本机全部登记列出, 不推断哪些成果已合入.
+- 从 `groups` 选一篇. `candidate` 仅表示可准备交付, `portable` 表示本机有整稿依据. `claims` 列本批登记, `required` 列沿用主线的同版前提. `--claim T` 可展开这篇的文件范围. 其余组按 `reason` 处理, 例如补登记、核对前提或等待独审. `delivery --project P --claim T` 仍是逐项准备独审的入口.
+- `coverage` 将正文位置、目标清单和独审范围配对. 缺少证据要补, `questions` 由独审人判断是否影响推理, `editorial` 只提编辑建议. 不凭“可能”这样的词判断正文多了一条定理. 若已有[组装计划](harness.md#assemble), 先固定全称主结论, 再核验生成的证明.
+- `impact` 比较前后两个版本中的直接前提、来源、假设和受影响的下游. `display` 仅涉及显示, `compare` 需重做全文比对, `recheck` 需重核受影响目标, `hold` 暂停复用, `inspect` 需核对变更范围. 变更提示不是数学裁决.
+
+## 从封装到接收
+
+按[两阶段独审](harness.md#从作者核验到独审)取得 `submission seal --desk` 的输出后, 在有相同作者原稿的检出中准备新版本:
+
+```sh
+mathdesk flow register --project P --claim T --from sealed/registration.json --as TChecked
+mathdesk flow register --project P --claim T --from sealed/registration.json --as TChecked --confirm TOKEN
+mathdesk flow pack --project P --claim TChecked --output ../T.mathdesk.zip
+mathdesk flow receive --project Q --from ../T.mathdesk.zip
+mathdesk flow receive --project Q --from ../T.mathdesk.zip --confirm TOKEN
+```
+
+每次把 `TOKEN` 换成本次预览返回的 `token`. 确认材料来源、完整陈述、修改处、外引公理和文件范围. 只在授权后执行第二步. 核验资料和命题另存新版本, 旧稿不会被改写. 若核对的是另一版正文, 展开 `records[].edits` 查看首个不同的行. 文件冲突先核对本地变更, 不覆盖.
+
+`Q` 是接收方的同一项目, 须有匹配的原稿与必要上下文. `mathdesk/result-bundle-v1` 含登记、正式原件、实际前提和两类报告. 不发送会话、工作区配置、凭据和编译缓存. 受信协调者保留原始派发及完成回执. 版本摘要只能核对文件内容, 不能证明发送人身份. 不确定来源时保持预览, 要求核对原始见证. 单份审稿报告或普通 ZIP 不会授予正式等级.
+
+## 在另一篇文章或项目中复用
+
+```sh
+mathdesk flow assets --project P --query "计零"
+mathdesk flow assets --project P --claim TChecked
+mathdesk flow part --project P --claim TChecked --root Auxiliary --title "求导不增加链长上界"
+mathdesk flow borrow --project Q --from P --claim TChecked
+mathdesk flow pins --project Q --from P
+mathdesk flow sources --project Q --claim TChecked --output ../proof-inputs
+mathdesk flow trace --project Q --from evidence/run-manifest.json
+```
+
+- 资产页按明确的修订关系折叠版本. 每一版保留自己的原件和等级. 同名、文字相似或所属问题相同, 都不能替代前提核对. `reading` 仅供查阅, `conditional` 含外引公理, `verified` 仍须检查假设是否适用. 方法与失败经验仍可用 [原有工具库](reuse-protocol.md) 查找.
+- `part` 只接受 `coverage.offers` 中已有完整陈述、证明位置和独审依据的声明. 题名不改动原陈述. 若编号已占用加 `--as`, 按需重复 `--need` 列出该分项在封装中逐条核对过的直接前提; 同篇的其他引理不会自动成为前提. 确认后仅为原依据增加引用入口.
+- `borrow` 和 `part` 都先预览, 加 `--confirm TOKEN` 才写入. 跨项目引入保留原标识和版本, 不会把两个项目的同名问题当成同一个对象. 同一工作区有来源项目时, 使用现有本机检出查已知撤回与异议. 离线副本只能反映所见版本; 用 `pins` 对照更新后的确切来源, 按 `downstream` 查影响. 不自动升级或替换已引用的命题.
+- `sources` 在项目外的新目录准备同版 Lean 源码. 依照返回的工具链、外部模块和 `imports` 在目标环境编译. 不复制旧的编译产物. 接口不相容时先证明适配步骤. 新证明和整篇覆盖仍须另验.
+- 作者核验检测到已有原件时返回 `premise_hint`. `trace` 也可单独分析成功的真实核验清单, 从主声明追到第一个已登记的证明调用. `offers` 指出可独立登记的分项. 没有完全匹配的调用保留待核, 不因导入模块就自动改写 `needs`. 实际使用和完整性由封装器及独审者复核.
+
+## 只送出本次完成的成果
+
+```sh
+mathdesk flow stage --project P --base origin/main --branch codex/bound --claim TChecked
+mathdesk flow stage --project P --base origin/main --branch codex/bound --claim TChecked --output ../bound --confirm TOKEN
+```
+
+预演从固定基线隔离检出. 读取原件、导入模块、复核附录与已核对的相关综述节, 生成复现入口及研究地图增量. 核对 `checks`、`diff`、`selection` 和 PR 正文. 预演不运行候选代码, 不重新编译数学证明. 出现人写的链接或综述冲突时回到研究分支修订. 本地输出只准备独立目录和已暂存的差异, 可以用普通 Git 工具继续. 不在本命令提交或推送.
+
+如需 GitHub, 用本机已获授权的 `gh` 和项目的 `origin`:
+
+```sh
+mathdesk flow publish --project P --base origin/main --repository OWNER/REPO --branch codex/bound --claim TChecked
+mathdesk flow share --project P --repository OWNER/REPO --branch codex/bound-package --claim TChecked
+mathdesk flow receive --project Q --link URL
+```
+
+三行分别是建草稿 PR、回传附件、接收固定提交链接的预览. 前两行会联机核对账号和仓库, 同意后再对所选命令追加 `--confirm TOKEN`. 审定稿若与未发布原稿的数学陈述、前提、作者及证明定位和字节均一致, 保留原登记版本号而不上传重复稿. 另引不同正文时, 须先确认所引的固定历史版本可以访问. 发布使用已经检查的主线, 不接管其他分支或自动合并. 附件分支与 PR 分支分开, 仓库的所有读者都能看到上传的内容. 操作中断先回读原分支; 相同提交树和父版本可以接续. 密钥、审阅裁决和第三方身份不能放进参数.
+
+## 接入任意宿主
+
+`mathdesk flow capabilities` 列出支持的操作及字段. 同一个请求可由命令行参数构造, 也可用 UTF-8 JSON 文件或标准输入传入:
+
+```json
+{"schema":"mathdesk/flow-v1","operation":"plan","base":"origin/main","claims":["TChecked"]}
+```
+
+```sh
+mathdesk flow --project P --input request.json
+mathdesk flow --project P --input -
+```
+
+`claims`、`needs` 是字符串数组, 分别对应重复的 `--claim`、`--need`. 项目目录、来源路径、输出位置和确认码只能由宿主在请求体之外提供. 返回同一 `schema` 和 `operation`. 先查 `status`: `blocked` 以非零退出并给出错误或待补项, `ok` 是查询成功, `preview` 还未执行, `unchanged` 是已有同版原件. 写入完成分别返回 `applied`、`saved`、`staged`、`shared` 或 `published`. 收到新版本、账号或范围变化时重新预览. 不能凭一次成功查询推断审阅通过或已经合入.

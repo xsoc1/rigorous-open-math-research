@@ -39,6 +39,31 @@ class ReviewReceiptTests(unittest.TestCase):
 		Completion = dict(status={self.Agent: dict(completed=json.dumps(Report or self.report()))}, timed_out=False)
 		return Dispatch, Completion, review.receive_review(self.Project, Dispatch["bundle"], Completion)
 
+	def test_short_input_refs_round_trip_the_original_completion(self):
+		Packet, _ = review.check_packet(self.Project,self.Project/self.Packet["packet"])
+		Refs = review.input_refs(Packet)
+		self.assertEqual(set(Refs.values()),{"issue.json","proof.md"})
+		Report = self.report()
+		del Report["checked_paths"]
+		Report["checked_refs"] = list(Refs)
+		Dispatch, Completion, Result = self.complete(Report)
+		self.assertEqual(Result["verdict"],"APPROVED")
+		Saved = self.Project/Dispatch["bundle"]
+		self.assertEqual(review.read_json(Saved/"completion.json"),Completion)
+		self.assertEqual(review.read_json(Saved/"report.json")["checked_paths"],list(Refs.values()))
+		self.assertEqual(review.verify_review_bundle(self.Project,Dispatch["bundle"]),Result)
+
+	def test_input_refs_never_mean_all_or_replace_a_packet_binding(self):
+		Packet, _ = review.check_packet(self.Project,self.Project/self.Packet["packet"])
+		Keys = list(review.input_refs(Packet))
+		for Extra in [dict(checked_refs=Keys[:1]),dict(checked_refs=Keys*2),dict(checked_refs="all"),
+			dict(checked_refs=["unknown"]),dict(checked_refs=Keys,checked_paths=["proof.md"]),
+			dict(checked_refs=Keys,packet_sha256="f"*64)]:
+			Report = self.report()
+			del Report["checked_paths"]
+			with self.subTest(Extra=Extra), self.assertRaises(ValueError):
+				self.complete(dict(Report,**Extra))
+
 	def test_external_host_receipt_is_separate_from_agent_output(self):
 		Packet = self.Project/self.Packet["packet"]
 		Spawn = dict(tool="mathdesk.external/v1",host="offline",coordinator="coordinator",dispatch_reference="run:42",

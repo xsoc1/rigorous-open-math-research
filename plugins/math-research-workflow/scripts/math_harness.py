@@ -329,6 +329,17 @@ def find(Catalog, Query, Limit=3, Manage=None, Root=None):
 def parser(Program=None):
 	Parser = argparse.ArgumentParser(prog=Program,description=__doc__)
 	Sub = Parser.add_subparsers(dest="action", required=True)
+	Flow = Sub.add_parser("flow",help="preview a delivery, verify a return or reuse a pinned result (flow capabilities)")
+	Flow.add_argument("operation",nargs="?",help="plan, coverage, assets, impact, trace, sources, pack, receive, register, part, borrow, pins, stage, publish or share")
+	Flow.add_argument("--project",type=Path)
+	Flow.add_argument("--input",type=Path,help="mathdesk/flow-v1 JSON request, or - for stdin; use instead of operation flags")
+	Flow.add_argument("--from",dest="source",type=Path,help="selected file or source project")
+	Flow.add_argument("--output",type=Path,help="new local ZIP or staging directory outside the project")
+	Flow.add_argument("--confirm",help="apply only the exact preview with this token")
+	Flow.add_argument("--claim",dest="claims",action="append")
+	Flow.add_argument("--need",dest="needs",action="append")
+	for Name in ("query","link","base","branch","repository","title","root","declaration","as","fields"):
+		Flow.add_argument("--"+Name)
 	Hint = Sub.add_parser("hint", help="read one optional research hint, without a project")
 	Hint.add_argument("topic", choices=start_project.TOPICS)
 	Hint.add_argument("--lang", choices=("zh", "en"), default="zh")
@@ -442,6 +453,9 @@ def execute_scoped(Args):
 
 
 def execute(Args):
+	if(Args.action=="flow"):
+		import delivery_flow
+		return delivery_flow.cli(Args)
 	if(Args.action == "hint"):
 		return result(topic=Args.topic, lang=Args.lang, **start_project.hints(Args.lang)[Args.topic])
 	if(Args.action=="pr"):
@@ -633,7 +647,10 @@ def main(Command=run):
 				print(json.dumps(Data,ensure_ascii=False,separators=(",",":")))
 			else:
 				print(json.dumps(Data,ensure_ascii=True))
-			if(Data.get("lean",{}).get("status")=="incomplete" or Data.get("pr",{}).get("hold")
+			if(Data.get("schema")=="mathdesk/flow-v1"):
+				if(Data["status"]=="blocked"):
+					sys.exit(1)
+			elif(Data.get("lean",{}).get("status")=="incomplete" or Data.get("pr",{}).get("hold")
 				or Data.get("assembly",{}).get("state")=="incomplete" or not Data.get("ci",{}).get("ok",True)):
 				sys.exit(1)
 	except (OSError, ValueError, TypeError, KeyError, AttributeError, ImportError, RuntimeError, sqlite3.Error) as Error:

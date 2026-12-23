@@ -280,6 +280,9 @@ def check_report(Packet, Hash, Report):
 		if(Claim.get("verdict") not in VERDICTS):
 			raise ValueError("invalid claim verdict")
 		required_text(Claim.get("reason"), "review reason")
+	Edits = Report.get("editorial",[])
+	if(not isinstance(Edits,list) or not all(isinstance(S,str) and S.strip() for S in Edits)):
+		raise ValueError("expected a list of editorial suggestions")
 	for Key in ("findings", "limitations"):
 		if(not isinstance(Report.get(Key), list)):
 			raise ValueError(f"report needs {Key}")
@@ -312,9 +315,28 @@ def load_dispatch(project, BundlePath):
 	return Folder, Dispatch, Packet, Hash
 
 
+def input_refs(Packet):
+	"""Short, packet-local references for hosts with long paths. No implicit 'all'."""
+	return {"F"+str(i)+"-"+Packet["inputs"][Name]["sha256"][:6]:Name
+		for i,Name in enumerate(sorted(Packet["inputs"]),1)}
+
+
+def decoded_report(Packet, Completion, Agent):
+	Report = completion_report(Completion, Agent)
+	if("checked_refs" not in Report):
+		return Report
+	Keys = Report.pop("checked_refs")
+	Refs = input_refs(Packet)
+	if("checked_paths" in Report or not isinstance(Keys,list) or
+		any(not isinstance(K,str) or K not in Refs for K in Keys)):
+		raise ValueError("use either checked_paths or exact per-file checked_refs from this packet")
+	Report["checked_paths"] = [Refs[K] for K in Keys]
+	return Report
+
+
 def receive_review(project, BundlePath, Completion):
 	Folder, Dispatch, Packet, Hash = load_dispatch(project, BundlePath)
-	Report = completion_report(Completion, Dispatch["reviewer_id"])
+	Report = decoded_report(Packet, Completion, Dispatch["reviewer_id"])
 	check_report(Packet, Hash, Report)
 	CompletionRaw, ReportRaw = library.json_bytes(Completion), library.json_bytes(Report)
 	Receipt = dict(schema="research-review-bundle/v1", trust=Dispatch["trust"],
@@ -337,7 +359,7 @@ def verify_review_bundle(project, BundlePath):
 		if(library.digest((Folder / (Name + ".json")).read_bytes()) != Receipt.get(Name + "_sha256")):
 			raise ValueError(f"review {Name} changed")
 	Report = read_json(Folder / "report.json")
-	if(completion_report(read_json(Folder / "completion.json"), Dispatch["reviewer_id"]) != Report):
+	if(decoded_report(Packet, read_json(Folder / "completion.json"), Dispatch["reviewer_id"]) != Report):
 		raise ValueError("saved report differs from reviewer completion")
 	check_report(Packet, Hash, Report)
 	return dict(verdict=Report["verdict"], packet_sha256=Hash, reviewer_id=Dispatch["reviewer_id"],
@@ -353,6 +375,8 @@ def main(Notify=None):
 	Sub = Parser.add_subparsers(dest="command", required=True)
 	Prepare = Sub.add_parser("prepare")
 	Prepare.add_argument("--input", required=True)
+	Refs = Sub.add_parser("inputs",help="short references for explicitly checked files in one frozen packet")
+	Refs.add_argument("--packet",required=True)
 	Dispatch = Sub.add_parser("dispatch")
 	Dispatch.add_argument("--packet", required=True)
 	Dispatch.add_argument("--spawn-transcript", required=True)
@@ -365,6 +389,9 @@ def main(Notify=None):
 	try:
 		if(Args.command == "prepare"):
 			Result = create_packet(Args.project, read_json(Path(Args.input)))
+		elif(Args.command == "inputs"):
+			Packet,Hash = check_packet(Args.project,library.inside(Args.project,Args.packet))
+			Result = dict(schema="mathdesk/review-inputs-v1",packet_sha256=Hash,refs=input_refs(Packet))
 		elif(Args.command == "dispatch"):
 			Result = record_dispatch(Args.project, library.inside(Args.project, Args.packet), read_json(Path(Args.spawn_transcript)))
 		elif(Args.command == "receive"):

@@ -1,6 +1,6 @@
-# MathDesk 0.9.1 · Windows 数学研究台
+# MathDesk 0.9.3 · Windows 数学研究台
 
-**[下载 MathDesk 0.9.1 · Windows x64](https://github.com/xsoc1/rigorous-open-math-research/releases/download/mathdesk-v0.9.1/MathDesk.exe)** · [0.9.1 版本说明](https://github.com/xsoc1/rigorous-open-math-research/releases/tag/mathdesk-v0.9.1) · 仅供个人研究学习使用.
+**[下载 MathDesk 0.9.3 · Windows x64](https://github.com/xsoc1/rigorous-open-math-research/releases/download/mathdesk-v0.9.3/MathDesk.exe)** · [0.9.3 版本说明](https://github.com/xsoc1/rigorous-open-math-research/releases/tag/mathdesk-v0.9.3) · 仅供个人研究学习使用.
 
 直接运行这一个文件, 即可离线阅读内置示例或打开已有项目. 从 0.8.5 或更早版本升级时, 先右键托盘图标选 **退出 MathDesk**, 再用下载的 EXE 替换原文件. 从 0.8.6 起, 可在软件内更新到后续正式版.
 
@@ -9,7 +9,7 @@
 - **研究地图**. 有主线和前沿的项目先看[方向总览](#从主问题找到下一步), 点“全部”进入全图. 全图沿用[数学笔记](https://xsoc1.github.io/math-notes/#graph)的 Canvas 绘制、配色、分支布局与标签避让. 滚轮缩放, 拖动画布, 悬停预览. 点圆点追踪前提或下游, 点标题读证明. 实线箭头从前提指向使用者; 虚线只表示上下文.
 - **分开写, 一起读**. 每个成果有自己的证明和复核原件, 每节综述可独立修订. 工作台合成一张研究地图和一篇综述. 老项目无需迁移. [写作约定](../plugins/math-research-workflow/skills/math-research-workflow/references/research-standards.md)随插件提供给外部助手.
 - **大项目阅读**. 先读命题、证明依据与综述, 另行载入完整目录和延伸阅读. 批量审稿直接找每篇相应的原件, 不等全库扫描. 目录未就绪或路径读取失败会提示, 不以部分目录冒充全部材料.
-- **继续审阅**. 在“审阅与讨论 → 审阅记录”选中一份报告, 刷新时同时核对列表和本版原件. 先读意见、理由和下一步, 展开后才显示 JSON. “交付核对”汇总本项及全部登记前提, 至多展开九项. 缺件先看受影响的命题和材料类型, 再展开原件路径. 助手用 `MathDesk.exe --cli brief --project P --claim T3` 换查指定命题, 不必扫描整库.
+- **继续审阅**. 在“审阅与讨论 → 审阅记录”选中一份报告, 刷新时同时核对列表和本版原件. 先读意见、理由和下一步, 展开后才显示 JSON. “交付核对 → 逐项核对”汇总本项及全部登记前提, 至多展开九项. 缺件先看受影响的命题和材料类型, 再展开原件路径. 助手用 `MathDesk.exe --cli brief --project P --claim T3` 换查指定命题, 不必扫描整库.
 - **外部助手**. 点“接入助手 → 复制接入说明”, 或只复制命令. 退出工作台后仍可用同一个 EXE 继续研究. 不要求单独安装技能或启动服务.
 
 ## 更新软件
@@ -31,13 +31,13 @@
 
 ## 开始阅读
 
-没有登记项目时显示“环图的谱隙”. 点 **阅读证明** 看原文和公式, 将鼠标停在“离散 Fourier 模态”上查看引理陈述, 点题名直接读证明, 按 Esc 返回. 进入 **交付核对**, 点标题旁的下拉箭头切换到“缩放后的谱隙极限”, 沿表格读它所用的谱隙公式与特征基. 示例是解析阅读稿, 没有 Lean 或独审回执.
+没有登记项目时显示“环图的谱隙”. 点 **阅读证明** 看原文和公式, 将鼠标停在“离散 Fourier 模态”上查看引理陈述, 点题名直接读证明, 按 Esc 返回. 进入 **交付核对 → 逐项核对**, 点标题旁的下拉箭头切换到“缩放后的谱隙极限”, 沿表格读它所用的谱隙公式与特征基. 示例是解析阅读稿, 没有 Lean 或独审回执.
 
 **关闭与退出**: 点右上角 × 或按 Alt+F4, 窗口收进 Windows 系统托盘, 保留当前项目和阅读位置. 单击托盘图标或再次打开快捷方式即可恢复. 图标可能在任务栏的隐藏图标菜单里. 要完全关闭, 点击左上角项目名再点 **完全退出**, 或右键托盘图标选 **退出 MathDesk**. 托盘不可用时, 关闭窗口会直接退出.
 
 ## 单文件版的命令行
 
-不打开窗口时, 直接给 EXE 指定命令. 图形界面只在双击或提供一个现有目录的绝对路径时打开. 原来的 `--cli` 和 `--plugin-root` 都保留. 若机器不需要图形程序, 可用 [MathDesk-CLI.zip](https://github.com/xsoc1/rigorous-open-math-research/releases/download/mathdesk-v0.9.1/MathDesk-CLI.zip) 里的 `python -I -B -X utf8 cli/mathdesk.py` 替换下面的 `.\MathDesk.exe`. 两种入口共用项目读取、交付和核验逻辑.
+不打开窗口时, 直接给 EXE 指定命令. 图形界面只在双击或提供一个现有目录的绝对路径时打开. 原来的 `--cli` 和 `--plugin-root` 都保留. 若机器不需要图形程序, 可用 [MathDesk-CLI.zip](https://github.com/xsoc1/rigorous-open-math-research/releases/download/mathdesk-v0.9.3/MathDesk-CLI.zip) 里的 `python -I -B -X utf8 cli/mathdesk.py` 替换下面的 `.\MathDesk.exe`. 两种入口共用项目读取、交付和核验逻辑.
 
 在放置 `MathDesk.exe` 的目录打开 PowerShell. 将示例中的项目路径换成实际目录. 管道让 PowerShell 等待命令完成并显示结果:
 
@@ -57,7 +57,18 @@
 
 首次启动将版本文件释放到 `%LOCALAPPDATA%\MathDesk\bin`, 更新后的公开资料在同级 `public` 目录. 本地项目和独立工作区不会随 EXE 复制. 使用 Windows 10/11 x64 的 WebView2 和 .NET Framework 4.8. 自带隔离 Python、PyYAML 和备用 MinGit; 优先用现有 Git. GitHub 操作另需用户授权的 gh, 编译证明另需相应版本 Lean/Lake. 运行程序不需要安装 Node 或 Rust.
 
-[项目许可及适用范围](https://github.com/xsoc1/rigorous-open-math-research/tree/mathdesk-v0.9.1#许可与来源)见仓库首页. 程序包同时附带 LICENSE 和 LICENSE-LEGACY-MIT. 第三方组件保留原许可, 见随包 third-party.txt、runtime/LICENSE.txt 及 git/LICENSE.txt. [MinGit 上游和源码](https://github.com/git-for-windows/git/releases/tag/v2.56.1.windows.2)与[构建脚本](https://github.com/git-for-windows/build-extra). 研究地图移植自 [math-notes 的绘图实现](https://github.com/xsoc1/math-notes/blob/46e9960/.github/pages/graph.js), 只使用当前项目的命题与实际登记的关系.
+[项目许可及适用范围](https://github.com/xsoc1/rigorous-open-math-research/tree/mathdesk-v0.9.3#许可与来源)见仓库首页. 程序包同时附带 LICENSE 和 LICENSE-LEGACY-MIT. 第三方组件保留原许可, 见随包 third-party.txt、runtime/LICENSE.txt 及 git/LICENSE.txt. [MinGit 上游和源码](https://github.com/git-for-windows/git/releases/tag/v2.56.1.windows.2)与[构建脚本](https://github.com/git-for-windows/build-extra). 研究地图移植自 [math-notes 的绘图实现](https://github.com/xsoc1/math-notes/blob/46e9960/.github/pages/graph.js), 只使用当前项目的命题与实际登记的关系.
+
+## 按整稿交付
+
+有一篇稿件已经通过整篇核验, 但同一研究分支还有未完成的证明? 打开 **交付核对 → 交付批次**, 选择本地已有的主线版本. 从一篇稿件的“核对范围”读起, 看哪些分项随稿提交、哪些前提在主线已有同版原件. “修订影响”可以追到引用这些结论的文章.
+
+- **准备 PR**. 先在研究分支保存所引的历史版本. 用“预检本地分支”核对文件增量、复现表、研究地图、综述和交付检查. 在项目之外选一个目录, 程序会新建独立的 Git 检出并暂存本批差异. 已连接 GitHub 时, 也可直接点“准备草稿 PR”, 核对账号、仓库可见性、新分支和正文再确认. 如果主线已变, 先取得新版再预览. 不会切换研究目录里的分支或自动合并.
+- **回传成果**. 协调者在原稿的“查看详情”选取 `seal --desk` 生成的 `registration.json`, 核对差异再登记. 从整稿导出成果包, 或生成固定提交的回传链接. 上传的附件对该仓库所有读者可见. 接收方在“接收成果”选择 ZIP 或粘贴链接, 核实发送人和原稿后另存审定版. 重复接入不会产生副本. 单份审稿报告仍走“审阅与讨论”.
+- **复用原件**. 在“资产检索 → 命题与复用”选择来源项目, 展开版本历史和完整陈述. “引入当前项目”保留来源和版本. “导出同版源码”供本地重新编译. 阅读线索、未证的桥接步骤或另一版报告不能替代新证明. 已有核验清单时, 在“交付批次 → 分析 Lean 调用”核对直接前提.
+- **查一项证明**. 原来的复核交接、组装和逐项材料在“逐项核对”. “导出研究稿”只供阅读, 不等同于审定成果包.
+
+[无界面操作和机器接口](../plugins/math-research-workflow/skills/math-research-workflow/references/result-flow.md)使用相同的预检与确认条件. 既有的 `state/claims.json` 和按篇分目录项目都可直接打开.
 
 ## GitHub
 
@@ -107,7 +118,7 @@
 
 ## 委托审阅
 
-核验通过后, 在“交付核对 → 复核交接”查看下一步. “协作动态”可回到这份清单. 草稿若已退回, 先看退修意见, 无需重新派发相同的包. 等候回执时可以研究其他问题. 交接记录只在本机, 不会向外发送正文.
+核验通过后, 在“交付核对 → 逐项核对 → 复核交接”查看下一步. “协作动态”可回到这份清单. 草稿若已退回, 先看退修意见, 无需重新派发相同的包. 等候回执时可以研究其他问题. 交接记录只在本机, 不会向外发送正文.
 
 “已有核验后继的原稿”保留各版的证据. 若仍有文章引用旧稿, 对照新旧结论、条件和实际调用, 为受影响的稿件另立版本. 旧稿不会变成已核验, 正式交付仍检查引用到的具体版本.
 
@@ -136,7 +147,7 @@
 原件变化时阅读页标明受影响小节.
 旧项目无需迁移即可照常阅读, 没有正文时只提供调研入口, 不根据文件名推断综述.
 
-“研究地图”在有标记时显示主线、前沿和全部. “交付核对”按直接引用次数列出待整项核验的结果,
+“研究地图”在有标记时显示主线、前沿和全部. “交付核对 → 逐项核对”按直接引用次数列出待整项核验的结果,
 区分受阻分支、受争议引文影响的结果与独立验收. 研究中可用 lean --suspend / --resume
 保留原目标, 单文件版可从 `MathDesk.exe --cli lean --help` 查看核验参数, 实际编译使用项目的 Lean/Lake 工具链. intake 从指定本地资料中找线索, 不常驻抓取.
 
@@ -214,7 +225,7 @@
 
 - **采纳、搁置、指定替代路线**: 写一句理由, 可回查处理记录. 改变原目标或条件的表述后重新判断. 采纳不表示已证.
 - **登记引用**: 把真正使用该思路的成果关联回来, 不改变证明前提. 点条件旁的“邀请协作”可预填 GitHub 议题, 预览确认后才发送. 未连接仓库时可复制条件.
-- **交付核对 → 证明组装**: [已固定目标](../plugins/math-research-workflow/skills/math-research-workflow/references/harness.md#assemble)会列出可用证明和缺口. “准备组装证明”只在本机产生可检查的稿件和 Lean 候选, 供外部助手接续. 只有结论本身通过整项核验、盲读和独立比对, 才按实际公理范围显示为已核验.
+- **交付核对 → 逐项核对 → 证明组装**: [已固定目标](../plugins/math-research-workflow/skills/math-research-workflow/references/harness.md#assemble)会列出可用证明和缺口. “准备组装证明”只在本机产生可检查的稿件和 Lean 候选, 供外部助手接续. 只有结论本身通过整项核验、盲读和独立比对, 才按实际公理范围显示为已核验.
 
 ## 从一项声明跳到证明
 

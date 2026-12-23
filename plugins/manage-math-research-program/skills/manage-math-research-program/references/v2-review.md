@@ -6,6 +6,15 @@ an agent nor turns a report into a Lean proof.
 
 ## Prepare and dispatch
 
+For long paths, a host can use `mathdesk reviewer --project W inputs --packet PACKET`
+to read the frozen packet ID and its file-by-file `refs`. The reviewer may return
+`checked_refs` instead of `checked_paths`, never both. List only examined files;
+there is no “all” value. The receiver preserves the raw completion, expands the
+references and rechecks every binding. Packet identity, independent sessions
+and the substantive verdict are still required. Optional `editorial` is a list
+of text-only style suggestions. Keep mistakes in `findings` and unresolved
+checks in `limitations`.
+
 Supply only the files needed to check the named obligations. List all author
 session identities. Each claim declares its actual checking method; `formal`
 means the reviewer must inspect the supplied exact-target machine evidence,

@@ -2,6 +2,7 @@
 import json
 import os
 from pathlib import Path
+import shutil
 import subprocess
 import sys
 import tempfile
@@ -53,6 +54,20 @@ class IndependentClient(unittest.TestCase):
 		self.assertEqual(Result["review_host"]["route"],"witness")
 		self.assertEqual(Result["review_host"]["adapter"],"mathdesk.external/v1")
 		self.assertEqual(list(Root.iterdir()),[Root/"AGENTS.md"])
+
+	def test_portable_flow_request_and_flags_agree_without_a_window(self):
+		Root = self.Base/"Flow example"
+		shutil.copytree(BASE/"desktop/example",Root)
+		Contract = self.call("flow","capabilities")
+		self.assertEqual(Contract["schema"],"mathdesk/flow-v1")
+		self.assertIn("stage",Contract["confirm"])
+		Body = dict(schema=Contract["schema"],operation="assets",claims=["T1"])
+		Response = self.call("flow","--project",Root,"--input","-",Payload=Body)
+		self.assertEqual(Response,self.call("flow","assets","--project",Root,"--claim","T1"))
+		self.assertEqual(Response["items"][0]["mode"],"reading")
+		for Extra in (dict(schema="future"),dict(confirm=True),dict(operation="unknown")):
+			Blocked = self.call("flow","--project",Root,"--input","-",Payload=dict(Body,**Extra),Fail=True)
+			self.assertEqual(Blocked["status"],"blocked")
 
 	def test_same_offline_data_and_no_desktop(self):
 		self.assertFalse((self.Runtime/"core/desk.py").exists())

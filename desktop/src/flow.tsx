@@ -1,0 +1,140 @@
+import {useEffect,useRef,useState} from "react"
+import {CheckCircle2,ChevronRight,ClipboardCopy,FileArchive,GitPullRequest,PackageOpen,Send} from "lucide-react"
+import type {Config} from "./board"
+import {Actions,call} from "./model"
+import {Markdown,Modal} from "./read"
+import "./flow.css"
+
+export type Operation = "stage"|"publish"|"share"|"pack"|"sources"|"receive"|"register"|"borrow"|"part"|"trace"
+export type Request = {operation:Operation,claims?:string[],title?:string,root?:string,needs?:string[],as?:string,
+	branch?:string,base?:string,repository?:string,link?:string}
+type Envelope = {schema:string,status:string,error?:string,operation:string}
+type Host = {config?:Config,peer?:string,confirm?:string}
+export async function flow<T>(root:string,request:{operation:string}&Record<string,unknown>,host:Host={})
+{
+	const result=await call<(T&Envelope)|null>(root,"flow",{...host,flow:{schema:"mathdesk/flow-v1",...request}})
+	if(result&&(result.schema!=="mathdesk/flow-v1"||result.operation!==request.operation))throw new Error("工作台和研究核心版本不一致")
+	if(result?.error)throw new Error(result.error)
+	return result
+}
+export function title(api:Actions,id:string){
+	return api.data.reading[id]?.title||api.data.claims.find(c=>c.id===id)?.title||id
+}
+
+type RecordInfo={id:string,title:string,text:string,needs:string[],previous:string[],edits:{line?:number,original?:string,revised?:string,before?:string,after?:string}[],reports:number,axioms:string[],paperAxioms:string[]}
+type Detail = Envelope & {
+	token?:string,paths?:string[],diff?:{path:string,add:string,remove:string}[],records?:RecordInfo[],claims?:string[],
+	account?:{account:string,private:boolean},repository?:string,branch?:string,body?:string,base?:string,
+	source?:{repository?:string,commit?:string},sections?:string[],downstream?:string[],
+	reading?:{articles:number,survey?:string[],totals?:{before:{articles:number,declarations:number},after:{articles:number,declarations:number}}},selection?:{required:string[],changes:{type:string,path?:string,missing?:string[]}[],imports:Record<string,string>},
+	checks?:{ok:boolean,issues:{category:string,message?:string,reason?:string,path?:string}[]},
+	attachment?:{url:string},pull?:{url:string,number:number},file?:string,directory?:string,
+	links?:{declaration:string,id?:string}[],offers?:{owner:string,declaration:string}[]
+}
+const confirmText:Partial<Record<Operation,string>>={publish:"推送并创建草稿 PR",share:"上传成果包",stage:"选择存放位置并生成分支",receive:"确认来源，接入本项目",register:"登记为新版本",borrow:"按此版本引入",part:"登记分项"}
+const labels:Record<Operation,string>={stage:"本地交付分支",publish:"创建草稿 PR",share:"回传正式成果",pack:"保存成果包",sources:"导出源码",receive:"接收成果",register:"登记独审封装",borrow:"跨项目复用",part:"登记可引用的引理",trace:"实际证明调用"}
+const completed:Record<string,string>={applied:"已接入本项目",unchanged:"本项目已有同版成果",saved:"已导出",staged:"已生成本地分支",published:"草稿 PR 已创建",shared:"已生成固定版本链接"}
+
+function Scope({api,info:d}:{api:Actions,info:Detail}){
+	const url=d.attachment?.url||d.pull?.url
+	const unresolved=d.selection?.changes.filter(x=>["deferred","reference"].includes(x.type))
+	const local=d.directory||d.file
+	return <>
+		{completed[d.status]&&<p className="flow-ok"><CheckCircle2/>{completed[d.status]}</p>}
+		{url&&<div className="flow-link"><code>{url}</code><button className="outline" onClick={async()=>{
+			try{await navigator.clipboard.writeText(url);api.notify("已复制链接")}catch{window.prompt("复制链接",url)}
+		}}><ClipboardCopy/>复制链接</button></div>}
+		{local&&<p className="flow-path">{local}</p>}
+		{d.directory&&d.operation==="stage"&&<p>变更已暂存。可从新目录比较差异并继续提交，原研究分支保持不变。</p>}
+		{d.operation==="sources"&&<p>请用目标项目的 Lean 环境编译这些源码，再核对新证明是否真的调用了相应声明。</p>}
+		{d.source?.repository&&<p>来源：{d.source.repository}　{d.source.commit?.slice(0,10)}</p>}
+		{d.account&&<p><strong>{d.account.account}</strong> → {d.repository}（{d.account.private?"私有":"公开"}）<br/>新分支：{d.branch}</p>}
+		{d.operation==="share"&&d.status==="preview"&&<p>将原件上传到独立附件分支，生成可交给合作者的链接。能访问该仓库的人都能下载。</p>}
+		{d.records?.filter(r=>r.edits.length>0).map(r=><div className="flow-edits" key={r.id}>
+			{r.edits.map((e,i)=><div key={i}><strong>{e.line?"正文首处变化 · 第 "+e.line+" 行":"证明文件有变化"}</strong>
+				{e.line?<><p><s>{e.original}</s></p><p><ins>{e.revised}</ins></p></>:<p>{e.before} → {e.after}</p>}</div>)}
+		</div>)}
+		{d.records?.map(r=><details key={r.id} className="flow-record" open={d.records?.length===1&&!r.edits.length}>
+			<summary>{r.title}</summary><Markdown text={r.text}/>
+			<div className="flow-caption">独立报告 {r.reports} 份 · {r.axioms.length?"本项依赖外引："+r.axioms.join("、"):"本项无外引数学公理"}
+				{r.paperAxioms.length>0&&<p>整稿外引公理：{r.paperAxioms.join("、")}</p>}</div>
+			{!!r.needs.length&&<p>前提：{r.needs.map(i=>title(api,i)).join("、")}</p>}
+			{!!r.previous.length&&<p>保留原稿，另存审定版。</p>}
+		</details>)}
+		{d.operation==="borrow"&&<p>锁定原命题与核验依据。本项目如何满足它的假设，仍须在新证明中说明。</p>}
+		{!!d.sections?.length&&<p>接入后请复查综述：{d.sections.join("、")}</p>}
+		{!!d.downstream?.length&&<p>需对照的后续命题：{d.downstream.map(i=>title(api,i)).join("、")}</p>}
+		{d.links&&<><p>沿已核验的证明项追踪至首个有登记的调用。请再对照正文，判断哪些是直接前提。</p>
+			{d.links.length?d.links.map(l=><div className="flow-call" key={l.declaration}>
+				{l.id?title(api,l.id):"需要核对版本或补登记"}<code>{l.declaration}</code></div>):<p>没有发现可匹配的调用。</p>}
+			{d.offers?.map(i=><p key={i.declaration}>可从《{title(api,i.owner)}》登记分项：{i.declaration}</p>)}</>}
+		{d.checks&&(d.checks.ok?<p className="flow-ok"><CheckCircle2/>隔离候选通过交付检查 · 基线 {d.base?.slice(0,9)}</p>:
+			<div className="alert">{d.checks.issues.map((i,n)=><p key={n}>{i.message||i.reason||i.category} {i.path}</p>)}</div>)}
+		{d.reading&&<p>新增 {d.reading.articles} 篇正文 · {d.claims?.length} 项登记 · 沿用 {d.selection?.required.length||0} 项主线前提</p>}
+		{d.reading?.totals&&<p>复现表：{d.reading.totals.before.articles} → {d.reading.totals.after.articles} 篇，{d.reading.totals.before.declarations} → {d.reading.totals.after.declarations} 条不同声明</p>}
+		{d.selection&&Object.keys(d.selection.imports).length>0&&<details className="flow-record"><summary>本地导入模块 · {Object.keys(d.selection.imports).length}</summary>
+			{Object.entries(d.selection.imports).map(([mod,path])=><div className="flow-call" key={mod}><strong>{mod}</strong><small>{path}</small></div>)}</details>}
+		{!!d.reading?.survey?.length&&<p>同步综述：{d.reading.survey.join("、")}</p>}
+		{!!unresolved?.length&&<details className="flow-note"><summary>需另外核对的阅读材料 · {unresolved.length}</summary>
+			{unresolved.map((i,k)=><p key={k}>{i.path}：{i.missing?"涉及本次以外的命题，未随本批提交":"请核对相关阅读链接"}</p>)}</details>}
+		{!!d.paths?.length&&<details className="flow-files"><summary>查看文件{d.diff?"差异":"范围"} · {d.paths.length}</summary>
+			{d.paths.map(path=>{const row=d.diff?.find(i=>i.path===path)
+				return <div key={path}><span>{path}</span>{row&&<small>+{row.add}　−{row.remove}</small>}</div>})}</details>}
+		{d.body&&<details className="flow-record"><summary>草稿 PR 正文</summary><Markdown text={d.body}/></details>}
+		{d.operation==="receive"&&d.status==="preview"&&<p>已核对原件和独审记录。请向发送人确认来源后再接入，原有材料不会被覆盖。</p>}
+	</>
+}
+
+type Task={request:Request,host:Host}
+export function useTransfer(api:Actions){
+	const [task,setTask]=useState<Task>(),[info,setInfo]=useState<Detail>()
+	const [busy,setBusy]=useState(false),[error,fail]=useState("")
+	const serial=useRef(0)
+	useEffect(()=>()=>{serial.current++},[api.root])
+	async function run(request:Request,host:Host={}){
+		if(busy)return
+		const turn=++serial.current
+		setTask({request,host});setBusy(true);fail("")
+		if(!host.confirm)setInfo(undefined)
+		try{
+			const data=await flow<Detail>(api.root,request,host)
+			if(turn!==serial.current)return
+			if(!data){if(!host.confirm)setTask(undefined);return}
+			setInfo(data)
+			if(data.status==="applied")await api.refresh()
+		}catch(e){if(turn===serial.current){fail(String(e));setInfo(undefined)}}
+		finally{if(turn===serial.current)setBusy(false)}
+	}
+	function close(){if(!busy){setTask(undefined);setInfo(undefined);fail("")}}
+	const op=task?.request.operation
+	const dialog=task&&op&&<Modal title={labels[op]} wide locked={busy} close={close}>
+		<div className="flow-result">
+			{error&&<p className="alert" role="alert">{error}</p>}
+			{info&&<Scope api={api} info={info}/>}
+			{busy?<p role="status">{op==="stage"||op==="publish"?"正在建立独立候选并核对交付范围…":"正在核对版本和原件…"}</p>:
+			<div className="flow-controls">
+				<button className="outline" onClick={close}>{info?.status==="preview"?"取消":"关闭"}</button>
+				{info?.status==="preview"&&info.token&&<button className="primary" onClick={()=>run(task.request,{...task.host,confirm:info.token})}>
+					{op==="publish"?<GitPullRequest/>:op==="share"?<Send/>:<PackageOpen/>}{confirmText[op]}</button>}
+			</div>}
+		</div>
+	</Modal>
+	return {run,busy,dialog}
+}
+
+export function Receive({api}:{api:Actions}){
+	const [open,show]=useState(false),[url,setUrl]=useState("")
+	const transfer=useTransfer(api)
+	return <>
+		<button className="outline" onClick={()=>show(true)}><PackageOpen/>接收成果</button>
+		{open&&<Modal title="接收审定成果" close={()=>show(false)}>
+			<p>选择合作者发来的成果包，或粘贴指向固定提交的 GitHub 成果链接。先看差异，再决定是否接入。</p>
+			<button className="outline" onClick={()=>{show(false);transfer.run({operation:"receive"})}}><FileArchive/>选择本地 ZIP</button>
+			<form className="flow-link" onSubmit={e=>{e.preventDefault();show(false);transfer.run({operation:"receive",link:url.trim()})}}>
+				<input aria-label="GitHub 成果链接" placeholder="https://github.com/…/blob/…/mathdesk-result.zip" value={url} onChange={e=>setUrl(e.target.value)}/>
+				<button className="primary" disabled={!url.trim()}>预检<ChevronRight/></button></form>
+			<small>若收到的是单份审稿报告，请到「审阅与讨论」核对。</small>
+		</Modal>}
+		{transfer.dialog}
+	</>
+}

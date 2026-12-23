@@ -1,5 +1,9 @@
 # Release history
 
+## 2.5.2 (2026-12-23)
+
+Allow exact packet-local input references in a reviewer completion. Preserve the original completion and verify the expanded path list against the frozen packet on intake and replay.
+
 ## 2.5.1 (2026-12-22)
 
 The bundled CLI reports successful dispatch and receipt events to the local handoff queue. The standalone reviewer, identity checks and evidence format are unchanged.
