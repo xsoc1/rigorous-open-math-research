@@ -58,3 +58,8 @@
 .flow-edits s,.flow-edits ins{display:block;text-decoration:none;padding:8px 12px;border-left:3px solid}
 .flow-edits s{background:#fff2ec;border-color:#d68b68}
 .flow-edits ins{background:#edf9f5;border-color:#60aa92}
+
+.flow-lake{margin:14px 0;padding:14px 16px;background:var(--paper);border-radius:10px}
+.flow-lake strong{margin-right:14px}
+.flow-lake .flow-link{margin-top:8px}
+.flow-lake code{font-size:15px}

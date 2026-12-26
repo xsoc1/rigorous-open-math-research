@@ -1,5 +1,9 @@
 # Release history
 
+## 2.34.0 · MathDesk 0.9.4 (2026-12-26)
+
+Include a compact map of registered proofs, proof-term paths and actual consumer builds in new comparisons that use prior results. Report the right receiver for blind statements. A matched but malformed comparison can be reconciled without counting it as a review or an author failure.
+
 ## 2.33.0 · MathDesk 0.9.3 (2026-12-23)
 
 Pair the existing verifier with the delivery and source-reuse adapter. Checked statements, premise provenance, distinct readers and axiom checks retain their original meaning.

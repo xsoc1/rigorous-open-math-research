@@ -254,15 +254,74 @@ def check_inventory(P, Blobs):
 	ensure(set(Blobs)<=Allowed,"包中夹带无关文件")
 
 
+def draft_projection(Row, Key):
+	"""Reverse only registration's relocation of the source files, never install a draft."""
+	if(Row.get("binding",{}).get("version")!=2 or Row.get("formal",{}).get("root")!=Key
+		or Row["formal"].get("coverage")!="full"
+		or not re.fullmatch(r"[\w][\w.-]{0,71}",Key) or Key==Row["id"]):
+		return None
+	Source = modules.RESULTS+Key+"/"
+	Edition = modules.RESULTS+Row["id"]+"/"
+	Files = []
+	for F in Row["files"]:
+		Name = F["path"]
+		if(F["role"] in ("readback","review") or Name.endswith(("/LEAN.json","/material/brief.json","/material/evidence/brief.json"))):
+			break
+		if(Name.startswith(Edition)):
+			Name = Source+Name[len(Edition):]
+		Files.append(dict(F,path=Name))
+	if(not any(F["role"]=="proof" for F in Files)):
+		return None
+	Draft = dict(Row,id=Key,files=Files)
+	del Draft["formal"]
+	return records.signature(Draft)
+
+
+def resolve_context(View, Manifest):
+	"""A peer may have the same project but not a colleague's private working branch."""
+	from flow_materials import source_repo, same_draft
+	Peer = Manifest["repository"]
+	SameRepo = bool(Peer and Peer.casefold()==source_repo(View.root).casefold())
+	for Key,Sig in Manifest["context"].items():
+		if(Key in View.raw):
+			ensure(records.signature(View.raw[Key])==Sig,"缺少相同上下文："+Key)
+			ensure(all(F["state"]=="same" for F in View.rows[Key]["files"] if F["role"]=="proof"),
+				"本地所引原稿已变化或未绑定，不能自动接入："+Key)
+			continue
+		for R in Manifest["records"].values():
+			for Link in list(R.get("links",[])):
+				if(Link["id"]!=Key):
+					continue
+				ensure(SameRepo and Link["type"]=="corrects" and isinstance(Sig,str)
+					and draft_projection(R,Key)==Sig and not local(View.root,modules.RESULTS+Key).exists(),
+					"缺少相同上下文："+Key)
+				R["links"].remove(Link)
+				R.setdefault("history_links",[]).append(dict(Link,sameProof=True,version=Sig))
+
+	# An unchanged copy can travel back to a collaborator who still has the draft.
+	for R in Manifest["records"].values():
+		for H in list(R.get("history_links",[])):
+			if(not SameRepo or H.get("type")!="corrects" or H.get("sameProof") is not True or H["id"] not in View.raw):
+				continue
+			Key = H["id"]
+			Source = View.raw[Key]
+			ensure(version(Source)==H.get("version") and same_draft(Source,R)
+				and all(F["state"]=="same" for F in View.rows[Key]["files"]),"本地原稿与同版记录不符："+Key)
+			ensure(R["formal"]["root"]==Key and not any(L["type"]=="corrects" for L in R.get("links",[])),
+				"同版原稿指向不唯一："+Key)
+			R["history_links"].remove(H)
+			R.setdefault("links",[]).insert(0,dict(type="corrects",id=Key))
+		if(not R.get("history_links")):
+			R.pop("history_links",None)
+
+
 def receive(View, Raw):
 	Manifest,Blobs = unpack(Raw)
 	check_inventory(Manifest,Blobs)
-	for Key,Sig in Manifest["context"].items():
-		ensure(Key in View.raw and records.signature(View.raw[Key])==Sig,"缺少相同上下文："+Key)
-		ensure(all(F["state"]=="same" for F in View.rows[Key]["files"] if F["role"]=="proof"),
-			"本地所引原稿已变化或未绑定，不能自动接入："+Key)
+	resolve_context(View,Manifest)
 	Writes,Old,Added = proposal(View,Manifest["records"],Blobs)
 	return Manifest,Writes,Old,Added
+
 
 def published_part(View, Key, RootId, Title, Parents, As=None):
 	"""Expose an already approved fact as an independently citeable part, without forging new evidence."""
@@ -516,12 +575,15 @@ def preview(View, Operation, Entries, Writes, Added, Source):
 		P = review.parse(Raw)
 		Prior = [L["id"] for L in R.get("links",[]) if L["type"]=="corrects"]
 		Origins.update(Prior)
+		Attached = any(H.get("type")=="corrects" and H.get("sameProof") is True
+			and H["id"] not in View.raw and H.get("version") and draft_projection(R,H["id"])==H["version"]
+			for H in R.get("history_links",[]))
 		Changes = []
 		for Old in Prior:
 			Downstream.update(descendants(View.users,Old))
 			if(Old in View.raw):
 				Changes.extend(proof_changes(View,Old,R,Writes))
-		Summary.append(dict(id=K,title=R["title"],text=R["text"],version=version(R),previous=Prior,edits=Changes,
+		Summary.append(dict(id=K,title=R["title"],text=R["text"],version=version(R),previous=Prior,edits=Changes,sameDraftProof=Attached,
 			needs=R.get("needs",[]),formal=R["formal"]["declaration"],count=len(P["roots"]),
 			reports=len(P["reviewers"]),axioms=P["roots"][R["formal"]["root"]]["external_axioms"],
 			paperAxioms=sorted(P["citations"])))

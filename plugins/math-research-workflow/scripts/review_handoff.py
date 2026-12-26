@@ -13,6 +13,7 @@ PHASES = {
 	"paper_sent":"等待整篇比对回执", "seal":"复查两份回执并封装",
 	"bind":"将正式封装绑定到新版本", "revise":"先按退修意见修订原稿",
 	"supply":"先补齐独审所缺材料",
+	"receipt":"独审已返回但回执未通过，先核对原始答复和接收要求",
 }
 FOLDER = ".research-state/lean-handoff"
 
@@ -75,7 +76,7 @@ def hints(Root, Rows):
 	return Out
 
 
-def remember(Project, Plan, Key, Packet, Phase, Previous=None):
+def remember(Project, Plan, Key, Packet, Phase, Previous=None, Reviewer=None):
 	"""Advance a local cursor only for the version actually being reviewed."""
 	if("catalog" not in Plan):
 		return
@@ -89,11 +90,13 @@ def remember(Project, Plan, Key, Packet, Phase, Previous=None):
 	state.require_hash(Version)
 	state.require_hash(Packet)
 	Tip = dict(claim=Key,version=Version,packet=Packet,phase=Phase)
+	if(Reviewer):
+		Tip["reviewer"] = Reviewer
 	with state.writer_lock(local(Root,FOLDER+"/lock")):
 		Old = pointer(Root,Row)
-		if(Previous and (not Old or Old["packet"]!=Previous)):
+		if(Previous and Old!=Previous):
 			return
-		if(Old and Old["packet"]==Packet and Old["phase"] not in ("revise","supply")
+		if(Old and Old["packet"]==Packet and Old["phase"] not in ("revise","supply","receipt")
 			and list(PHASES).index(Old["phase"])>=list(PHASES).index(Phase)):
 			return Old
 		if(Phase in ("blind","paper")):
@@ -102,6 +105,28 @@ def remember(Project, Plan, Key, Packet, Phase, Previous=None):
 			state.atomic_write(Link,state.json_bytes(dict(catalog=Plan["catalog"],claim=Key,version=Version)))
 		state.atomic_write(token(Root,Key),state.json_bytes(Tip))
 	return Tip
+
+
+def feedback(Root, Row, Target, Receipt, Note):
+	"""Keep a delayed comparison in the library, not in a newer packet's work queue."""
+	Key = Row["id"]
+	Item = local(Root,".research-state/lean-return/"+Key+".json")
+	Version = Row.get("binding",{}).get("content")
+	with state.writer_lock(local(Root,FOLDER+"/lock")):
+		Current = pointer(Root,Row)
+		if(Current and Current["packet"]!=Receipt["packet_sha256"]):
+			return False
+		Proofs = sorted(Target["proof_files"].values())
+		with state.writer_lock(local(Root,".research-state/lean-return.lock")):
+			Raw = state.read_optional(Item)
+			if(Note):
+				state.atomic_write(Item,state.json_bytes(dict(note=Note,version=Version,
+					statement=Target["statement"],proofs=Proofs)),Raw)
+			elif(Raw):
+				Old = json.loads(Raw)
+				if(Old.get("version",Version)==Version and Old["statement"]==Target["statement"] and Old["proofs"]==Proofs):
+					Item.unlink()
+	return True
 
 
 def reviewer_event(Project, Action, Result, PacketPath):
@@ -119,14 +144,22 @@ def reviewer_event(Project, Action, Result, PacketPath):
 	if(not Now or Now["packet"]!=Packet):
 		return
 	if(Action=="dispatch"):
-		if(Now["phase"] not in ("blind","paper")):
+		if(Now["phase"] not in ("blind","paper","receipt")):
 			return
-		Phase = Now["phase"]+"_sent"
+		# Older hosts provide only the packet path. The first dispatch already has a phase.
+		Phase = Now["phase"]
+		if(Phase=="receipt"):
+			Phase = "blind" if Result["kind"]=="formal-readback" else "paper"
+		Phase += "_sent"
+	elif(Action=="invalid"):
+		if(Now["phase"] not in ("blind_sent","paper_sent") or not Now.get("reviewer") or Now["reviewer"]!=Result["reviewer_id"]):
+			return
+		Phase = "receipt"
 	elif(Result["verdict"]=="APPROVED"):
 		Phase = "compare" if Result["kind"]=="formal-readback" else "seal"
 	else:
 		Phase = "supply" if Result["verdict"]=="INCOMPLETE" else "revise"
-	remember(Project,Link,Key,Packet,Phase,Packet)
+	remember(Project,Link,Key,Packet,Phase,Now,Result.get("reviewer_id") if Action=="dispatch" else None)
 
 
 def notify(Project, Action, Result, PacketPath=None):

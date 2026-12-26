@@ -237,7 +237,9 @@ def prompt(Packet, Files):
 	Parts = [instructions(Packet).replace("阅读 claims.json 和 manifest.json。","下文 manifest.json 的 claims 列出了待核对的命题。原样保留模板中 64 位的 packet_sha256。"),"\n## manifest.json\n",state.json_bytes(Packet).decode()]
 	for Pathname,Raw in sorted(Files.items()):
 		try:
-			Parts.extend(["\n## "+Pathname+"\n",Raw.decode("utf-8-sig")])
+			Size = (" · 原文 "+str(len(Raw.splitlines()))+" 行（含空行）"
+				if Path(Pathname).suffix.lower() in (".md",".tex",".txt",".lean") else "")
+			Parts.extend(["\n## "+Pathname+Size+"\n",Raw.decode("utf-8-sig")])
 		except UnicodeError:
 			raise ValueError("含非文本材料，请将 ZIP 交给审稿人") from None
 	return "\n".join(Parts)

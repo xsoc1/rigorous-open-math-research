@@ -1,5 +1,9 @@
 # Release history
 
+## 2.5.3 (2026-12-26)
+
+Supply an attachment-only reviewer prompt and the receipt route. Distinguish the scope of a blind readback from a missing required check. Keep incomplete or contradictory replies out of verified results.
+
 ## 2.5.2 (2026-12-23)
 
 Allow exact packet-local input references in a reviewer completion. Preserve the original completion and verify the expanded path list against the frozen packet on intake and replay.

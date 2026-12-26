@@ -21,12 +21,13 @@ export function title(api:Actions,id:string){
 	return api.data.reading[id]?.title||api.data.claims.find(c=>c.id===id)?.title||id
 }
 
-type RecordInfo={id:string,title:string,text:string,needs:string[],previous:string[],edits:{line?:number,original?:string,revised?:string,before?:string,after?:string}[],reports:number,axioms:string[],paperAxioms:string[]}
+type RecordInfo={id:string,title:string,text:string,needs:string[],previous:string[],edits:{line?:number,original?:string,revised?:string,before?:string,after?:string}[],reports:number,axioms:string[],paperAxioms:string[],sameDraftProof?:boolean}
+type LakeInfo = {status:"configured",command:string,added:string[],targets:string[]}|{status:"manual",reason:string}
 type Detail = Envelope & {
 	token?:string,paths?:string[],diff?:{path:string,add:string,remove:string}[],records?:RecordInfo[],claims?:string[],
 	account?:{account:string,private:boolean},repository?:string,branch?:string,body?:string,base?:string,
 	source?:{repository?:string,commit?:string},sections?:string[],downstream?:string[],
-	reading?:{articles:number,survey?:string[],totals?:{before:{articles:number,declarations:number},after:{articles:number,declarations:number}}},selection?:{required:string[],changes:{type:string,path?:string,missing?:string[]}[],imports:Record<string,string>},
+	reading?:{articles:number,lake?:LakeInfo,survey?:string[],totals?:{before:{articles:number,declarations:number},after:{articles:number,declarations:number}}},selection?:{required:string[],changes:{type:string,path?:string,missing?:string[]}[],imports:Record<string,string>},
 	checks?:{ok:boolean,issues:{category:string,message?:string,reason?:string,path?:string}[]},
 	attachment?:{url:string},pull?:{url:string,number:number},file?:string,directory?:string,
 	links?:{declaration:string,id?:string}[],offers?:{owner:string,declaration:string}[]
@@ -39,6 +40,7 @@ function Scope({api,info:d}:{api:Actions,info:Detail}){
 	const url=d.attachment?.url||d.pull?.url
 	const unresolved=d.selection?.changes.filter(x=>["deferred","reference"].includes(x.type))
 	const local=d.directory||d.file
+	const lake=d.reading?.lake
 	return <>
 		{completed[d.status]&&<p className="flow-ok"><CheckCircle2/>{completed[d.status]}</p>}
 		{url&&<div className="flow-link"><code>{url}</code><button className="outline" onClick={async()=>{
@@ -60,6 +62,7 @@ function Scope({api,info:d}:{api:Actions,info:Detail}){
 				{r.paperAxioms.length>0&&<p>整稿外引公理：{r.paperAxioms.join("、")}</p>}</div>
 			{!!r.needs.length&&<p>前提：{r.needs.map(i=>title(api,i)).join("、")}</p>}
 			{!!r.previous.length&&<p>保留原稿，另存审定版。</p>}
+			{r.sameDraftProof&&<p>两版正文相同。仅接入审定版，保留原稿的版本记录。</p>}
 		</details>)}
 		{d.operation==="borrow"&&<p>锁定原命题与核验依据。本项目如何满足它的假设，仍须在新证明中说明。</p>}
 		{!!d.sections?.length&&<p>接入后请复查综述：{d.sections.join("、")}</p>}
@@ -72,6 +75,14 @@ function Scope({api,info:d}:{api:Actions,info:Detail}){
 			<div className="alert">{d.checks.issues.map((i,n)=><p key={n}>{i.message||i.reason||i.category} {i.path}</p>)}</div>)}
 		{d.reading&&<p>新增 {d.reading.articles} 篇正文 · {d.claims?.length} 项登记 · 沿用 {d.selection?.required.length||0} 项主线前提</p>}
 		{d.reading?.totals&&<p>复现表：{d.reading.totals.before.articles} → {d.reading.totals.after.articles} 篇，{d.reading.totals.before.declarations} → {d.reading.totals.after.declarations} 条不同声明</p>}
+		{lake&&(lake.status==="manual"?<p className="flow-caption"><strong>另行核对构建方式：</strong>{lake.reason}</p>:
+			<div className="flow-lake">
+				<strong>在项目根目录复现</strong>
+				<span className="flow-caption">{lake.added.length?"新增 "+lake.added.length+" 个 Lake 目标":"沿用现有 Lake 目标"} · 预检不执行项目代码</span>
+				<div className="flow-link"><code>{lake.command}</code><button className="outline" onClick={async()=>{
+					try{await navigator.clipboard.writeText(lake.command);api.notify("已复制构建命令")}catch{window.prompt("复制构建命令",lake.command)}
+				}}><ClipboardCopy/>复制命令</button></div>
+			</div>)}
 		{d.selection&&Object.keys(d.selection.imports).length>0&&<details className="flow-record"><summary>本地导入模块 · {Object.keys(d.selection.imports).length}</summary>
 			{Object.entries(d.selection.imports).map(([mod,path])=><div className="flow-call" key={mod}><strong>{mod}</strong><small>{path}</small></div>)}</details>}
 		{!!d.reading?.survey?.length&&<p>同步综述：{d.reading.survey.join("、")}</p>}

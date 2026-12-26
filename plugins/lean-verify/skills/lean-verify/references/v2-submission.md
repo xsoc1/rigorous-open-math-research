@@ -159,6 +159,21 @@ proof, receipt or assumption differs, resolve that difference before dispatch.
 An import alone or a handwritten summary does not prove use. Other projects
 can continue using a standalone plan.
 
+For a paper using prior results, the current `delivery --prepare` also
+requests a small comparison index (`review_index: 1`). Use it to resolve
+staged proof locations against the catalog by digest and locator. Trace
+each application from the consuming theorem to the prior declaration.
+Compare the loaded module with the output of the indicated build:
+`same-build` uses the consumer's compilation of the pinned source;
+`sealed-build` uses the prior sealed output. The prior receipt identifies
+the original proof, not the consumer's compilation. The index is generated
+from the verified run, never from an author's list of calls.
+
+If an older comparison was returned for missing build evidence, pass its
+`--input OLD/plan.json` to `delivery --prepare NEW`. Check the new index,
+reuse only an exact matching blind readback and request a fresh comparison.
+Existing plans and their frozen packets keep their original format.
+
 For a new checkout, do not copy an old .olean into a new run or widen the
 evidence root. Take the exact registered sources for the dependency closure
 and the consumer into an ignored local Lean source tree, preserving module
@@ -187,14 +202,20 @@ Let `M` be the trusted manage skill's scripts directory containing
 
 ```bash
 python scripts/lean_submission.py --project P --plan plan.json --review-tools M readback
-# Dispatch and receive the blind reader as below. Save bundle B1.
+# Use the review tool, not the paper comparison receiver, for the blind reader. Save bundle B1.
 python scripts/lean_submission.py --project P --plan plan.json --review-tools M review --readback B1
 # Dispatch a different comparison reviewer. For a catalog use this receiver instead of M's:
 python scripts/lean_submission.py --project P --plan plan.json --review-tools M receive --bundle B2 --completion-transcript DONE2.json
 python scripts/lean_submission.py --project P --plan plan.json --review-tools M seal --readback B1 --review B2 --out NEW
 ```
 
-At **each** dispatch, use exactly the returned prompt with a new native
+For an external host, `mathdesk reviewer --project P inputs --packet PACKET`
+returns an attachment prompt, short input IDs, optional output schema and the
+receiver. Line totals are taken from frozen bytes. They help locate proof
+ranges; they cannot establish that a range proves a claim. If the final
+response is malformed, keep it intact and resolve that handoff first.
+
+At **each** native dispatch, use exactly the returned prompt with a new native
 `multi_agent_v1__spawn_agent` (`fork_context:false`) or supported collaboration
 adapter (`fork_turns:none`). Save the real `tool`, `arguments` and `result`
 object, then the unedited native completion result. Use distinct files:
@@ -206,7 +227,10 @@ python M/research_review.py --project P receive --bundle BUNDLE --completion-tra
 
 The catalog receiver uses the same verified completion and writes a short,
 local-only return note for the matching text and proof in `.research-state/`.
-A later approval retires the note, not the original report. Neither an intake
+An approval for the active packet retires the note, not the original report.
+A delayed comparison for another packet stays in the review library with
+`historical: true` on its return; it cannot reopen or clear the active note.
+Neither an intake
 nor a note confers a grade. After a return, fix the specific gap and submit
 a fresh version. No extra review step is required.
 

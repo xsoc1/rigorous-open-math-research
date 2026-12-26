@@ -1,5 +1,9 @@
 # MathDesk
 
+## 0.9.4
+
+Hand off an unchanged paper across branches without exchanging private drafts. Route external reports by phase and preview reproducible Lake targets in eligible projects.
+
 ## 0.9.3
 
 Separate long-running research from reviewable deliveries. Use the same flow contract for paper coverage, local candidates, draft PRs, verified returns and pinned reuse, with or without a window.

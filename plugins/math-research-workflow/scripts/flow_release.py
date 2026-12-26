@@ -167,7 +167,7 @@ def update_readers(Root, Group):
 	Index = {R["id"]:R for R in Manifest["claims"]}
 	Protected = {F["path"] for R in Index.values() for F in R.get("files",[])}
 	Changed = {}
-	Road,Table,Seen = [],[],set()
+	Road,Table,Seen,Papers = [],[],set(),[]
 	for Key in Group.selected:
 		R = Index[Key]
 		if(parts(R,Index) or proof_key(R) in Seen):
@@ -176,6 +176,7 @@ def update_readers(Root, Group):
 		Paper = next(F["path"] for F in R["files"] if F["role"]=="proof")
 		Proof = seal_file(R)["path"]
 		Packet = review.parse(review.read(local(Root,Proof)))
+		Papers.append((R,Packet))
 		Title = re.sub(r"[\[\]\n\r|]"," ",R["title"]).strip()
 		Link = quote(Paper,safe="/-_.")
 		Folder = Proof.rsplit("/",1)[0]+"/"
@@ -192,6 +193,15 @@ def update_readers(Root, Group):
 			Links.append("["+Label+"]("+quote(Pathname,safe="/-_.")+")")
 		Road.append((Link,"- ["+Title+"]("+Link+")"+("，直接使用："+"、".join(Links) if Links else "")))
 	if(Table):
+		import flow_lake
+		Lake = flow_lake.integrate(Root,Group,Papers,Protected)
+		Changed["lake"] = Lake
+		if(Lake["status"]=="configured"):
+			for I,(_,Packet) in enumerate(Papers):
+				Names = {Path(F["file"]).stem for F in Packet["roots"].values()}
+				Targets = sorted(Names-Group.imports.keys() or Names)
+				Report,Line = Table[I]
+				Table[I] = Report,Line+" · `lake build "+" ".join(Targets)+"`"
 		append_index(Root,"REPRODUCE.md",Table,Protected)
 		append_index(Root,"research_map.md",Road,Protected)
 		# Recognise the verifiable count sentence without reformatting hand-written tables.
@@ -245,6 +255,8 @@ def assemble(View, Group, Folder, Branch):
 	with modules.snapshot():
 		Pages = update_readers(Folder,Group)
 	Generated = list(Writes)+["research_map.md","REPRODUCE.md",public.PAGE,".gitignore"]
+	if(Pages.get("lake",{}).get("added")):
+		Generated.append("lakefile.toml")
 	Generated += [Name[:-3]+".sync.json" for Name in Group.chapters]
 	# Use exact paths, including names with spaces, and check ignored files explicitly.
 	Names = sorted({N for N in Generated if local(Folder,N).is_file()})
@@ -273,6 +285,11 @@ def assemble(View, Group, Folder, Branch):
 		R = View.rows[K]
 		if(not parts(R,View.rows)):
 			Body.append("- "+R["title"]+" · "+("整稿含外引公理" if paper_axioms(R) else R["check"]["label"]))
+	if(Lake:=Pages.get("lake")):
+		if(Lake["status"]=="configured"):
+			Body += ["","**在根目录复现**","`"+Lake["command"]+"`"]
+		else:
+			Body += ["","**复现环境**", Lake["reason"]]
 	for Change in Group.hints:
 		if(Change["type"]=="history"):
 			if("url" in Change):

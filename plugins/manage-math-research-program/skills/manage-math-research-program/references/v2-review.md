@@ -7,13 +7,25 @@ an agent nor turns a report into a Lean proof.
 ## Prepare and dispatch
 
 For long paths, a host can use `mathdesk reviewer --project W inputs --packet PACKET`
-to read the frozen packet ID and its file-by-file `refs`. The reviewer may return
+to get the packet ID, file-by-file `refs` and line totals for text inputs.
+For a fresh external session, send `external_prompt` and every verified
+snapshot labelled with its short ID and original path. A host supporting
+structured output can supply the returned `output_schema`. It only constrains
+the shape; it does not verify the report. Keep the original response intact.
+Use the native prompt unchanged for native dispatch.
+
+The reviewer may return
 `checked_refs` instead of `checked_paths`, never both. List only examined files;
 there is no “all” value. The receiver preserves the raw completion, expands the
 references and rechecks every binding. Packet identity, independent sessions
 and the substantive verdict are still required. Optional `editorial` is a list
 of text-only style suggestions. Keep mistakes in `findings` and unresolved
-checks in `limitations`.
+checks in `limitations`. Describe deliberate scope boundaries in the
+per-claim reason, not as missing work. Never approve a missing required check.
+The `receiver` field on inputs and dispatch identifies the receiving tool:
+`reviewer receive` for blind readings, `submission receive` for a coverage
+comparison with its matching plan. Use the same bundle and the actual final
+response. An invalid response is not a rejection of the proof.
 
 Supply only the files needed to check the named obligations. List all author
 session identities. Each claim declares its actual checking method; `formal`

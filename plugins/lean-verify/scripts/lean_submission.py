@@ -115,17 +115,19 @@ def catalogue(Project, Plan, Wire):
 	return Root,Wire.claims(Root)
 
 
-def import_link(Project, Target, Trace, Root):
+def import_link(Project, Target, Trace, Root, Evidence=None):
 	"""Prove proof-term use AND identify the compiled module, even for a prior LEAN_PATH build."""
 	Name,Source = Root["declaration"],Root["file"]
 	Here = Trace[Target]
-	Seen,Queue = set(),[Target]
-	while(Queue):
-		N = Queue.pop()
-		if(N not in Seen):
-			Seen.add(N)
-			Queue.extend(Here["bodies"].get(N,[]))
-	require(Name!=Target and Name in Seen,f"{Target}: no proof-term use of {Name}; check needs. "
+	Parents,Queue = {Target:None},[Target]
+	for N in Queue:
+		if(N==Name):
+			break
+		for Child in Here["bodies"].get(N,[]):
+			if(Child not in Parents):
+				Parents[Child] = N
+				Queue.append(Child)
+	require(Name!=Target and Name in Parents,f"{Target}: no proof-term use of {Name}; check needs. "
 		"If another conclusion uses this premise, register the actual consumer or prove the complete joint statement. "
 		"Do not drop a needed premise or add an unused call.")
 	Module = ".".join(Path(Source).with_suffix("").parts)
@@ -152,6 +154,18 @@ def import_link(Project, Target, Trace, Root):
 			Run["input_hashes"].get(Source)==Root["source_sha256"] and
 			Run["evidence"]["compiled_artifacts"].get(str(Pathname))==Digest,Message)
 		How = "sealed-build"
+	if(Evidence is not None):
+		# Expose only the verified slice, never the machine's library paths or full dependency graph.
+		Chain = [Name]
+		while(Parents[Chain[-1]] is not None):
+			Chain.append(Parents[Chain[-1]])
+		if(How=="same-build"):
+			Inputs,Outputs = Here["inputs"],Here["compiled"]
+		else:
+			Inputs,Outputs = Run["input_hashes"],Run["evidence"]["compiled_artifacts"]
+		Evidence.update(module=Module,origin=How,proof_use=list(reversed(Chain)),
+			source=Source,source_sha256=Inputs[Source],compiled_olean_sha256=Outputs[str(Pathname)],
+			loaded_olean_sha256=Digest,prior_run_id=Root["run_id"],prior_manifest_sha256=Root["manifest_sha256"])
 	return dict(module=Module,olean_sha256=Digest,origin=How,
 		use="direct" if Name in Here["bodies"][Target] else "via-proof")
 
@@ -174,7 +188,7 @@ def link_premises(Project, Plan, Goal, Roots, Trace, Include):
 	Missing = (Known & Direct) - {R["declaration"] for R in Roots.values()} - {
 		(Index.get(K,{}).get("formal") or {}).get("declaration") for K in Row["needs"]}
 	require(not Missing,Goal+": add direct proof dependencies to needs: "+", ".join(sorted(Missing)))
-	Premises = {}
+	Premises,Builds = {},{}
 	for K in Row["needs"]:
 		if(K in Roots):
 			continue
@@ -192,7 +206,8 @@ def link_premises(Project, Plan, Goal, Roots, Trace, Include):
 			return Include(Item,"prerequisite "+File["role"],File["sha256"])
 		Packet = Wire.parse(attach(Build))
 		Fact = Packet["roots"][Spec["root"]]
-		Link = import_link(Project,Target["declaration"],Trace,Fact)
+		Link = import_link(Project,Target["declaration"],Trace,Fact,
+			Builds.setdefault(K,{}) if Plan.get("review_index")==1 else None)
 		Anchors = []
 		for F in Parent["files"]:
 			if(F["role"] in ("proof","axioms","source") or
@@ -204,7 +219,22 @@ def link_premises(Project, Plan, Goal, Roots, Trace, Include):
 			source=Fact["file"],source_sha256=Fact["source_sha256"],anchors=Anchors,root=Spec["root"],
 			receipt=Build["path"],receipt_sha256=Build["sha256"],run_id=Fact["run_id"],**Link)
 		Authors.extend(A for A in Parent.get("author_ids",[]) if A not in Authors)
-	return Premises,Authors
+	Map = None
+	if(Builds):
+		# A single frozen proof may be named relative to two roots. Resolve by digest AND locator.
+		Aliases = []
+		for File in Row["files"]:
+			if(File["role"]=="proof"):
+				Name = Wire.attachment(File["path"])
+				Digest = Wire.state.file_hash(Wire.local(Root,Name))
+				Matches = sorted(N for N,D in Target["proof_files"].items()
+					if D==Digest and Target["proof_locators"][N]==File["locator"])
+				require(Matches,Goal+": registered proof changed during indexing")
+				Aliases.append(dict(catalog=Name,stage=Matches,locator=File["locator"],sha256=Digest))
+		Consumer = {K:Target[K] for K in ("declaration","run_id","manifest_sha256",
+			"input_snapshot_sha256","environment_sha256","file","source_sha256")}
+		Map = dict(consumer=Consumer,imports=Builds,proofs=Aliases,stage=Plan["stage"],catalog=Plan["catalog"])
+	return Premises,Authors,Map
 
 
 def batch_roots(Project, Plan, Review):
@@ -446,7 +476,9 @@ def prepare_inputs(Project, PlanFile, Review, Preview=False):
 	Authors = Plan["author_ids"]
 	if("catalog" in Plan):
 		Goal = Brief["goal"]
-		Links,Authors = link_premises(Project,Plan,Goal,Roots,Trace,include)
+		Links,Authors,ReviewIndex = link_premises(Project,Plan,Goal,Roots,Trace,include)
+		if(ReviewIndex):
+			sheet(ReviewIndex,"verified consumer build and proof locations")
 		Roots[Goal]["premises"] = Links
 		if("challenges" in Roots[Goal]):
 			Claims.append(dict(id="challenges:"+Goal,verification="formal",statement=
@@ -557,13 +589,22 @@ def receive_comparison(Args, Review):
 	"""Capture an actual reviewer completion; the note has no role in sealing."""
 	Project = Args.project.resolve()
 	Folder,_,Packet,_ = Review.load_dispatch(Project,Args.bundle)
+	require(Packet["kind"]!="formal-readback",
+		"blind readback: use reviewer receive with the same bundle and untouched completion, then submission review")
 	Name = Review.library.relative(Project,Review.bound_path(Project,Args.plan))
 	require(Packet["kind"]=="mathematics" and Packet["inputs"].get(Name,{}).get("role")=="coverage plan",
 		"need the comparison bundle for this plan")
 	Plan = Review.read_json(Project/Name)
 	[PathName] = [K for K,F in Packet["inputs"].items() if F["role"]=="machine coverage and external premises"]
 	Summary = Review.read_json(Review.bound_path(Project,PathName))
-	Receipt = Review.receive_review(Project,Args.bundle,Review.read_json(Args.completion_transcript))
+	try:
+		Receipt = Review.receive_review(Project,Args.bundle,Review.read_json(Args.completion_transcript))
+	except ValueError as Error:
+		if("catalog" in Plan and hasattr(Error,"notice")):
+			workflow()
+			import review_handoff
+			review_handoff.notify(Project,"invalid",Error.notice)
+		raise
 	if("catalog" in Plan):
 		Wire = workflow()
 		Root,Data = catalogue(Project,Plan,Wire)
@@ -572,21 +613,13 @@ def receive_comparison(Args, Review):
 		require(Row,"unknown catalogue goal")
 		Target = Summary["roots"][Key]
 		Note = Wire.return_note(Review.read_json(Folder/"report.json"),Key)
-		# This is a local draft hint only; do not modify the ledger, bindings, grades or tracked files.
-		Item = Wire.local(Root,".research-state/lean-return/"+Key+".json")
-		with Wire.state.writer_lock(Wire.local(Root,".research-state/lean-return.lock")):
-			Old = Wire.state.read_optional(Item)
-			if(Note):
-				Wire.state.atomic_write(Item,Wire.state.json_bytes(dict(note=Note,version=Row.get("binding",{}).get("content"),
-					statement=Target["statement"],proofs=sorted(Target["proof_files"].values()))),Old)
-			elif(Old and Wire.parse(Old)["statement"]==Target["statement"] and
-				Wire.parse(Old)["proofs"]==sorted(Target["proof_files"].values())):
-				# Retire only this local pointer; frozen reports remain in the review library.
-				Item.unlink()
+		import review_handoff
 		if(Note):
 			Receipt["review_return"] = Note
-		import review_handoff
-		review_handoff.notify(Project,"receive",Receipt)
+		if(review_handoff.feedback(Root,Row,Target,Receipt,Note)):
+			review_handoff.notify(Project,"receive",Receipt)
+		else:
+			Receipt["historical"] = True
 	return Receipt
 
 

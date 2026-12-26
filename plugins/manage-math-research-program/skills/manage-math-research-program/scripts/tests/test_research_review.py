@@ -64,6 +64,51 @@ class ReviewReceiptTests(unittest.TestCase):
 			with self.subTest(Extra=Extra), self.assertRaises(ValueError):
 				self.complete(dict(Report,**Extra))
 
+	def test_attachment_routing_keeps_blind_readback_independent(self):
+		Blind = dict(kind="formal-readback",author_ids=["author-only"],claims=[dict(id="1",declaration="T")],
+			inputs={"types.json":dict(role="formal-statement")})
+		Help = review.external_instructions(Blind,"a"*64)
+		self.assertNotIn("author-only",Help)
+		self.assertNotIn(str(self.Project),Help)
+		self.assertEqual(review.receiver(Blind),dict(tool="reviewer",action="receive"))
+		Paper = review.read_json(self.Project/self.Packet["packet"])
+		self.assertEqual(review.receiver(Paper)["tool"],"reviewer")
+		Paper["inputs"]["private/plan.json"] = dict(role="coverage plan")
+		Paper["inputs"]["sheet.json"] = dict(role="machine coverage and external premises")
+		self.assertEqual(review.receiver(Paper),dict(tool="submission",action="receive",plan="private/plan.json"))
+		Paper["inputs"]["other.json"] = dict(role="coverage plan")
+		self.assertEqual(review.receiver(Paper)["tool"],"reviewer")
+
+	def test_line_totals_come_from_frozen_bytes_and_do_not_change_inputs(self):
+		(self.Project/"proof.md").write_bytes(b"one\r\n\r\nthree\r\n")
+		Result = review.create_packet(self.Project,self.Spec)
+		Pathname = self.Project/Result["packet"]
+		Before = Pathname.read_bytes()
+		Input = review.attachment_request(self.Project,Pathname)
+		[Label] = [K for K,V in Input["refs"].items() if V=="proof.md"]
+		self.assertEqual(json.loads(Input["external_prompt"].rsplit("): ",1)[1])[Label]["lines"],3)
+		self.assertEqual(Pathname.read_bytes(),Before)
+		self.assertEqual(Input["packet_sha256"],Result["packet_sha256"])
+		(self.Project/"proof.md").write_bytes(b"one\r\nthree\r\n")
+		with self.assertRaisesRegex(ValueError,"stale"):
+			review.attachment_request(self.Project,Pathname)
+
+	def test_only_a_matching_return_can_report_unusable_output(self):
+		Packet = self.Project/self.Packet["packet"]
+		Spawn = dict(tool="mathdesk.external/v1",host="offline",coordinator="test",dispatch_reference="run:1",
+			attested=True,read_only=True,fresh_context=True,session_id="session:1",packet_sha256=self.Packet["packet_sha256"])
+		Dispatch = review.record_dispatch(self.Project,Packet,Spawn)
+		Bundle = Dispatch["bundle"]
+		Completion = dict(schema="mathdesk.external-completion/v1",session_id="session:1",attested=True,
+			completion_reference="return:1",output=json.dumps(self.report()))
+		with self.assertRaises(ValueError) as Wrong:
+			review.receive_review(self.Project,Bundle,dict(Completion,session_id="unrelated"))
+		self.assertNotIsInstance(Wrong.exception,review.InvalidReport)
+		with self.assertRaises(review.InvalidReport) as Matched:
+			review.receive_review(self.Project,Bundle,Completion)
+		self.assertEqual(Matched.exception.notice,dict(packet_sha256=self.Packet["packet_sha256"],reviewer_id="external:session:1"))
+		self.assertFalse((self.Project/Bundle/"receipt.json").exists())
+
 	def test_external_host_receipt_is_separate_from_agent_output(self):
 		Packet = self.Project/self.Packet["packet"]
 		Spawn = dict(tool="mathdesk.external/v1",host="offline",coordinator="coordinator",dispatch_reference="run:42",

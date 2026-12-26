@@ -172,6 +172,146 @@ class FlowTests(unittest.TestCase):
 		self.assertFalse(records.target_name("untargeted.json"))
 		self.assertEqual(release.lean_label("Lean (version 4.31.0, x86_64, Release)"),"Lean 4.31.0")
 
+	def test_a_late_paper_cannot_reopen_or_clear_another_packets_feedback(self):
+		import review_handoff as handoff
+		Pathname = self.Root/exchange.CLAIMS
+		Book = json.loads(Pathname.read_bytes())
+		Row = next(R for R in Book["claims"] if R["id"]=="L1")
+		records.bind(Row,{})
+		Pathname.write_bytes(json.dumps(Book).encode())
+		Active,Earlier = "a"*64,"a"*63+"b"
+		handoff.remember(self.Root,dict(catalog="."),"L1",Active,"paper")
+		Current = self.Root/".research-state/lean-return/L1.json"
+		def feedback(Packet,Note):
+			return handoff.feedback(self.Root,Row,dict(statement=Row["text"],proof_files={}),
+				dict(packet_sha256=Packet),Note)
+		self.assertFalse(feedback(Earlier,dict(reason="old")))
+		self.assertFalse(Current.exists())
+		self.assertTrue(feedback(Active,dict(reason="open")))
+		self.assertFalse(feedback(Earlier,None))
+		self.assertEqual(json.loads(Current.read_bytes())["note"]["reason"],"open")
+		self.assertTrue(feedback(Active,None))
+		self.assertFalse(Current.exists())
+
+	def test_rejected_report_is_not_a_math_rejection_or_a_pending_reader(self):
+		import review_handoff as handoff
+		Pathname = self.Root/exchange.CLAIMS
+		Book = json.loads(Pathname.read_bytes())
+		Entry = next(R for R in Book["claims"] if R["id"]=="L1")
+		records.bind(Entry,{})
+		Pathname.write_bytes(json.dumps(Book).encode())
+		Key = Entry["id"]
+		Packet = "b"*64
+		Info = dict(packet_sha256=Packet,kind="formal-readback",reviewer_id="external:one")
+		handoff.remember(self.Root,dict(catalog="."),Key,Packet,"blind")
+		def phase():
+			return handoff.pointer(self.Root,Entry)["phase"]
+		handoff.reviewer_event(self.Root,"dispatch",Info,Packet+"/packet.json")
+		self.assertEqual(phase(),"blind_sent")
+		handoff.reviewer_event(self.Root,"invalid",Info,None)
+		self.assertEqual(phase(),"receipt")
+		Second = dict(Info,reviewer_id="external:two")
+		handoff.reviewer_event(self.Root,"dispatch",Second,Packet+"/packet.json")
+		handoff.reviewer_event(self.Root,"invalid",Info,None)
+		self.assertEqual(phase(),"blind_sent")
+		handoff.reviewer_event(self.Root,"receive",dict(Second,verdict="APPROVED"),None)
+		handoff.reviewer_event(self.Root,"invalid",Info,None)
+		self.assertEqual(phase(),"compare")
+
+	def test_peer_receives_same_proof_without_a_private_branch(self):
+		# The pre-0.9.4 archive carries the bound draft signature, not draft contents.
+		from copy import deepcopy
+		from types import SimpleNamespace
+		self.git("init","-q")
+		self.git("remote","add","origin","https://github.com/team/math.git")
+		Draft = dict(id="Draft",kind="lemma",title="x",text="statement",needs=[],author_ids=["writer"],
+			files=[dict(role="proof",path="research/results/Draft/proof.md",locator="L3",sha256="a"*64)])
+		records.bind(Draft,{})
+		New = dict(Draft,id="Result",formal=dict(root="Draft",coverage="full"),
+			files=[dict(Draft["files"][0],path="research/results/Result/proof.md"),
+				dict(role="build",path="research/results/Result/verification/LEAN.json",sha256="b"*64)],
+			links=[dict(type="corrects",id="Draft")])
+		del New["binding"]
+		records.bind(New,{})
+		View = SimpleNamespace(root=self.Root,raw={},rows={})
+		Original = dict(repository="team/math",records={"Result":New},context={"Draft":assets.version(Draft)})
+		P = deepcopy(Original)
+		exchange.resolve_context(View,P)
+		R = P["records"]["Result"]
+		self.assertEqual(R["links"],[])
+		self.assertEqual(R["history_links"],[dict(id="Draft",type="corrects",sameProof=True,version=assets.version(Draft))])
+		self.assertTrue(assets.same_version(New,R))
+		self.assertNotIn("Draft",P["records"])
+		View.raw["Draft"] = Draft
+		View.rows["Draft"] = dict(files=[dict(role="proof",state="same")])
+		exchange.resolve_context(View,dict(P,context={}))
+		self.assertEqual(R,New)
+		View.rows["Draft"]["files"][0]["state"] = "changed"
+		with self.assertRaises(ValueError):
+			exchange.resolve_context(View,deepcopy(Original))
+		View.raw.clear()
+		for Change in ("wording","locator","author","unrelated","repository","missing source","local files"):
+			Packet = deepcopy(Original)
+			Entry = Packet["records"]["Result"]
+			if(Change=="wording"):
+				Entry["text"] = "a stronger statement"
+			if(Change=="locator"):
+				Entry["files"][0]["locator"] = "L4"
+			if(Change=="author"):
+				Entry["author_ids"] = ["someone else"]
+			if(Change=="unrelated"):
+				Entry["links"][0]["type"] = "question"
+			if(Change=="repository"):
+				Packet["repository"] = "other/math"
+			if(Change=="missing source"):
+				Entry["files"].pop(0)
+			if(Change=="local files"):
+				(self.Root/"research/results/Draft").mkdir(parents=True)
+			with self.subTest(Change=Change), self.assertRaises(ValueError):
+				exchange.resolve_context(View,Packet)
+
+	def test_flat_lake_targets_preserve_root_configuration(self):
+		from types import SimpleNamespace
+		import flow_lake
+		Toolchain = self.Root/"lean-toolchain"
+		Toolchain.write_text("leanprover/lean4:v4.31.0\n")
+		File = self.Root/"lakefile.toml"
+		Body = b'# Keep me\r\nname = "Book"\r\ndefaultTargets = ["Base"]\r\n[[lean_lib]]\r\nname = "Base"'
+		File.write_bytes(Body)
+		Pathname = "research/results/Study A/verification/Result.lean"
+		Group = SimpleNamespace(imports={"Base":"Base.lean"},external={"Init"})
+		Row = dict(files=[dict(path=Pathname,role="lean",sha256="a"*64)])
+		Packet = dict(declarations=[dict(lean_version="Lean (version 4.31.0, Release)")],
+			files={"Result.lean":"a"*64},roots={"r":dict(file="Result.lean")})
+		def integrate(*Protected):
+			return flow_lake.integrate(self.Root,Group,[(Row,Packet)],set(Protected))
+		for Text in (Body+b'\n[[lean_lib]]\nname = "Result"\nsrcDir = "other"',
+			Body+b'\nroots = ["Base.Sub"]\n',b"bad =",Body+b'\n[[lean_exe]]\nname = "result"'):
+			File.write_bytes(Text)
+			self.assertEqual(integrate()["status"],"manual")
+			self.assertEqual(File.read_bytes(),Text)
+		File.write_bytes(Body)
+		self.assertEqual(integrate("lakefile.toml")["status"],"manual")
+		Toolchain.write_text("leanprover/lean4:v4.35.0\n")
+		self.assertEqual(integrate()["status"],"manual")
+		Toolchain.write_text("leanprover/lean4:v4.31.0\n")
+		Group.imports["Foreign"] = "elsewhere/Foreign.lean"
+		self.assertEqual(integrate()["status"],"manual")
+		self.assertEqual(File.read_bytes(),Body)
+		del Group.imports["Foreign"]
+		Result = integrate()
+		if(sys.version_info<(3,11) and "tomli" in Result.get("reason","")):
+			self.assertEqual(Result["status"],"manual")
+			self.assertEqual(File.read_bytes(),Body)
+			return
+		self.assertEqual(Result["command"],"lake build Result")
+		self.assertEqual(Result["added"],["Result"])
+		New = File.read_bytes()
+		self.assertTrue(New.startswith(Body))
+		self.assertIn(b'srcDir = "research/results/Study A/verification"\r\n',New)
+		self.assertEqual(integrate()["added"],[])
+		self.assertEqual(File.read_bytes(),New)
+
 	def test_a_title_change_is_not_a_new_proof(self):
 		self.git("init","--quiet")
 		self.git("add","--",".")

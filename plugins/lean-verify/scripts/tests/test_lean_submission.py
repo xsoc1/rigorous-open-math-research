@@ -241,6 +241,11 @@ class SubmissionTests(unittest.TestCase):
 		def link():
 			return gate.import_link(self.Root,"new",{"new":T},F)
 		self.assertEqual(link()["use"],"via-proof")
+		Evidence = {}
+		gate.import_link(self.Root,"new",{"new":T},dict(F,manifest_sha256="prior"),Evidence)
+		self.assertEqual(Evidence,dict(origin="same-build",source="Old.lean",source_sha256="p",
+			module="Old",compiled_olean_sha256="object",loaded_olean_sha256="object",
+			proof_use=["new","wrapper","Old.bound"],prior_run_id="before",prior_manifest_sha256="prior"))
 		for Change in [dict(bodies={"new":[]}),dict(inputs={"Old.lean":"wrong"}),dict(artifacts={}),
 			dict(modules={"Old":"other.olean"}),dict(compiled={Pathname:"wrong"})]:
 			with patch.dict(T,Change),self.assertRaises(ValueError):
@@ -260,6 +265,13 @@ class SubmissionTests(unittest.TestCase):
 		def link():
 			return gate.import_link(self.Root,"new",{"new":T},F)
 		self.assertEqual(link()["origin"],"sealed-build")
+		Evidence = {}
+		gate.import_link(self.Root,"new",{"new":T},F,Evidence)
+		self.assertEqual(Evidence["origin"],"sealed-build")
+		self.assertEqual(Evidence["source_sha256"],"p")
+		self.assertEqual(Evidence["compiled_olean_sha256"],Evidence["loaded_olean_sha256"])
+		self.assertEqual(Evidence["proof_use"],["new","bound"])
+		self.assertNotIn(str(self.Root),json.dumps(Evidence))
 		with patch.dict(F,source_sha256="wrong"),self.assertRaises(ValueError):
 			link()
 		Manifest.write_text("{}")

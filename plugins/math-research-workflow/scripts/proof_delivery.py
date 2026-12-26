@@ -76,7 +76,7 @@ def batches(Root, Row, Checked):
 # the local queue, focused CLI queries, the reader and PR preparation.
 STEP.update(review_handoff.PHASES,history="已有核验后继，保留原稿供追溯",migrate="先按实际声明核对迁移",
 	checking="核对进行中的核验批次",paused="按暂停记录核对恢复条件",retry="先检查上次未完成的核验")
-ORDER = ("files","revise","supply","bind","seal","compare","paper","blind","checking","retry",
+ORDER = ("files","revise","supply","receipt","bind","seal","compare","paper","blind","checking","retry",
 	"targets","checked","prepare","migrate","author","reuse","wait","blind_sent","paper_sent","paused","history","sealed")
 
 
@@ -169,7 +169,7 @@ def plan(Root, Rows, Keys, Checked=None, *, Catalog=None, Notes=None, Tips=None,
 				Item["local"] = Count
 				if(Count==len(Ids) and State=="prepare"):
 					Item.update(state="checked",action=STEP["checked"])
-			if(Stale and Count<len(Ids) and State in ("prepare","blind","blind_sent","compare","paper","paper_sent","seal","bind")):
+			if(Stale and Count<len(Ids) and State in ("prepare","receipt","blind","blind_sent","compare","paper","paper_sent","seal","bind")):
 				Item.update(state="retry",action="本机核验输入已变化，请重核受影响的目标")
 		Items.append(Item)
 	Items.sort(key=rank)
@@ -303,6 +303,8 @@ def prepare(Root, Row, Out, Options):
 	Stage = Out/"draft"
 	Spec = dict(stage=Stage.relative_to(Work).as_posix(),brief="brief.json",catalog=Root.name,
 		author_ids=list(dict.fromkeys(Row["author_ids"]+Authors)),proofs=Draft["proofs"],batches=Batches)
+	if(Row.get("needs")):
+		Spec["review_index"] = 1
 	if(Options.get("citations")):
 		Spec["citations"] = Options["citations"]
 	for Name in Batches:
@@ -375,7 +377,10 @@ def run(Root, Args):
 		Row = next(R for R in Rows if R["id"]==Args.claim)
 		Options = parse(review.read(Args.input,1_000_000)) if Args.input else {}
 		Prior = isinstance(Options,dict) and {"stage","brief","batches","proofs","catalog","author_ids"}<=Options.keys()
-		ensure(Item["state"] in ("prepare","checked") or Prior and Item["state"]=="retry",Item["action"]+": "+Args.claim)
+		# Rebuild a pre-index comparison with the verified consumer evidence. Not a new decision.
+		Upgrade = Prior and Row.get("needs") and "review_index" not in Options and Item["state"] in ("supply","revise")
+		ensure(Item["state"] in ("prepare","checked") or Prior and Item["state"]=="retry" or Upgrade,
+			Item["action"]+": "+Args.claim)
 		if(Prior):
 			Options = previous_inputs(Root,Row,Args.input,Options)
 			Report["reuse"] = "仅沿用所选机器输入。重验清单后核对盲读，另做本版整篇比对。"
