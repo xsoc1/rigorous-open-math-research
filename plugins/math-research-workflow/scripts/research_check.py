@@ -194,13 +194,14 @@ def inspect(Root, Base):
 		for K,R in Rows.items():
 			if(K in Touched and R.get("aliasOf") and (R["aliasOf"] not in Rows or R["aliasOf"]==K)):
 				note("links","别名缺少可核对的原项",R)
-			if(len(set(R["needs"]))!=len(R["needs"]) or set(R["needs"])-Rows.keys()):
-				note("links","直接前提重复或缺失: "+", ".join(R["needs"]),R)
+			Needs = results.evidence_needs(R)
+			if(len(set(Needs))!=len(Needs) or set(Needs)-Rows.keys()):
+				note("links","直接前提或分项前提重复、缺失: "+", ".join(Needs),R)
 			if(K in Old and Old[K].get("binding") and R["kind"]!="withdrawn" and results.signature(Old[K])!=results.signature(R)):
 				note("impact","已绑定的命题被改写，请另立版本并指向旧稿",R)
 		from graphlib import TopologicalSorter, CycleError
 		try:
-			TopologicalSorter({K:R["needs"] for K,R in Rows.items()}).prepare()
+			TopologicalSorter({K:results.evidence_needs(R) for K,R in Rows.items()}).prepare()
 		except CycleError as Error:
 			note("links","循环依赖: "+" → ".join(Error.args[1]),Rows[Error.args[1][0]])
 		Focus = [K for K in Rows if K in Touched and Rows[K]["kind"] in evidence.DELIVERABLE and not Rows[K].get("aliasOf")]

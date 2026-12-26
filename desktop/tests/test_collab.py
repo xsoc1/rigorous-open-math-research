@@ -146,6 +146,7 @@ class PortableReview(unittest.TestCase):
 			return wire.current_return(self.Root,"T1",self.Dir/"cache")
 		self.assertIn("zero rows",note()["reason"])
 		self.assertIn("missing boundary case",note()["reason"])
+		self.assertEqual(note()["limitations"],["missing boundary case"])
 		self.assertIsNone(wire.current_return(self.Root,"L1",self.Dir/"cache"))
 		self.assertIsNone(wire.current_return(self.Root,"T1",self.Dir/"other"))
 		Proof = self.Root/"proofs/modes.md"
@@ -166,6 +167,35 @@ class PortableReview(unittest.TestCase):
 		Note = wire.return_note(self.R,"T1")
 		self.assertIn(Issue,Note["reason"])
 		self.assertLessEqual(len(Note["reason"]),520)
+		self.assertEqual(Note["reasons"][0]["reason"],self.R["claim_results"][0]["reason"])
+
+	def test_original_line_requires_a_unique_matching_version(self):
+		Path = "research/results/A/verification/Foo.lean"
+		File = dict(role="lean",path=Path,sha256="a"*64)
+		Here = "review/draft/Foo.lean"
+		Problem = "Counterexample: " + "somewhere "*100
+		Issue = dict(path=Here,line=69,required_change="Limit the claim.",problem=Problem)
+		self.R.update(verdict="CHANGES_REQUIRED",findings=[Issue])
+		self.R["claim_results"] = [dict(id="premises:aux",verdict="CHANGES_REQUIRED",reason="Review the source. "*80)]
+		def project(Files):
+			return wire.return_note(self.R,"T1",Files=Files,Inputs={Here:File},Stage="review/draft")
+		Note = project([File])
+		self.assertIn("Foo.lean:69",Note["reason"])
+		self.assertEqual(Note["reasons"],[dict(claim="premises:aux",reason=self.R["claim_results"][0]["reason"])])
+		self.assertLessEqual(len(Note["reason"]),520)
+		self.assertEqual(Note["findings"][0]["problem"],Problem)
+		self.assertEqual(Note["findings"][0]["location"],dict(path=Path,line=69,digest=File["sha256"]))
+		for Files in ([dict(File,sha256="b"*64)],[File,dict(File,path="other/verification/Foo.lean")]):
+			self.assertNotIn("location",project(Files)["findings"][0])
+		for Name,Line in [(Here,True),(Here,-1),("../Foo.lean",69),("review/draft/missing",69)]:
+			Issue.update(path=Name,line=Line)
+			self.assertNotIn("location",project([File])["findings"][0])
+		Issue.update(path=Here,line=5,locator="L69")
+		self.assertNotIn("location",project([File])["findings"][0])
+		import review_handoff
+		moved = review_handoff.current_note(Note,dict(files=[dict(File,sha256="b"*64)]))
+		self.assertNotIn("location",moved["findings"][0])
+		self.assertEqual(moved["findings"][0]["problem"],Problem)
 
 	def test_lean_finding_precedes_generic_review_limits(self):
 		Issue = dict(claim_id="coverage",path="appendix.md",locator="L5",reason="Include the missing hypothesis.")

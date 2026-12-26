@@ -36,3 +36,6 @@
 .proof-step small{color:var(--muted)}
 .proof-section{padding-top:16px;overflow-wrap:anywhere}
 .proof-section pre{white-space:pre-wrap}
+
+.proof-section .inline{display:flex;gap:16px;flex-wrap:wrap;margin-bottom:12px}
+.proof-section .inline .link:disabled{font-weight:700;color:var(--ink);opacity:1;text-decoration:none}

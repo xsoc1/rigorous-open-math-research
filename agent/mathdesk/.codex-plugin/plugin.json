@@ -1,6 +1,6 @@
 {
   "name": "mathdesk",
-  "version": "0.9.5",
+  "version": "0.9.6",
   "description": "Use MathDesk from any agent. One small entry point for the installed CLI, project records, Lean and independent review.",
   "author": {
     "name": "xsoc1"

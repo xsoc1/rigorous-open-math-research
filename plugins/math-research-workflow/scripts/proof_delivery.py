@@ -7,7 +7,7 @@ import agent_review as review
 import review_handoff
 from agent_review import ensure, parse
 from reading_materials import local
-from result_record import target_lists, target_name, unlisted_targets
+from result_record import target_lists, target_name, unlisted_targets, evidence_needs
 
 STEP = {
 	"sealed":"已整篇核对", "files":"核对变动的原件", "targets":"确认补充目标",
@@ -98,7 +98,7 @@ def plan(Root, Rows, Keys, Checked=None, *, Catalog=None, Notes=None, Tips=None,
 	Scope = [Index[K] for K in dict.fromkeys(Keys) if K in Index and Index[K]["kind"] in review.review_evidence.DELIVERABLE]
 	Found,Extras,Invalid,Targets,Conflicts = inventory(Root,Scope)
 	Owners = {R["id"]:[L["id"] for L in R.get("links",[]) if L["type"]=="part"] for R in Scope}
-	Graph = {R["id"]:set(R["needs"]) for R in Scope}
+	Graph = {R["id"]:set(evidence_needs(R)) for R in Scope}
 	Users = Counter(K for R in Records if R["id"] not in Superseded and R["kind"]!="withdrawn" for K in R.get("needs",[]))
 	try:
 		Order = list(TopologicalSorter(Graph).static_order())
@@ -118,10 +118,10 @@ def plan(Root, Rows, Keys, Checked=None, *, Catalog=None, Notes=None, Tips=None,
 		Missing = sorted(set().union(*(Found.get(N,()) for N in Unbound)) - Ids)
 		Problems = sorted((Paths|Unbound) & Invalid.keys())
 		Clash = sorted((Ids|set(Missing)) & Conflicts)
-		Needs = [N for N in Row["needs"] if N not in Eligible]
+		Needs = [N for N in evidence_needs(Row) if N not in Eligible]
 		Parent = Owners[Key]
 		Proof = next((F["path"] for F in Row["files"] if F["role"]=="proof"),None)
-		Moves = {N:Superseded[N] for N in Row["needs"] if N in Superseded}
+		Moves = {N:Superseded[N] for N in evidence_needs(Row) if N in Superseded}
 		if(Row["issues"] or Row["check"]["code"]=="stale" or Row["check"]["appendix"]["missing"]
 			or any(F["state"] not in ("same","unbound") for F in Row["files"])):
 			State = "files"
@@ -189,7 +189,7 @@ def related(Records, Keys):
 		if(Key in Seen or Key not in Index):
 			continue
 		Seen.add(Key)
-		Pending.extend(Index[Key].get("needs",[]))
+		Pending.extend(evidence_needs(Index[Key]))
 		Pending.extend(Branches.get(Key,()))
 	return list(Seen)
 
@@ -305,7 +305,7 @@ def prepare(Root, Row, Out, Options, Prior=None):
 	Stage = Out/"draft"
 	Spec = dict(stage=Stage.relative_to(Work).as_posix(),brief="brief.json",catalog=Root.name,
 		author_ids=list(dict.fromkeys(Row["author_ids"]+Authors)),proofs=Draft["proofs"],batches=Batches)
-	Spec["review_index"] = 2
+	Spec["review_index"] = 3
 	if(Options.get("citations")):
 		Spec["citations"] = Options["citations"]
 	for Name in Batches:

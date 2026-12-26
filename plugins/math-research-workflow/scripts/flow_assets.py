@@ -125,7 +125,7 @@ class Library:
 		self.users = defaultdict(set)
 		self.pieces = defaultdict(list)
 		for R in Rows:
-			for Key in R["needs"]:
+			for Key in results.evidence_needs(R):
 				self.users[Key].add(R["id"])
 			for Key in parts(R,self.rows):
 				self.pieces[Key].append(R["id"])
@@ -191,7 +191,7 @@ class Library:
 			ensure(not Why,Key+" · "+Why)
 			All.add(Key)
 			R = self.rows[Key]
-			Pending.extend(R["needs"])
+			Pending.extend(results.evidence_needs(R))
 			Pending.extend(parts(R,self.rows))
 			if(WithParts and Key in Keys):
 				Pending.extend(k for k in self.pieces[Key] if k in self.eligible and k not in self.children)
@@ -282,18 +282,7 @@ def inspect_calls(LibraryView, Raw, Expected=None):
 			F = P["roots"][Item["root"]]
 			if(F["declaration"]!=Goal and Inputs.get(F["file"])==F["source_sha256"]):
 				Offers[F["declaration"]].append(dict(owner=Key,root=Item["root"],declaration=F["declaration"]))
-	Found = defaultdict(set)
-	Seen,Todo = set(),[Goal]
-	while(Todo):
-		Name = Todo.pop()
-		if(Name in Seen):
-			continue
-		Seen.add(Name)
-		for Child in Bodies.get(Name,()):
-			if(Child in Known or Child in Offers):
-				Found[Child].add(Name)
-			else:
-				Todo.append(Child)
+	Found = results.first_calls(Bodies,Goal,Known.keys()|Offers.keys())
 	Recommendations = []
 	for Name,Calls in sorted(Found.items()):
 		Hits = Known[Name]

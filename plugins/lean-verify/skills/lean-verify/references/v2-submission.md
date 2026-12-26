@@ -159,7 +159,14 @@ proof, receipt or assumption differs, resolve that difference before dispatch.
 An import alone or a handwritten summary does not prove use. Other projects
 can continue using a standalone plan.
 
-New catalog plans use `review_index: 2`. The blind input keeps the full
+New catalog plans use `review_index: 3`. For each declaration, trace proof
+terms through local helpers to the first registered results. Check their
+proof anchors and loaded modules in the comparison. A checked empty premise
+set is different from an older receipt without per-declaration evidence.
+A premise used only by a secondary theorem travels with the paper, not in
+the main theorem's direct needs. A transitive dependency already covered
+by a registered result is not a second direct use.
+Older plans keep their original format and review scope. The blind input keeps the full
 verified type. For a statement with marked quantified premises or branches,
 `scope_outline` indexes its kernel binders and relation operands. Treat the
 outline as navigation: head names omit arguments. Read the whole type.
@@ -181,7 +188,7 @@ from the verified run, never from an author's list of calls.
 If an older comparison was returned for missing build evidence, pass its
 `--input OLD/plan.json` to `delivery --prepare NEW`. Check the new index,
 reuse only an exact matching blind readback and request a fresh comparison.
-Existing plans and their frozen packets keep their original format.
+Any changed Lean source requires fresh machine evidence. To split a previously unindexed lemma, prepare a new comparison from the original inputs and verify its premises. Do not edit the old receipt.
 
 For a new checkout, do not copy an old .olean into a new run or widen the
 evidence root. Take the exact registered sources for the dependency closure

@@ -173,6 +173,34 @@ def notify(Project, Action, Result, PacketPath=None):
 		Result["handoff_warning"] = str(Error)
 
 
+def current_note(Note, Row):
+	"""Never resolve a reviewer-supplied path outside the current claim's verified files."""
+	if("limitations" in Note):
+		Limits = Note["limitations"]
+		Note = dict(Note,limitations=[S for S in Limits if isinstance(S,str)] if isinstance(Limits,list) else [])
+	if("reasons" in Note):
+		Reasons = Note["reasons"]
+		Note = dict(Note,reasons=[dict(claim=C["claim"],reason=C["reason"]) for C in Reasons
+			if isinstance(C,dict) and isinstance(C.get("claim"),str) and isinstance(C.get("reason"),str)]
+			if isinstance(Reasons,list) else [])
+	if(not isinstance(Note.get("findings"),list)):
+		return Note
+	Paths = {F["path"]:F.get("sha256") for F in Row["files"]
+		if F["role"] in ("proof","lean","source","axioms") and F.get("state","same")=="same"}
+	Display = []
+	for Field in Note["findings"]:
+		if(not isinstance(Field,dict) or not all(isinstance(Field.get(K),str) for K in ("label","change","problem"))):
+			continue
+		Item = {K:Field[K] for K in ("label","change","problem")}
+		Location = Field.get("location")
+		if(isinstance(Location,dict) and isinstance(Location.get("path"),str) and Location.get("digest")
+			and Location["digest"]==Paths.get(Location["path"]) and type(Location.get("line")) is int
+			and 0<Location["line"]<=999999999):
+			Item["location"] = {K:Location[K] for K in ("path","line","digest")}
+		Display.append(Item)
+	return dict(Note,findings=Display,count=len(Display))
+
+
 def returns(Root, Rows, Cache=None):
 	"""Match the actual submitted proof, including pre-0.9.1 returns without a version."""
 	Out = {}
@@ -192,7 +220,7 @@ def returns(Root, Rows, Cache=None):
 			Actual = [state.file_hash(local(Root,F["path"])) for F in Proofs]
 			if(Actual and all(A and F.get("sha256",A)==A for A,F in zip(Actual,Proofs))
 				and sorted(Actual)==Last["proofs"]):
-				Out[Row["id"]] = Note
+				Out[Row["id"]] = current_note(Note,Row)
 	if(Cache):
 		import agent_review
 		Raw = state.read_optional(agent_review.store(Cache,Root)/"returns.json")

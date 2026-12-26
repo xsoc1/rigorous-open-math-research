@@ -120,7 +120,7 @@ def catalogue(Project, Plan, Wire):
 	return Root,Wire.claims(Root)
 
 
-def import_link(Project, Target, Trace, Root, Evidence=None):
+def import_link(Project, Target, Trace, Root, Evidence=None, Stops=()):
 	"""Prove proof-term use AND identify the compiled module, even for a prior LEAN_PATH build."""
 	Name,Source = Root["declaration"],Root["file"]
 	Here = Trace[Target]
@@ -128,6 +128,8 @@ def import_link(Project, Target, Trace, Root, Evidence=None):
 	for N in Queue:
 		if(N==Name):
 			break
+		if(N in Stops):
+			continue
 		for Child in Here["bodies"].get(N,[]):
 			if(Child not in Parents):
 				Parents[Child] = N
@@ -223,10 +225,61 @@ def source_index(Wire, Root, Rows, Row, Evidence, Include, Staged):
 	return dict(material=Files,modules=Modules)
 
 
+def part_inputs(Wire, Data, Goal, Roots, Trace):
+	"""Use the same proof frontier as flow trace, not the main theorem's import list."""
+	Catalog = {R["id"]:R for R in Data["claims"]}
+	Listed = Catalog[Goal].get("needs",[])
+	Own = {R["declaration"] for R in Roots.values()}
+	Known = {}
+	for Key,Row in Catalog.items():
+		Name = (Row.get("formal") or {}).get("declaration")
+		if(Name and Name not in Own and not Row.get("aliasOf")):
+			Known.setdefault(Name,[]).append(Key)
+	Parts = {}
+	for Key,Fact in Roots.items():
+		Name = Fact["declaration"]
+		Run = Trace[Name]
+		require(Name in Run["bodies"],Key+": missing proof-term dependencies")
+		Calls = Wire.results.first_calls(Run["bodies"],Name,Known)
+		Parents = []
+		for Dep in sorted(Calls):
+			Hits = [K for K in Known[Dep] if K in Listed] or Known[Dep]
+			require(len(Hits)==1,Key+": ambiguous registered premise "+Dep+": "+", ".join(Hits))
+			Parent = Hits[0]
+			require(Parent not in Roots,Key+": premise name collides with a submitted fact: "+Parent)
+			Parents.append(Parent)
+		if(Key==Goal):
+			Missing,Extra = set(Parents)-set(Listed),set(Listed)-set(Parents)
+			require(not Missing,Goal+": add direct proof dependencies to needs: "+", ".join(sorted(Missing)))
+			require(not Extra,Goal+": not a direct proof dependency: "+", ".join(sorted(Extra)))
+		else:
+			Parts[Key] = Parents
+	return Parts
+
+
+def module_inputs(Fact, Run):
+	"""Freeze only project modules actually built and loaded for this declaration."""
+	Files = {Fact["file"]:Fact["source_sha256"]}
+	for Pathname,Digest in Run["inputs"].items():
+		if(not Pathname.endswith(".lean")):
+			continue
+		Module = ".".join(Path(Pathname).with_suffix("").parts)
+		Artifact = Run["artifacts"].get(Module)
+		if(Artifact and str(Path(Artifact["path"])) in Run["compiled"]):
+			require(Run["modules"].get(Module)==Artifact["path"] and
+				Run["compiled"][str(Path(Artifact["path"]))]==Artifact["sha256"],
+				Fact["declaration"]+": unresolved compiled module "+Module)
+			Files[Pathname] = Digest
+	return Files
+
+
 def link_premises(Project, Plan, Goal, Roots, Trace, Include, Staged):
 	Wire = workflow()
 	Root,Data = catalogue(Project,Plan,Wire)
-	Index = {R["id"]:R for R in Wire.results.checked_rows(Root,Data,Goal)}
+	PerRoot = Plan.get("review_index")==3
+	Parts = part_inputs(Wire,Data,Goal,Roots,Trace) if PerRoot else {}
+	Keys = [Goal,*(K for Parents in Parts.values() for K in Parents)]
+	Index = {R["id"]:R for R in Wire.results.checked_rows(Root,Data,Keys)}
 	Row,Target = Index[Goal],Roots[Goal]
 	for Key in ("reduction","challenges"):
 		if(Key in Row):
@@ -241,10 +294,10 @@ def link_premises(Project, Plan, Goal, Roots, Trace, Include, Staged):
 	Missing = (Known & Direct) - {R["declaration"] for R in Roots.values()} - {
 		(Index.get(K,{}).get("formal") or {}).get("declaration") for K in Row["needs"]}
 	require(not Missing,Goal+": add direct proof dependencies to needs: "+", ".join(sorted(Missing)))
-	Premises,Builds = {},{}
-	for K in Row["needs"]:
-		if(K in Roots):
-			continue
+	Attachments = {}
+	def premise(K):
+		if(K in Attachments):
+			return Attachments[K]
 		require(K in Index,K+": missing registered premise")
 		Parent = Index[K]
 		Info = Parent["check"]
@@ -259,8 +312,6 @@ def link_premises(Project, Plan, Goal, Roots, Trace, Include, Staged):
 			return Include(Item,"prerequisite "+File["role"],File["sha256"])
 		Packet = Wire.parse(attach(Build))
 		Fact = Packet["roots"][Spec["root"]]
-		Link = import_link(Project,Target["declaration"],Trace,Fact,
-			Builds.setdefault(K,{}) if Plan.get("review_index") in (1,2) else None)
 		Anchors = []
 		for F in Parent["files"]:
 			if(F["role"] in ("proof","axioms","source") or
@@ -268,12 +319,38 @@ def link_premises(Project, Plan, Goal, Roots, Trace, Include, Staged):
 				attach(F)
 				Anchors.append({N:F[N] for N in ("path","role","locator","sha256")})
 		require(any(A["role"]=="lean" for A in Anchors),K+": no exact Lean source")
-		Premises[K] = dict(version=Wire.results.signature(Parent),declaration=Fact["declaration"],
+		Reference = dict(version=Wire.results.signature(Parent),declaration=Fact["declaration"],
 			source=Fact["file"],source_sha256=Fact["source_sha256"],anchors=Anchors,root=Spec["root"],
-			receipt=Build["path"],receipt_sha256=Build["sha256"],run_id=Fact["run_id"],**Link)
+			receipt=Build["path"],receipt_sha256=Build["sha256"],run_id=Fact["run_id"])
 		Authors.extend(A for A in Parent.get("author_ids",[]) if A not in Authors)
+		Attachments[K] = (Fact,Reference)
+		return Fact,Reference
+	def links(Key, Keys):
+		Consumer = Roots[Key]
+		Used,Builds = {},{}
+		Stops = {Index[K]["formal"]["declaration"] for K in Keys} if PerRoot else set()
+		if(PerRoot):
+			Consumer["source_inputs"] = module_inputs(Consumer,Trace[Consumer["declaration"]])
+		for K in Keys:
+			if(K in Roots):
+				continue
+			Fact,Reference = premise(K)
+			Link = import_link(Project,Consumer["declaration"],Trace,Fact,
+				Builds.setdefault(K,{}) if Plan.get("review_index") in (1,2,3) else None,Stops)
+			if(PerRoot):
+				Link["proof_use"] = Builds[K]["proof_use"]
+				Inputs = Consumer["source_inputs"]
+				require(Inputs.setdefault(Fact["file"],Fact["source_sha256"])==Fact["source_sha256"],
+					K+": conflicting versions of one imported module")
+			Used[K] = dict(Reference,**Link)
+		return Used,Builds
+	Premises,Builds = links(Goal,Row["needs"])
+	Submissions = {}
+	for Key,Parents in Parts.items():
+		Roots[Key]["premises"],Imports = links(Key,Parents)
+		Submissions[Key] = dict(declaration=Roots[Key]["declaration"],imports=Imports)
 	Map = None
-	if(Builds or Plan.get("review_index")==2):
+	if(Builds or Plan.get("review_index") in (2,3)):
 		# A single frozen proof may be named relative to two roots. Resolve by digest AND locator.
 		Aliases = []
 		for File in Row["files"]:
@@ -287,8 +364,13 @@ def link_premises(Project, Plan, Goal, Roots, Trace, Include, Staged):
 		Consumer = {K:Target[K] for K in ("declaration","run_id","manifest_sha256",
 			"input_snapshot_sha256","environment_sha256","file","source_sha256")}
 		Map = dict(consumer=Consumer,imports=Builds,proofs=Aliases,stage=Plan["stage"],catalog=Plan["catalog"])
-		if(Plan.get("review_index")==2):
-			Map.update(source_index(Wire,Root,Index,Row,Trace[Target["declaration"]],Include,Staged))
+		if(Submissions):
+			Map["parts"] = Submissions
+		if(Plan.get("review_index") in (2,3)):
+			SourceRow = Row
+			if(PerRoot and Index.keys()-set(Row["closure"])):
+				SourceRow = dict(Row,closure=Row["closure"]+sorted(Index.keys()-set(Row["closure"])))
+			Map.update(source_index(Wire,Root,Index,SourceRow,Trace[Target["declaration"]],Include,Staged))
 	return Premises,Authors,Map
 
 
@@ -380,7 +462,7 @@ def prepare_inputs(Project, PlanFile, Review, Preview=False):
 				for Key in ("body","statement","references","result","idea","routes","decision")
 				if (Value:=Node.get(Key,"").strip())), "blind definitions cannot contain the paper")
 		Origin = Stage[Terms]
-		if(Plan.get("review_index")==2 and "definition_origin" in Plan):
+		if(Plan.get("review_index") in (2,3) and "definition_origin" in Plan):
 			Origin = Plan["definition_origin"]
 			require(isinstance(Origin,str) and Origin.endswith("/draft/review/definitions.txt"),
 				"expected an earlier staged definition")
@@ -453,10 +535,10 @@ def prepare_inputs(Project, PlanFile, Review, Preview=False):
 		Runs = [dict(manifest=str(Review.bound_path(Project, Name))) for Name in RunPaths]
 		Before = batch_evidence_snapshot(Runs)
 		Snapshots = {}
-	Scopes = dict(describe=Review.describe_scope,views={}) if Plan.get("review_index")==2 else None
+	Scopes = dict(describe=Review.describe_scope,views={}) if Plan.get("review_index") in (2,3) else None
 	def inspect(Manifest, IsCitation, Goal=False):
 		PathName = Review.bound_path(Project, Manifest)
-		Collect = Trace if "catalog" in Plan and Goal else None
+		Collect = Trace if "catalog" in Plan and (Goal or not IsCitation and Plan.get("review_index")==3) else None
 		View, Scope, Record, Source, Inputs, RunDir = checked_target(PathName, IsCitation, Collect, Scopes)
 		Isolation = (Record.get("contract") or {}).get("isolation")
 		if(Isolation):
@@ -571,11 +653,12 @@ def prepare_inputs(Project, PlanFile, Review, Preview=False):
 				"Does it imply the goal from exactly these assumptions with the right quantifier order? "
 				"Do not assume the conditions have proofs. If an example is named, check its stated relevance, "
 				"not universal applicability. Reject a missing bridge or stronger hidden assumption."))
-		if(Links):
-			Claims.append(dict(id="premises:"+Goal,verification="formal",statement=
-				"Check the direct premises against the attached proof locations, declaration and sealed build, "
-				"and the module and proof dependencies of this run. Reject a changed source or scope. "
-				"Premises are existing results, not additional claims of this submission."))
+		for Key,Fact in Roots.items():
+			if(Fact.get("premises")):
+				Claims.append(dict(id="premises:"+Key,verification="formal",statement=
+					"Check the direct premises against the attached proof locations, declaration and sealed build, "
+					"and the module and proof dependencies of this run. Reject a changed source or scope. "
+					"Premises are existing results, not additional claims of this submission."))
 	Blind = dict(kind="formal-readback", author_ids=Authors, inputs=BlindInputs,
 		claims=BlindClaims)
 	Summary = dict(roots=Roots, citations=External, status="LEAN_WITH_EXTERNAL_AXIOMS" if External else "LEAN_STRICT")
@@ -583,6 +666,8 @@ def prepare_inputs(Project, PlanFile, Review, Preview=False):
 		Summary["review_sources"] = Shared
 	if("catalog" in Plan):
 		Summary["catalog_goal"] = Brief["goal"]
+		if(Plan.get("review_index")==3):
+			Summary["review_index"] = 3
 	if(Pins):
 		require(Before==batch_evidence_snapshot([], Paths={Path(P) for P in Before}) and
 			all(source_snapshot(Root)==Inputs for Root,Inputs in Snapshots.items()),"batch inputs changed during submission")
@@ -693,7 +778,8 @@ def receive_comparison(Args, Review):
 		Row = next((R for R in Wire.results.records(Data) if R["id"]==Key),None)
 		require(Row,"unknown catalogue goal")
 		Target = Summary["roots"][Key]
-		Note = Wire.return_note(Review.read_json(Folder/"report.json"),Key)
+		Note = Wire.return_note(Review.read_json(Folder/"report.json"),Key,
+			Files=Row["files"],Inputs=Packet["inputs"],Stage=Plan["stage"])
 		import review_handoff
 		if(Note):
 			Receipt["review_return"] = Note

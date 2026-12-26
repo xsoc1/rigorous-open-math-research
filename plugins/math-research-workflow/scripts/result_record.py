@@ -17,6 +17,23 @@ TECHNICAL = {"build","lean","axioms","review","readback"}
 REVIEW_SOURCES = {"review/definitions.txt":"盲读定义","review/references.md":"对照原文"}
 
 
+def first_calls(Bodies, Goal, Known):
+	"""Cross local lemmas, stopping at each first separately registered result."""
+	Found = {}
+	Seen,Todo = set(),[Goal]
+	while(Todo):
+		Name = Todo.pop()
+		if(Name in Seen):
+			continue
+		Seen.add(Name)
+		for Child in Bodies.get(Name,()):
+			if(Child in Known):
+				Found.setdefault(Child,set()).add(Name)
+			else:
+				Todo.append(Child)
+	return Found
+
+
 def target_name(Name):
 	return bool(re.fullmatch(r"(?:[^/]+[-_.])?targets?(?:[-_.][^/]+)?\.json",Name.rsplit("/",1)[-1],re.I))
 
@@ -32,13 +49,38 @@ def unlisted_targets(Rows, Tree):
 	return {N for N in Tree if N.rpartition("/")[0] in Parents and N not in Known and target_name(N)}
 
 
+def evidence_needs(Row):
+	"""Deliver the evidence for siblings without claiming their calls in the main theorem."""
+	return [*Row.get("needs",[]),*Row.get("paper_needs",{})]
+
+
+def paper_needs(Packet, Key):
+	if(Packet.get("review_index")!=3 or Key!=Packet["catalog_goal"]):
+		return {}
+	Main = Packet["roots"][Key]["premises"]
+	Extra = {}
+	for Fact in Packet["roots"].values():
+		for Parent,Link in Fact["premises"].items():
+			if(Parent not in Main):
+				check(Extra.setdefault(Parent,Link["version"])==Link["version"])
+	return Extra
+
+
+def attach_paper_needs(Row, Packet):
+	Extra = paper_needs(Packet,Row["formal"]["root"])
+	if(Extra):
+		check(Row.setdefault("paper_needs",Extra)==Extra)
+	else:
+		check("paper_needs" not in Row)
+
+
 def signature(Row):
 	"""Content, proof anchors and precise formal scope; not titles or reading links."""
 	Payload = {K:Row.get(K,"") for K in ("id","kind","text","gap","formal")}
 	Payload["needs"] = Row.get("needs",[])
 	if(isinstance(Row.get("binding"),dict) and Row["binding"].get("version")==2):
 		Payload["binding_version"] = 2
-	for Field in ("author_ids","interface"):
+	for Field in ("author_ids","interface","paper_needs"):
 		if(Field in Row):
 			Payload[Field] = Row[Field]
 	Payload["files"] = [[F.get(K,"") for K in ("path","role","locator","sha256")] for F in Row.get("files",[])]
@@ -57,7 +99,7 @@ def bind(Row, Index):
 	if(any(P not in Index or P==Row["id"] for P in Parents)):
 		raise ValueError("无效的直接前提")
 	Seen = set()
-	Queue = list(Parents)
+	Queue = evidence_needs(Row)
 	while(Queue):
 		P = Queue.pop()
 		if(P in Seen):
@@ -66,7 +108,7 @@ def bind(Row, Index):
 		if(not Node.get("binding") or not Node.get("files") or any(not F.get("sha256") for F in Node["files"])):
 			raise ValueError("先绑定证明前提的原件: "+P)
 		Seen.add(P)
-		Queue.extend(Node.get("needs",[]))
+		Queue.extend(evidence_needs(Node))
 	Row["binding"] = dict(version=2,parents={P:signature(Index[P]) for P in Parents})
 	Row["binding"]["content"] = signature(Row)
 
@@ -76,6 +118,8 @@ def drift(Row, Index):
 	if(Seal is None):
 		return bool(Row.get("formal"))
 	Parents = Row.get("needs",[])
+	if(any(K not in Index or signature(Index[K])!=Pinned for K,Pinned in Row.get("paper_needs",{}).items())):
+		return True
 	return not (isinstance(Seal,dict) and Seal.get("version") in (1,2) and Seal.get("content")==signature(Row)
 		and Seal.get("parents")=={K:signature(Index[K]) for K in Parents if K in Index}
 		and all(K in Index for K in Parents))
@@ -110,6 +154,7 @@ def attach_review_sources(Root, Row):
 	Files = Row["files"]
 	for Build in [F for F in Files if F["role"]=="build" and Path(F["path"]).name=="LEAN.json"]:
 		Packet = json.loads(local(Root,Build["path"]).read_bytes(),object_pairs_hook=modules.unique)
+		attach_paper_needs(Row,Packet)
 		Folder = Path(Build["path"]).parent
 		for Name,Title,Digest in review_sources(Packet):
 			if(any(F["role"]=="source" and F["sha256"]==Digest for F in Files)):
@@ -148,6 +193,30 @@ def check_quantifiers(Declarations, Reports):
 			check(isinstance(Marks[K],list) and len(Marks[K])==len(set(Marks[K])) and set(Marks[K])<=Ids)
 
 
+def check_proof_index(Packet, Review):
+	"""For indexed receipts match the frozen machine sheet, including each empty set."""
+	if("review_index" not in Packet):
+		check(not any("source_inputs" in F for F in Packet["roots"].values()))
+		return
+	check(Packet["review_index"]==3)
+	Fields = ("roots","citations","status","review_sources","catalog_goal","review_index")
+	Sheet = {K:Packet[K] for K in Fields if K in Packet}
+	# lean_submission publishes the canonical coverage snapshot under this content-addressed name.
+	Raw = (json.dumps(Sheet,ensure_ascii=False,sort_keys=True,indent="\t",allow_nan=False)+"\n").encode("utf8")
+	check(".lean-verify/checks/"+state.digest(Raw)[:24]+".json" in Review["checked_paths"])
+	Votes = {C["id"] for C in Review["claim_results"] if C["verdict"]=="APPROVED"}
+	for Key,Fact in Packet["roots"].items():
+		Parents,Inputs = Fact["premises"],Fact["source_inputs"]
+		check(isinstance(Parents,dict) and isinstance(Inputs,dict) and Inputs.get(Fact["file"])==Fact["source_sha256"])
+		check("fact:"+Key in Votes and ("premises:"+Key in Votes)==bool(Parents))
+		for Digest in Inputs.values():
+			state.require_hash(Digest)
+		for Link in Parents.values():
+			Chain = Link["proof_use"]
+			check(isinstance(Chain,list) and len(Chain)>1 and Chain[0]==Fact["declaration"]
+				and Chain[-1]==Link["declaration"] and Inputs[Link["source"]]==Link["source_sha256"])
+
+
 def receipt(Row, Read):
 	"""Check an already sealed lean-submission/v1 packet, not a local build log."""
 	Spec = Row["formal"]
@@ -163,7 +232,9 @@ def receipt(Row, Read):
 	External = Root["external_axioms"]
 	if("premises" in Root):
 		# Bind the versions reviewed with this proof, not whichever parents are present at registration.
-		Expected = {K:V for K,V in Row["binding"]["parents"].items() if K not in Packet["roots"]}
+		Expected = Row["binding"]["parents"]
+		if(Packet.get("review_index")!=3):
+			Expected = {K:V for K,V in Expected.items() if K not in Packet["roots"]}
 		check({K:V["version"] for K,V in Root["premises"].items()}==Expected)
 		for Item in Root["premises"].values():
 			for Field in ("source_sha256","receipt_sha256","olean_sha256"):
@@ -210,6 +281,8 @@ def receipt(Row, Read):
 		else:
 			check(Report["readback"].strip())
 	check_quantifiers(Packet["declarations"],Reports)
+	check_proof_index(Packet,Reports["review"])
+	check(paper_needs(Packet,Key)==Row.get("paper_needs",{}))
 	Expected = {("ext-"+state.digest(A.casefold().encode("utf8")) if A.startswith("external:") else
 		"task-"+state.digest(A.encode("utf8")) if A.startswith("/") else A) for A in Packet["reviewers"]}
 	check(len(Expected)==2 and Reviewers==Expected)
@@ -319,6 +392,12 @@ def records(Data, CheckPath=None):
 		if("author_ids" in Record):
 			check(isinstance(Record["author_ids"],list) and all(isinstance(V,str) and V.strip() for V in Record["author_ids"]))
 		Row.update({K:Record[K] for K in ("formal","binding","links","aliasOf","author_ids") if K in Record})
+		if("paper_needs" in Record):
+			Extra = Record["paper_needs"]
+			check(Row.get("formal") and isinstance(Extra,dict) and Extra and not set(Extra).intersection(Row["needs"]))
+			for Digest in Extra.values():
+				state.require_hash(Digest)
+			Row["paper_needs"] = Extra
 		if(Row["kind"]!="withdrawn" and ("route" in Record or "proposed_route" in Record)):
 			# Older readers require route to belong to a theorem. A proposal stays an open note.
 			Field = "proposed_route" if Row["kind"]=="open" else "route"
@@ -398,7 +477,7 @@ def resolve(Root, Rows, Checked):
 				State = F["state"]
 				if(State in ("empty","changed","unavailable")):
 					Row["issues"].append(Key+" · "+F["path"]+{"changed":" 已变化","empty":" 为空","unavailable":" 缺失或不可读"}[State])
-			for Parent in Node["needs"]:
+			for Parent in evidence_needs(Node):
 				visit(Parent)
 			Active.remove(Key)
 		visit(Row["id"])
@@ -426,7 +505,7 @@ def checked_rows(Root, Data, Key):
 			K = Queue.pop()
 			if(K in Index and K not in Chosen):
 				Chosen.add(K)
-				Queue.extend(Index[K]["needs"])
+				Queue.extend(evidence_needs(Index[K]))
 		Rows = [R for R in Rows if R["id"] in Chosen]
 		for R in Rows:
 			R.pop("links",None)  # Reading links are not proof dependencies.

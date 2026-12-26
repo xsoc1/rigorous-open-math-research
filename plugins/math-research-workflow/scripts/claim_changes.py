@@ -3,6 +3,7 @@ import re
 from collections import defaultdict
 
 import review_evidence
+from result_record import evidence_needs
 
 QUANTIFIER = re.compile(r"\\(?:forall|exists|nexists)(?![a-zA-Z])!?|[∀∃∄]!?|对任意|对于任意|对每个|存在唯一|存在")
 QUANTIFIERS = {r"\forall":"∀",r"\exists":"∃",r"\exists!":"∃!",r"\nexists":"∄",
@@ -62,6 +63,8 @@ def change_tags(A, B, Paths):
 		Tags.append("反例针对的陈述")
 	if(set(A["needs"])!=set(B["needs"])):
 		Tags.append("直接前提")
+	if(A.get("paper_needs")!=B.get("paper_needs")):
+		Tags.append("分项前提")
 	def groups(Row):
 		return {(F["role"],F["path"],F.get("locator",""),F.get("sha256","")) for F in Row["files"]}
 	Left,Right = groups(A),groups(B)
@@ -83,7 +86,7 @@ def compare(Old, New, Paths=(), Sources=()):
 	Paths = set(Paths)
 	for Index in (Old,New):
 		for K,R in Index.items():
-			for Parent in R["needs"]:
+			for Parent in evidence_needs(R):
 				Parents[Parent].add(K)
 	def corrections(R):
 		return {(L["type"],L["id"]) for L in R.get("links",[]) if L["type"] in ("corrects","refutes")}

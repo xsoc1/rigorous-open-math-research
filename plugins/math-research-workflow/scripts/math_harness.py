@@ -625,7 +625,11 @@ def compact(Report):
 	Report["entry_points"] = list(Report.pop("pages"))
 	Report.pop("hint_topics",None)
 	for Entry in Report["entries"]:
-		Entry["note"] = {K:V for K,V in Entry["note"].items() if K in ("id","topic","kind","finding","next")}
+		Entry["note"] = {K:V for K,V in Entry["note"].items() if K in ("id","topic","kind","actor","finding","gap","next")}
+	if(Feedback:=Report.get("lean",{}).get("review_return")):
+		Feedback.pop("findings",None)
+		Feedback.pop("reasons",None)
+		Feedback.pop("limitations",None)
 	for Field in ("job_ids","drafts"):
 		if(len(Report[Field])>3):
 			Report["other_"+Field] = len(Report[Field])-3

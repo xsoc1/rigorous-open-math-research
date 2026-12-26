@@ -42,6 +42,7 @@ def proof_scope(Root, Row):
 			and len({V["id"] for V in Votes})==len(Votes) and Doc["checked_paths"]
 			and len(set(Doc["checked_paths"]))==len(Doc["checked_paths"]),"审阅报告不完整或尚有异议")
 		Reports[Role] = Doc
+	records.check_proof_index(P,Reports["review"])
 	confirm_external(P,Row["files"])
 	Sheet = review_evidence.proof_sheet(Row,P,Reports,WithKeys=True)
 	Anchored = defaultdict(set)
@@ -96,14 +97,15 @@ def coverage(View, Key):
 			Status = "covered" if Complete else "check"
 		Entries.append(dict(root=Id,declaration=(F or T)["declaration"],statement=F.get("statement",""),
 			locators=F.get("proof_locators",{}),assumptions=F.get("external_axioms",[]),status=Status,
-			needs=sorted(F.get("premises",{})),id=Current.get(Id),occupied=Id in View.rows))
+			needs=sorted(F.get("premises",{})),premisesChecked=Packet.get("review_index")==3 and "premises" in F,
+			id=Current.get(Id),occupied=Id in View.rows))
 	Questions = []
 	for File in Row["files"]:
 		if(File["role"]=="proof" and File["path"].endswith(".md") and File["state"] in ("same","unbound")):
 			Body = review.read(local(View.root,File["path"])).decode("utf-8-sig")
 			Locators = [File["locator"],*(L for F in Roots.values() for L in F.get("proof_locators",{}).values())]
 			Questions.extend(dict(path=File["path"],**I) for I in manuscript_checks.attention(Body,Locators))
-	Offer = [E for E in Entries if E["status"]=="covered" and not E["id"] and not View.reason(Key)
+	Offer = [E for E in Entries if E["status"]=="covered" and E["premisesChecked"] and not E["id"] and not View.reason(Key)
 		and Packet.get("catalog_goal")==Row.get("formal",{}).get("root")]
 	Blockers = list(Row["issues"])+[N for N in sorted(Extras|Invalid.keys())]
 	if(Key in View.returns):

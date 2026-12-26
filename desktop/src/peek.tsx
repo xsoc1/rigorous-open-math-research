@@ -57,6 +57,7 @@ function Card({api,row,anchor,show,close}:{api:Actions,row:Claim,anchor:Element,
 function Manuscript({api,row,file,close,leave,show}:{api:Actions,row:Claim,file:Material,close:()=>void,leave:()=>void,show:(id:string)=>void})
 {
 	const ref=useRef<HTMLDialogElement>(null)
+	const [notes,setNotes]=useState(true)
 	const body=useRef<HTMLDivElement>(null)
 	const {page,section,error}=use_source(api,file)
 	const line=section?.line||1
@@ -69,7 +70,7 @@ function Manuscript({api,row,file,close,leave,show}:{api:Actions,row:Claim,file:
 	useLayoutEffect(()=>{
 		const area=body.current
 		const focus=area?.querySelector("[data-proof-start]")
-		if(focus&&area)area.scrollTop=focus.getBoundingClientRect().top-area.getBoundingClientRect().top-30
+		if(area)area.scrollTop=focus&&line>3?focus.getBoundingClientRect().top-area.getBoundingClientRect().top+area.scrollTop-30:0
 	},[line,page])
 	function read(path:string){leave();api.open(path)}
 	const lines=page?.text.split("\n")||[]
@@ -77,20 +78,21 @@ function Manuscript({api,row,file,close,leave,show}:{api:Actions,row:Claim,file:
 		<div className="bar manuscript-nav">
 			<button className="quiet" onClick={close}><ArrowLeft/>返回</button>
 			<strong>{is_proof(row,file)?"证明":"原文"} · {title}</strong>
+			<button className="action" aria-pressed={notes} onClick={()=>setNotes(!notes)}>{notes?"收起侧栏":"展开侧栏"}</button>
 			<button className="action" title={file.path} onClick={()=>read(file.path)}>在项目材料中打开<ArrowUpRight/></button>
 		</div>
-		<div className="sheet">
+		<div className={notes?"sheet":"sheet reading-only"}>
 		<div className="readbody" ref={body} tabIndex={0}>
 			{error?<p className="alert">{error}</p>:!page?<p className="muted">正在读取原件…</p>:
 				markdown_path(file.path)?<Markdown text={page.text} path={file.path} names={api.data.reading} open={read} line={line}/>:
 				<pre>{lines.slice(0,line-1).map(s=>s+"\n").join("")}<span data-proof-start="">{lines[line-1]}</span>{"\n"+lines.slice(line).join("\n")}</pre>}
 			{page&&page.total>64000&&<button className="action" onClick={()=>read(file.path)}>在项目材料中继续阅读 <ArrowUpRight/></button>}
 		</div>
-		<aside className="margin-notes result-side">
+		{notes&&<aside className="margin-notes result-side">
 			<h3>命题</h3><Purpose row={row}/><Markdown text={row.text}/><Contract value={row.interface}/>
 			{row.gap&&<p className="boundary">{row.gap}</p>}
 			<Review api={api} row={row}/><Relations row={row} api={api} compact read={read}/>
-		</aside></div>
+		</aside>}</div>
 		{api.preview&&<Hover api={api} show={show}/>}
 	</dialog>
 }

@@ -1,5 +1,9 @@
 # Release history
 
+## 2.36.0 · MathDesk 0.9.6 (2026-12-26)
+
+Index the verified proof paths and actual local imports for each catalog target. Require independent comparison of the premises each declaration uses. Prior plans keep their existing packet identity.
+
 ## 2.35.0 · MathDesk 0.9.5 (2026-12-26)
 
 Derive a binder outline from the actual kernel expression and index the sources compiled for this submission. Full types and original checks remain mandatory.

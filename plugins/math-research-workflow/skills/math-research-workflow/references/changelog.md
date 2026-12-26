@@ -1,5 +1,9 @@
 # Release history
 
+## 2.36.0 · MathDesk 0.9.6 (2026-12-26)
+
+Separate whole-paper evidence from imports for a selected declaration. Carry reviewed premises into each new part, retain the location and full text of returned findings, and distinguish working handoffs from deliverables.
+
 ## 2.35.0 · MathDesk 0.9.5 (2026-12-26)
 
 Prepare scope-aware catalog packets. Retain quantified conditions in portable reviews and validate both decisions when reusing the sealed result.

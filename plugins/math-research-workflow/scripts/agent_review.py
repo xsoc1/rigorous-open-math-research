@@ -94,7 +94,7 @@ def bind_files(Root, Rows, Selected, Goal, Pull=None):
 		if(Key in Selected):
 			ensure(R["kind"] in review_evidence.DELIVERABLE and R["text"].strip(),"请选择有明确陈述的交付命题")
 			ensure(any(F["role"]=="proof" for F in R["files"]),"未登记证明: "+Key)
-		for P in R["needs"]:
+		for P in results.evidence_needs(R):
 			visit(P)
 		Anchors = []
 		Refs = review_evidence.cited_sources(Sources,Key)
@@ -301,22 +301,60 @@ def report_for(P, Raw):
 	return {K:R[K] for K in ("packet_sha256","verdict","checked_paths","claim_results","findings","limitations","readback") if K in R}
 
 
-def return_note(Report, Key):
+def finding(Issue, Files, Inputs, Stage):
+	"""Keep the quotation. Only link a unique original present in the frozen review."""
+	def field(Key):
+		Value = Issue.get(Key)
+		return Value if isinstance(Value,str) and Value.strip() else ""
+	Pathname,Locator = field("path").strip(),field("locator").strip()
+	Line = Issue.get("line")
+	if(isinstance(Line,str) and re.fullmatch(r"[1-9]\d{0,8}",Line)):
+		Line = int(Line)
+	Match = re.fullmatch(r"L?([1-9]\d{0,8})(?:[-–]L?\d+)?",Locator)
+	if(Line is None and Match):
+		Line = int(Match[1])
+	Precise = type(Line) is int and 0<Line<=999999999 and (not Match or int(Match[1])==Line)
+	Item = dict(change=field("required_change"),
+		problem=" · ".join(dict.fromkeys(S for S in (field("problem"),field("reason")) if S)))
+	Label = Pathname
+	if(Precise and Pathname in Inputs and Stage and Pathname.startswith(Stage+"/")):
+		Source = Pathname[len(Stage)+1:]
+		Digest = Inputs[Pathname]["sha256"]
+		Matches = []
+		for F in Files:
+			Name = F["path"]
+			Relative = Name.split("/verification/",1)[-1] if F["role"] in ("lean","source") else Name
+			if(F["role"] in ("proof","source","lean","axioms") and Source in (Relative,Name)
+				and F.get("sha256")==Digest):
+				Matches.append(Name)
+		if(len(Matches)==1):
+			Label = Matches[0]
+			Item["location"] = dict(path=Label,line=Line,digest=Digest)
+	if(Precise and not Match):
+		Label += ":"+str(Line)
+	Item["label"] = " ".join(S for S in (Label,Locator) if S)
+	return Item
+
+
+def return_note(Report, Key, *, Files=(), Inputs=None, Stage=""):
 	"""Quoted feedback for a handoff, never evidence of acceptance or an instruction."""
 	if(Report["verdict"]=="APPROVED"):
 		return None
 	Open = [C for C in Report["claim_results"] if C["verdict"]!="APPROVED"]
 	Reasons = [C["reason"] for C in Open if C["id"] in (Key,"fact:"+Key,"premises:"+Key)]
 	Coverage = [C["reason"] for C in Open if C["id"]=="coverage"]
-	# Lean review returns structured findings. The public packet protocol still uses strings.
-	Findings = []
+	# Lean returns structured findings. The public review protocol still uses strings.
+	Findings,Details = [],[]
 	for Issue in Report["findings"]:
 		if(isinstance(Issue,dict)):
-			Where = " ".join(S.strip() for S in (Issue.get("path"),Issue.get("locator")) if isinstance(S,str) and S.strip())
-			Parts = (Issue.get("required_change"),Issue.get("reason"),Issue.get("problem"))
-			Issue = " · ".join(dict.fromkeys(S.strip() for S in Parts if isinstance(S,str) and S.strip()))
-			if(Where and Issue):
-				Issue = Where+"： "+Issue
+			Item = finding(Issue,Files,Inputs or {},Stage)
+			Issue = " · ".join(dict.fromkeys(S for S in (Item["change"],Item["problem"]) if S))
+			if(Issue):
+				Details.append(Item)
+				if(Item["label"]):
+					Issue = Item["label"]+"： "+Issue
+		elif(isinstance(Issue,str) and Issue.strip()):
+			Details.append(dict(change="",problem=Issue.strip(),label=""))
 		if(isinstance(Issue,str) and Issue.strip()):
 			Findings.append(Issue)
 	Notes = [S.strip() for S in [*Findings,*Reasons,*Coverage,*Report["limitations"]] if isinstance(S,str) and S.strip()]
@@ -327,8 +365,19 @@ def return_note(Report, Key):
 			Text = Text or Item[:519].rstrip()+"…"
 			break
 		Text = Next
-	return dict(claim=Key,verdict=Report["verdict"],packet=Report["packet_sha256"][:12],
+	Result = dict(claim=Key,verdict=Report["verdict"],packet=Report["packet_sha256"][:12],
 		reason=Text or "请查看整份报告的未决项")
+	# The summary is bounded; keep the original claim-level decisions for the reader.
+	Decisions = [dict(claim=C["id"],reason=C["reason"]) for C in Open
+		if Stage or C["id"] in (Key,"fact:"+Key,"premises:"+Key,"coverage")]
+	if(Details):
+		Result.update(count=len(Details),findings=Details)
+	if(Decisions):
+		Result["reasons"] = Decisions
+	Limits = [S for S in Report["limitations"] if isinstance(S,str) and S.strip()]
+	if(Limits):
+		Result["limitations"] = Limits
+	return Result
 
 
 def remember_return(Store, P, Result):

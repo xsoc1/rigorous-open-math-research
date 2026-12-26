@@ -20,6 +20,10 @@ Windows 也可从解压目录使用 `mathdesk.cmd` (需 Python 启动器); 在 L
 
 [完整命令与数据格式](plugins/math-research-workflow/skills/math-research-workflow/references/harness.md) · [独审与封装](plugins/lean-verify/skills/lean-verify/references/v2-submission.md) · [工作流入口](agent/mathdesk/skills/mathdesk/SKILL.md)
 
+### 接续退修或复用其中一项
+
+`brief --project P --compact` 保留交接人和未解决条件. 用 `flow coverage --project P --claim T` 读本版 `returnNote` 的完整意见和已匹配的行号. 单列声明只选 `offers` 中的项, 按该项的 `needs` 逐个传给 `flow part --need`. 需要重新编译时用 `flow sources --project P --claim ID --output NEW` 取所选声明的同版源码和所需导入. 完整交付仍用整稿.
+
 ### 把一篇稿件交付给另一位研究者
 
 用 `mathdesk flow plan --project P --base origin/main` 比较已获取的主线. 选择一篇后用 `flow coverage` 看正文与 Lean 声明的对应. 需要另建交付分支时用 `flow stage`, 回传整篇审定稿时用 `flow pack`. 接收方在自己的项目中先用 `flow receive --project P --from 成果包.zip` 查看实际差异. 只有确认来源后才追加本次的 `--confirm TOKEN`. 同仓的同版原稿可随审定版核实. 预检中的 `reading.lake.command` 供在可信根工程复现, 需手动接入时改看 `reading.lake.reason`.

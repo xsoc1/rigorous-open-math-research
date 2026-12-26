@@ -3,6 +3,7 @@ import {flushSync} from "react-dom"
 import {ArrowUpRight,BookOpen,ChevronRight,Printer} from "lucide-react"
 import {Actions,Source,Survey,call,roles,stateNames} from "./model"
 import {Markdown} from "./read"
+import {Feedback} from "./feedback"
 import {Proposition} from "./links"
 import "./survey.css"
 
@@ -74,13 +75,13 @@ export function CheckQueue({api}:{api:Actions}){
 				<span><Claim api={api} id={item.id}/></span>
 				<strong>{item.action}</strong>
 				{back?.claim===item.id&&<details>
-					<summary>{back.verdict==="INCOMPLETE"?"查看待补材料":"查看退修意见摘要"}</summary>
-					<p>{back.reason}</p>
-					{proofs?.length===1&&<button className="link" onClick={()=>api.open(proofs[0].path)}>对照送审原稿 <ArrowUpRight/></button>}
+					<summary>{back.verdict==="INCOMPLETE"?"查看待补材料":"查看退修意见"}</summary>
+					<Feedback api={api} note={back}/>
+					{!back.findings?.length&&proofs?.length===1&&<button className="link" onClick={()=>api.open(proofs[0].path)}>对照送审原稿 <ArrowUpRight/></button>}
 				</details>}
 			</div>)}
 		</section>:back&&<div className="open-question"><small>{back.verdict==="INCOMPLETE"?"待补证":"需修改"} · 审阅意见</small>　<Claim api={api} id={back.claim}/>
-			<p>{back.reason}</p></div>}
+			<Feedback api={api} note={back}/></div>}
 		{now&&<details className="paper-row" open={!!now.inspect||!!now.next}>
 			<summary>本次复用核对 · {api.data.reading[now.focus]?.title||now.focus}</summary>
 			{chain&&<p>本次核对{chain.total>1?"本项及 "+(chain.total-1)+" 项前提":"本项"}：{totals}。</p>}

@@ -164,6 +164,131 @@ class FlowTests(unittest.TestCase):
 			with self.subTest(Name=Name),self.assertRaises(ValueError):
 				materials.material_path(Name)
 
+	def test_supplement_only_input_is_a_paper_requirement_not_a_theorem_premise(self):
+		from types import SimpleNamespace
+		from copy import deepcopy
+		P = dict(id="P",title="P",text="given",kind="lemma",needs=[],files=[dict(path="p.md",role="proof",sha256="a"*64)])
+		records.bind(P,{})
+		Link = dict(version=assets.version(P))
+		Main = dict(id="M",title="Main",kind="result",text="main",needs=[],files=[],formal=dict(root="G"))
+		Sheet = dict(review_index=3,catalog_goal="G",roots=dict(G=dict(premises={}),A=dict(premises={"P":Link})))
+		records.attach_paper_needs(Main,Sheet)
+		records.bind(Main,{"P":P})
+		self.assertEqual(Main["needs"],[])
+		self.assertEqual(Main["binding"]["parents"],{})
+		self.assertEqual(records.evidence_needs(Main),["P"])
+		self.assertEqual(records.paper_needs(Sheet,"A"),{})
+		self.assertFalse(records.drift(Main,{"P":P}))
+		self.assertTrue(records.drift(Main,{"P":dict(P,text="different")}))
+		View = SimpleNamespace(raw={"P":P},reason=lambda key:"",rows={"M":Main,"P":P})
+		self.assertEqual(assets.Library.closure(View,["M"],False),["M","P"])
+		self.assertEqual(exchange.dependencies(View,{"M":Main}),{"M","P"})
+		with self.assertRaisesRegex(ValueError,"缺少随附前提"):
+			exchange.check_inventory(dict(records={"M":deepcopy(Main)},roots=["M"]),{})
+
+	def test_import_recipe_is_literal_data_not_an_example(self):
+		Body = b'MODULES = ("Main/Entry", "Draft/Helper",)'
+		for Fake in [b'"""\n'+Body+b'\n"""',b'# '+Body,b'if ready:\n    '+Body,
+			Body+b'\n'+Body,b'MODULES = ("Main/Entry", f"{name}/Helper")',
+			b'MODULES = ("Main/Entry", "../Helper")',b'MODULES = probe()']:
+			self.assertEqual(materials.literal_modules(Fake),set())
+		self.assertEqual(materials.literal_modules(Body+b'\nraise RuntimeError()'),
+			{"research/results/Main/verification/Entry.lean","research/results/Draft/verification/Helper.lean"})
+
+	def test_legacy_import_requires_the_edition_not_a_loose_file(self):
+		from types import SimpleNamespace
+		Base = "research/results/Main/verification/"
+		Folder = self.Root/Base
+		Folder.mkdir(parents=True)
+		(Folder/"LEAN.json").write_text("{}")
+		Digest = records.state.file_hash(Folder/"LEAN.json")
+		(Folder/"Helper.lean").write_bytes(b"import Mathlib\n")
+		Draft = self.Root/"research/results/Draft/verification"
+		Draft.mkdir(parents=True)
+		(Draft/"Other.lean").write_text("unrelated")
+		(Draft/"Share.lean").write_text("declared import")
+		self.git("init","-q")
+		self.git("add","--","research/results")
+		self.git("commit","-qm","archived")
+		(Folder/"replay.py").write_text('MODULES = ("Main/Entry","Draft/Share",)\nraise RuntimeError()')
+		self.git("add","--",Base+"replay.py")
+		self.git("commit","-qm","add reproduction list for unchanged receipt")
+		Row = dict(files=[dict(role="build",path=Base+"LEAN.json",sha256=Digest)])
+		Group = materials.Collection.__new__(materials.Collection)
+		Group.root,Group.keys,Group.commit,Group.pins = self.Root,["M"],self.git("rev-parse","HEAD"),{}
+		Group.view = SimpleNamespace(rows={"M":Row})
+		Group.targets = {"M":dict(file="Entry.lean")}
+		Group.legacy_imports = []
+		Other = self.Root/"notes/Helper.lean"
+		Other.parent.mkdir(exist_ok=True)
+		Other.write_text("unreviewed")
+		with self.assertRaisesRegex(ValueError,"旧稿同版"):
+			Group.legacy_source(["notes/Helper.lean"],"Helper")
+		with self.assertRaisesRegex(ValueError,"旧稿同版"):
+			Group.legacy_source(["research/results/Draft/verification/Other.lean"],"Other")
+		Shared = "research/results/Draft/verification/Share.lean"
+		self.assertEqual(Group.legacy_source([Shared],"Share")[0],Shared)
+		File,Pin = Group.legacy_source([Base+"Helper.lean"],"Helper")
+		self.assertEqual(Pin,records.state.file_hash(self.Root/File))
+		(Folder/"Helper.lean").write_text("new source")
+		self.assertNotEqual(Pin,records.state.file_hash(self.Root/File))
+
+	def test_source_overlay_is_seeded_from_selected_declarations_only(self):
+		from types import SimpleNamespace
+		Folder = self.Root/"papers"
+		Folder.mkdir()
+		def source(Name, Body):
+			Pathname = Folder/Name
+			Pathname.write_text(Body,encoding="utf8")
+			return dict(path="papers/"+Name,sha256=records.state.file_hash(Pathname),role="lean",state="same")
+		Entry = source("Entry.lean","import Base\n")
+		Base = source("Base.lean","import Mathlib\n")
+		Other = source("Other.lean","import Sibling\n")
+		Notes = self.Root/"notes"
+		Notes.mkdir(exist_ok=True)
+		(Notes/"Base.lean").write_text("unrelated draft")
+		(Notes/"Sibling.lean").write_text("earlier draft")
+		Packet = dict(roots={"A":dict(source_sha256=Entry["sha256"],file="Entry.lean",declaration="A",
+			external_axioms=[],expected_type="True",source_inputs={"Entry.lean":Entry["sha256"],"Base.lean":Base["sha256"]})})
+		Seal = dict(source("LEAN.json",json.dumps(Packet)),role="build")
+		Claim = dict(id="A",title="A",text="True",files=[Entry,Seal],formal=dict(root="A"))
+		Paper = dict(files=[Entry,Base,Other,Seal])
+		View = SimpleNamespace(root=self.Root,tree={},rows={"A":Claim,"paper":Paper},
+			raw={"A":Claim,"paper":Paper},closure=lambda Keys,Parts:["A","paper"])
+		Info = materials.sources(View,["A"])
+		self.assertEqual(Info["paths"],["Base.lean","Entry.lean"])
+		self.assertEqual(Info["external"],["Mathlib"])
+		self.assertEqual(Info["imports"],["import Entry"])
+		Bad = self.Base/"no-output"
+		(Folder/"Base.lean").write_text("different version")
+		with self.assertRaisesRegex(ValueError,"原件已变化"):
+			materials.sources(View,["A"],Bad)
+		self.assertFalse(Bad.exists())
+
+	def test_checked_empty_set_is_not_a_missing_or_modified_premise_table(self):
+		Old = dict(roots={"A":dict(declaration="A")})
+		records.check_proof_index(Old,{})
+		Fact = dict(declaration="A",file="A.lean",source_sha256="c"*64,source_inputs={"A.lean":"c"*64},premises={})
+		Sheet = dict(roots={"A":Fact},review_index=3,catalog_goal="A",citations={},status="LEAN_STRICT")
+		def checked_path():
+			Blob = (json.dumps(Sheet,ensure_ascii=False,sort_keys=True,indent="\t")+"\n").encode()
+			return ".lean-verify/checks/"+records.state.digest(Blob)[:24]+".json"
+		Proof = dict(checked_paths=[checked_path()],claim_results=[dict(id="fact:A",verdict="APPROVED")])
+		records.check_proof_index(Sheet,Proof)
+		del Fact["premises"]
+		with self.assertRaises(ValueError):
+			records.check_proof_index(Sheet,Proof)
+		Fact["premises"] = {"P":dict(declaration="P",proof_use=["A","P"],source="P.lean",source_sha256="d"*64)}
+		Fact["source_inputs"]["P.lean"] = "d"*64
+		Proof["checked_paths"] = [checked_path()]
+		with self.assertRaises(ValueError):
+			records.check_proof_index(Sheet,Proof)
+		Proof["claim_results"].append(dict(id="premises:A",verdict="APPROVED"))
+		records.check_proof_index(Sheet,Proof)
+		Fact["premises"]["P"]["proof_use"] = ["Other","P"]
+		with self.assertRaises(ValueError):
+			records.check_proof_index(Sheet,Proof)
+
 	def test_module_inventory_follows_lean_imports_not_prose(self):
 		Text = "module\n/- import Comment /- nested -/ -/\npublic import Space.A -- B\nimport C D\nexample : True := by trivial"
 		self.assertEqual(list(materials.lean_imports(Text)),["Space.A","C","D"])

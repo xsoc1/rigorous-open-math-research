@@ -1,5 +1,9 @@
 # MathDesk
 
+## 0.9.6
+
+Check each lemma’s own premises, open returned findings at verified lines, and export only the selected Lean modules and their imports. Existing papers retain their original evidence.
+
 ## 0.9.5
 
 Inspect quantified conditions in the review appendix. Desk and CLI preserve the same scope checks and evidence for multi-file proofs.

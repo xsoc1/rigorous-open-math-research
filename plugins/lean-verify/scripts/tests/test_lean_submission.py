@@ -284,6 +284,45 @@ class SubmissionTests(unittest.TestCase):
 		with self.assertRaisesRegex(ValueError,"changed independent report"):
 			gate.desk_attachments(self.Root/"second",Data,self.Plan,Reports,review)
 
+	def test_auxiliary_links_stop_at_first_known_proof_per_branch(self):
+		Wire = gate.workflow()
+		Claims = [dict(id="Paper",needs=["P","Q"])]
+		for K in "PQR":
+			Claims.append(dict(id=K,formal=dict(declaration="Old."+K)))
+		Brief = dict(claims=Claims)
+		Roots = {K:dict(declaration="New."+K) for K in ["Paper","Lemma","Extra","Plain"]}
+		Bodies = {"New.Paper":["New.Lemma","Old.Q"],"New.Lemma":["wrapper"],
+			"wrapper":["Old.P"],"Old.P":["Old.R"],"Old.Q":["Old.R"],"New.Extra":["Old.R"],"New.Plain":[]}
+		Trace = {K:dict(bodies=Bodies) for K in Bodies}
+		def inspect():
+			return gate.part_inputs(Wire,Brief,"Paper",Roots,Trace)
+		self.assertEqual(inspect(),dict(Lemma=["P"],Extra=["R"],Plain=[]))
+		Claims[0]["needs"].append("R")
+		with self.assertRaisesRegex(ValueError,"not a direct"):
+			inspect()
+		Claims[0]["needs"].remove("R")
+		Claims[0]["needs"].remove("P")
+		with self.assertRaisesRegex(ValueError,"dependencies"):
+			inspect()
+		Claims[0]["needs"].append("P")
+		Claims.append(dict(id="Other",formal=dict(declaration="Old.R")))
+		with self.assertRaisesRegex(ValueError,"ambiguous"):
+			inspect()
+		Claims.pop()
+		del Bodies["New.Plain"]
+		with self.assertRaisesRegex(ValueError,"missing proof-term"):
+			inspect()
+
+	def test_module_set_excludes_unloaded_siblings_and_checks_loaded_file(self):
+		Fact = dict(declaration="X.t",file="X.lean",source_sha256="x")
+		Obj = str(self.Root/"lib"/"A.olean")
+		Trace = dict(inputs={"X.lean":"x","A.lean":"a","Other.lean":"unused"},
+			modules={"A":Obj},artifacts={"A":dict(path=Obj,sha256="loaded")},compiled={Obj:"loaded"})
+		self.assertEqual(gate.module_inputs(Fact,Trace),{"X.lean":"x","A.lean":"a"})
+		Trace["compiled"][Obj]="other"
+		with self.assertRaisesRegex(ValueError,"compiled module"):
+			gate.module_inputs(Fact,Trace)
+
 	def test_premise_requires_body_use_and_exact_compiled_source(self):
 		Pathname = str(self.Root/"lib/Old.olean")
 		F = dict(declaration="Old.bound",file="Old.lean",source_sha256="p",run_id="before")

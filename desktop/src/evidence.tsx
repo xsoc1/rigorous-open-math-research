@@ -37,25 +37,33 @@ function Record({item}:{item:Citation}){
 	</details>
 }
 
+function passages(locator:string){
+	const spans=locator.split(/\s*[,，;；]\s*/)
+	return spans.every(s=>/^L[1-9]\d{0,8}(?:[-–—]L?[1-9]\d{0,8})?$/.test(s))?spans:[locator]
+}
+
 function ProofList({api,row,revision}:Details){
 	const entries=row.check?.appendix?.coverage
 	const [expanded,show]=useState(false)
-	const [page,read]=useState<{text:string,path:string,locator:string,total:number,offset:number}>()
+	const [page,read]=useState<{text:string,path:string,locator:string,total:number,offset:number,range?:string,item:ProofEntry}>()
 	const [busy,setBusy]=useState(false)
 	const [error,fail]=useState("")
 	if(!entries?.length||row.check?.tier!=="lean")return null
 
-	async function open(item:ProofEntry){
-		const {path,locator,digest}=item
-		const line=/^L([1-9]\d*)\b/.exec(locator)?.[1]
+	async function open(item:ProofEntry, locator=item.locator){
+		const {path,digest}=item
+		const span=/^L([1-9]\d*)\b(?:[-–—]L?([1-9]\d*))?/.exec(locator)
+		const line=span?.[1],end=span?.[2]
 		setBusy(true);fail("")
 		try{
 			if(revision){
 				const url="https://github.com/"+revision.repo+"/blob/"+revision.head+"/"+path.split("/").map(encodeURIComponent).join("/")
-				await call(api.root,"source-url",{url:url+(line?"?plain=1#L"+line:"")})
+				await call(api.root,"source-url",{url:url+(line?"?plain=1#L"+line+(end?"-L"+end:""):"")})
 			}else{
 				const source=await call<{text:string,offset:number,total:number}>(api.root,"read",{path,proofDigest:digest,proofLine:Number(line||1)})
-				read({...source,path,locator})
+				const range=passages(item.locator).length>1&&end&&Number(end)>=Number(line)?
+					source.text.split(/\r?\n/).slice(0,Number(end)-Number(line)+1).join("\n"):undefined
+				read({...source,path,locator,range,item})
 			}
 		}catch(e){fail(String(e))}
 		finally{setBusy(false)}
@@ -65,7 +73,8 @@ function ProofList({api,row,revision}:Details){
 		{expanded&&entries.map((item,i)=><div className="proof-step" key={i}>
 			<div className="bar">
 				<strong>{item.current?"本命题":"同稿结论"}</strong>
-				<button disabled={busy} className="link" onClick={()=>open(item)}>{revision?"在 GitHub 查看":"阅读证明"} · {item.locator}{revision&&<ArrowUpRight/>}</button>
+				{passages(item.locator).map((loc,j)=><button key={j} disabled={busy} className="link" onClick={()=>open(item,loc)}>
+					{revision?"在 GitHub 查看":"阅读证明"} · {loc}{revision&&<ArrowUpRight/>}</button>)}
 			</div>
 			<Markdown text={item.statement}/>
 			{!!item.external.length&&<small>依赖外部公理：{item.external.join("、")}</small>}
@@ -73,7 +82,11 @@ function ProofList({api,row,revision}:Details){
 		{error&&<p className="bad" role="alert">{error}</p>}
 		{page&&createPortal(<Modal wide title={"证明 · "+page.locator} close={()=>read(undefined)}>
 			<div className="proof-section">
-				{markdown_path(page.path)?<Markdown text={page.text} path={page.path}/>:<pre>{page.text}</pre>}
+				{passages(page.item.locator).length>1&&<div className="inline">{passages(page.item.locator).map((loc,j)=>
+					<button key={j} className="link" disabled={busy||loc===page.locator} onClick={()=>open(page.item,loc)}>{loc}</button>)}</div>}
+				{error&&<p className="bad" role="alert">{error}</p>}
+				{markdown_path(page.path)?<Markdown text={page.range??page.text} path={page.path}/>:<pre>{page.range??page.text}</pre>}
+				{page.range!==undefined&&page.range.length<page.text.length&&<button className="link" onClick={()=>read({...page,range:undefined})}>展开后文</button>}
 				{page.total-page.offset>64000&&<p>本段已达显示上限，完整证明见项目材料。</p>}
 			</div>
 		</Modal>,document.body)}

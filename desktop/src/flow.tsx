@@ -27,9 +27,9 @@ type Detail = Envelope & {
 	token?:string,paths?:string[],diff?:{path:string,add:string,remove:string}[],records?:RecordInfo[],claims?:string[],
 	account?:{account:string,private:boolean},repository?:string,branch?:string,body?:string,base?:string,
 	source?:{repository?:string,commit?:string},sections?:string[],downstream?:string[],
-	reading?:{articles:number,lake?:LakeInfo,survey?:string[],totals?:{before:{articles:number,declarations:number},after:{articles:number,declarations:number}}},selection?:{required:string[],changes:{type:string,path?:string,missing?:string[]}[],imports:Record<string,string>},
+	reading?:{articles:number,lake?:LakeInfo,survey?:string[],totals?:{before:{articles:number,declarations:number},after:{articles:number,declarations:number}}},selection?:{legacyImports?:string[],required:string[],changes:{type:string,path?:string,missing?:string[]}[],imports:Record<string,string>},
 	checks?:{ok:boolean,issues:{category:string,message?:string,reason?:string,path?:string}[]},
-	attachment?:{url:string},pull?:{url:string,number:number},file?:string,directory?:string,
+	legacyImports?:string[],attachment?:{url:string},pull?:{url:string,number:number},file?:string,directory?:string,
 	links?:{declaration:string,id?:string}[],offers?:{owner:string,declaration:string}[]
 }
 const confirmText:Partial<Record<Operation,string>>={publish:"推送并创建草稿 PR",share:"上传成果包",stage:"选择存放位置并生成分支",receive:"确认来源，接入本项目",register:"登记为新版本",borrow:"按此版本引入",part:"登记分项"}
@@ -40,6 +40,7 @@ function Scope({api,info:d}:{api:Actions,info:Detail}){
 	const url=d.attachment?.url||d.pull?.url
 	const unresolved=d.selection?.changes.filter(x=>["deferred","reference"].includes(x.type))
 	const local=d.directory||d.file
+	const historical=d.legacyImports||d.selection?.legacyImports
 	const lake=d.reading?.lake
 	return <>
 		{completed[d.status]&&<p className="flow-ok"><CheckCircle2/>{completed[d.status]}</p>}
@@ -49,6 +50,7 @@ function Scope({api,info:d}:{api:Actions,info:Detail}){
 		{local&&<p className="flow-path">{local}</p>}
 		{d.directory&&d.operation==="stage"&&<p>变更已暂存。可从新目录比较差异并继续提交，原研究分支保持不变。</p>}
 		{d.operation==="sources"&&<p>请用目标项目的 Lean 环境编译这些源码，再核对新证明是否真的调用了相应声明。</p>}
+		{!!historical?.length&&<p className="alert">以下源码来自旧稿对应的 Git 版本，未单独核验，请对照原库后重新编译：{historical.join("、")}</p>}
 		{d.source?.repository&&<p>来源：{d.source.repository}　{d.source.commit?.slice(0,10)}</p>}
 		{d.account&&<p><strong>{d.account.account}</strong> → {d.repository}（{d.account.private?"私有":"公开"}）<br/>新分支：{d.branch}</p>}
 		{d.operation==="share"&&d.status==="preview"&&<p>将原件上传到独立附件分支，生成可交给合作者的链接。能访问该仓库的人都能下载。</p>}

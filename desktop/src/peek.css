@@ -52,3 +52,8 @@
 .sheet .result-side .relation{font-size:14px}
 @media(max-width:1000px){header .search{font-size:0;gap:0}header .search kbd{display:none}}
 @media(max-width:770px){.manuscript .sheet{display:block;overflow:auto}.sheet .result-side{border-left:none;border-top:1px solid var(--rule)}}
+
+.manuscript .sheet.reading-only{grid-template-columns:minmax(0,1fr)}
+.reading-only .readbody{width:100%;margin:0 auto;max-width:900px}
+.manuscript-nav .action{flex-shrink:0;white-space:nowrap}
+@media(max-width:770px){.manuscript-nav{flex-wrap:wrap;gap:6px 14px}.manuscript-nav strong{flex:1 1 55%}}

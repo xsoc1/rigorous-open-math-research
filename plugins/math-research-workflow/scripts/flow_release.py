@@ -24,6 +24,22 @@ from flow_materials import Collection
 from flow_exchange import proposal, commit_additions, token
 
 
+def new_handoffs(View):
+	"""Handoffs are append-only working notes, never additional delivery candidates."""
+	if(not View.base):
+		return {}
+	import math_harness
+	try:
+		New = [P for P in math_harness.ledger(View.root).values()
+			if P.relative_to(View.root).as_posix() not in View.tree]
+		if(not New):
+			return {}
+		Last = math_harness.load_entry(New[-1])["note"]
+		return dict(count=len(New),topic=Last["topic"],actor=Last.get("actor",""))
+	except (OSError,ValueError,KeyError,TypeError,AttributeError):
+		return dict(warning="交接记录不完整，请核对工作树中的接续记录。")
+
+
 def plan(View, Repo="", Detailed=None):
 	"""Read the actual review queue; build only metadata, not a second release ledger."""
 	Rows = list(View.rows.values())
@@ -62,6 +78,8 @@ def plan(View, Repo="", Detailed=None):
 		Entry = dict(id=K,title=Row["title"],state="blocked" if Reason else A["state"],reason=Reason or A["action"],
 			blocked=A["blocked"],uses=A["uses"],migrations=A.get("migrations",{}),successor=A.get("successor"))
 		Entry.update({Field:A[Field] for Field in ("local","listed","missing","conflicts","invalid","return","packet") if Field in A})
+		if("return" in Entry):
+			Entry["return"] = {K:V for K,V in Entry["return"].items() if K not in ("findings","reasons","limitations")}
 		Groups.append(Entry)
 	for K in Changed:
 		if(K not in Covered and parts(View.rows[K],View.rows) and all(I["id"]!=K for I in Groups)):
@@ -69,7 +87,7 @@ def plan(View, Repo="", Detailed=None):
 	Groups.sort(key=lambda I:(0 if "claims" in I else 2 if I["state"]=="history" else 1,
 		len(I.get("claims",[])),I["title"]))
 	return dict(base=View.base,mode="modules" if View.modular else "ledger",groups=Groups,
-		registered=len(Keys),changed=len(Changed),ready=sum(1 for I in Groups if I["state"]=="candidate"),
+		handoffs=new_handoffs(View),registered=len(Keys),changed=len(Changed),ready=sum(1 for I in Groups if I["state"]=="candidate"),
 		conflicts=Queue["conflicts"],unlisted=Queue["unlisted"],invalid=Queue["invalid"])
 
 

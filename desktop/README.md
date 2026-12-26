@@ -1,6 +1,6 @@
-# MathDesk 0.9.5 · Windows 数学研究台
+# MathDesk 0.9.6 · Windows 数学研究台
 
-**[下载 MathDesk 0.9.5 · Windows x64](https://github.com/xsoc1/rigorous-open-math-research/releases/download/mathdesk-v0.9.5/MathDesk.exe)** · [0.9.5 版本说明](https://github.com/xsoc1/rigorous-open-math-research/releases/tag/mathdesk-v0.9.5) · 仅供个人研究学习使用.
+**[下载 MathDesk 0.9.6 · Windows x64](https://github.com/xsoc1/rigorous-open-math-research/releases/download/mathdesk-v0.9.6/MathDesk.exe)** · [0.9.6 版本说明](https://github.com/xsoc1/rigorous-open-math-research/releases/tag/mathdesk-v0.9.6) · 仅供个人研究学习使用.
 
 直接运行这一个文件, 即可离线阅读内置示例或打开已有项目. 从 0.8.5 或更早版本升级时, 先右键托盘图标选 **退出 MathDesk**, 再用下载的 EXE 替换原文件. 从 0.8.6 起, 可在软件内更新到后续正式版.
 
@@ -37,7 +37,7 @@
 
 ## 单文件版的命令行
 
-不打开窗口时, 直接给 EXE 指定命令. 图形界面只在双击或提供一个现有目录的绝对路径时打开. 原来的 `--cli` 和 `--plugin-root` 都保留. 若机器不需要图形程序, 可用 [MathDesk-CLI.zip](https://github.com/xsoc1/rigorous-open-math-research/releases/download/mathdesk-v0.9.5/MathDesk-CLI.zip) 里的 `python -I -B -X utf8 cli/mathdesk.py` 替换下面的 `.\MathDesk.exe`. 两种入口共用项目读取、交付和核验逻辑.
+不打开窗口时, 直接给 EXE 指定命令. 图形界面只在双击或提供一个现有目录的绝对路径时打开. 原来的 `--cli` 和 `--plugin-root` 都保留. 若机器不需要图形程序, 可用 [MathDesk-CLI.zip](https://github.com/xsoc1/rigorous-open-math-research/releases/download/mathdesk-v0.9.6/MathDesk-CLI.zip) 里的 `python -I -B -X utf8 cli/mathdesk.py` 替换下面的 `.\MathDesk.exe`. 两种入口共用项目读取、交付和核验逻辑.
 
 在放置 `MathDesk.exe` 的目录打开 PowerShell. 将示例中的项目路径换成实际目录. 管道让 PowerShell 等待命令完成并显示结果:
 
@@ -57,16 +57,18 @@
 
 首次启动将版本文件释放到 `%LOCALAPPDATA%\MathDesk\bin`, 更新后的公开资料在同级 `public` 目录. 本地项目和独立工作区不会随 EXE 复制. 使用 Windows 10/11 x64 的 WebView2 和 .NET Framework 4.8. 自带隔离 Python、PyYAML 和备用 MinGit; 优先用现有 Git. GitHub 操作另需用户授权的 gh, 编译证明另需相应版本 Lean/Lake. 运行程序不需要安装 Node 或 Rust.
 
-[项目许可及适用范围](https://github.com/xsoc1/rigorous-open-math-research/tree/mathdesk-v0.9.5#许可与来源)见仓库首页. 程序包同时附带 LICENSE 和 LICENSE-LEGACY-MIT. 第三方组件保留原许可, 见随包 third-party.txt、runtime/LICENSE.txt 及 git/LICENSE.txt. [MinGit 上游和源码](https://github.com/git-for-windows/git/releases/tag/v2.56.1.windows.2)与[构建脚本](https://github.com/git-for-windows/build-extra). 研究地图移植自 [math-notes 的绘图实现](https://github.com/xsoc1/math-notes/blob/46e9960/.github/pages/graph.js), 只使用当前项目的命题与实际登记的关系.
+[项目许可及适用范围](https://github.com/xsoc1/rigorous-open-math-research/tree/mathdesk-v0.9.6#许可与来源)见仓库首页. 程序包同时附带 LICENSE 和 LICENSE-LEGACY-MIT. 第三方组件保留原许可, 见随包 third-party.txt、runtime/LICENSE.txt 及 git/LICENSE.txt. [MinGit 上游和源码](https://github.com/git-for-windows/git/releases/tag/v2.56.1.windows.2)与[构建脚本](https://github.com/git-for-windows/build-extra). 研究地图移植自 [math-notes 的绘图实现](https://github.com/xsoc1/math-notes/blob/46e9960/.github/pages/graph.js), 只使用当前项目的命题与实际登记的关系.
 
 ## 按整稿交付
 
 有一篇稿件已经通过整篇核验, 但同一研究分支还有未完成的证明? 打开 **交付核对 → 交付批次**, 选择本地已有的主线版本. 从一篇稿件的“核对范围”读起, 看哪些分项随稿提交、哪些前提在主线已有同版原件. “修订影响”可以追到引用这些结论的文章.
 
+- **按意见修稿**. “Lean 已核对 3/3 · 整篇退修 1 处”表示三个目标均已核验, 但整稿还不能交付. 打开“查看详情”, 点文件名和行号查看送审版本的上下文, 展开“查看理由与原文”读完整意见. 只有能和本地登记原件逐字对上的位置才可跳转. 原件变动时先核对版本.
+- **单列引理**. 展开整篇范围, 选择已单独核对前提的声明, 输入短题名并预览. 工作台沿用该声明的真实前提. 老稿和已登记引理仍可读、可引用; 未核过分项前提的旧稿如需新增引用入口, 须先按原件重新送审封装.
 - **准备 PR**. 先在研究分支保存所引的历史版本. 用“预检本地分支”核对文件增量、复现表、研究地图、综述和交付检查. 在项目之外选一个目录, 程序会新建独立的 Git 检出并暂存本批差异. 同版且布局兼容的 Lake 工程会在候选中补齐模块. 点“复制命令”, 在可信检出的根目录复现; 预检不代为运行代码. 已连接 GitHub 时, 也可直接点“准备草稿 PR”, 核对账号、仓库可见性、新分支和正文再确认. 如果主线已变, 先取得新版再预览. 不会切换研究目录里的分支或自动合并.
 - **回传成果**. 协调者在原稿的“查看详情”选取 `seal --desk` 生成的 `registration.json`, 核对差异再登记. 从整稿导出成果包, 或生成固定提交的回传链接. 上传的附件对该仓库所有读者可见. 接收方在“接收成果”选择 ZIP 或粘贴链接, 核实发送人和原稿后另存审定版. 同仓合作者若收到与原稿完全同版的审定稿, 可以只接入正式成果, 不必合并对方的工作分支. 本地已有不同原稿时先核对原件. 重复接入不会产生副本. 单份审稿报告仍走“审阅与讨论”.
-- **复用原件**. 在“资产检索 → 命题与复用”选择来源项目, 展开版本历史和完整陈述. “引入当前项目”保留来源和版本. “导出同版源码”供本地重新编译. 阅读线索、未证的桥接步骤或另一版报告不能替代新证明. 已有核验清单时, 在“交付批次 → 分析 Lean 调用”核对直接前提.
-- **查一项证明**. 原来的复核交接、组装和逐项材料在“逐项核对”. “导出研究稿”只供阅读, 不等同于审定成果包.
+- **复用原件**. 在“资产检索 → 命题与复用”选择来源项目, 展开版本历史和完整陈述. “引入当前项目”保留来源和版本. “导出同版源码”只提取所选入口和导入所需的本地源码. 交付整稿仍保留全部材料. 阅读线索、未证的桥接步骤或另一版报告不能替代新证明. 已有核验清单时, 在“交付批次 → 分析 Lean 调用”核对直接前提.
+- **查一项证明**. 在“复核附录 → 核验对照”按行号切换多段证明, 需要更多上下文可展开后文. 阅读时可收起侧栏. 交接、组装和逐项材料在“逐项核对”. “导出研究稿”只供阅读, 不等同于审定成果包.
 
 [无界面操作和机器接口](../plugins/math-research-workflow/skills/math-research-workflow/references/result-flow.md)使用相同的预检与确认条件. 既有的 `state/claims.json` 和按篇分目录项目都可直接打开.
 

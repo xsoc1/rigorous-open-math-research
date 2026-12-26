@@ -94,7 +94,7 @@ def dependencies(View, Additions):
 		if(Key not in Additions):
 			ensure(not View.reason(Key),Key+" · "+View.reason(Key))
 		Used.add(Key)
-		Todo.extend(Index[Key].get("needs",[]))
+		Todo.extend(records.evidence_needs(Index[Key]))
 	return Used
 
 
@@ -211,7 +211,7 @@ def check_inventory(P, Blobs):
 	while(Pending):
 		Key = Pending.pop()
 		ensure(Key in Have,"缺少随附前提："+Key)
-		for K in [*Have[Key].get("needs",[]),*parts(Have[Key],Have)]:
+		for K in [*records.evidence_needs(Have[Key]),*parts(Have[Key],Have)]:
 			if(K not in Required):
 				Pending.append(K)
 				Required.add(K)
@@ -274,6 +274,7 @@ def draft_projection(Row, Key):
 		return None
 	Draft = dict(Row,id=Key,files=Files)
 	del Draft["formal"]
+	Draft.pop("paper_needs",None)
 	return records.signature(Draft)
 
 
@@ -294,7 +295,7 @@ def resolve_context(View, Manifest):
 					continue
 				ensure(SameRepo and Link["type"]=="corrects" and isinstance(Sig,str)
 					and draft_projection(R,Key)==Sig and not local(View.root,modules.RESULTS+Key).exists(),
-					"缺少相同上下文："+Key)
+					"缺少相同上下文："+Key+"。请先同步"+records.LINKS[Link["type"]][0]+"所指的同版原件。")
 				R["links"].remove(Link)
 				R.setdefault("history_links",[]).append(dict(Link,sameProof=True,version=Sig))
 
@@ -326,7 +327,11 @@ def receive(View, Raw):
 def published_part(View, Key, RootId, Title, Parents, As=None):
 	"""Expose an already approved fact as an independently citeable part, without forging new evidence."""
 	ensure(Key in View.eligible and not View.reason(Key),"请选择有效的整篇核验记录")
-	ensure(any(I["root"]==RootId for I in coverage(View,Key)["offers"]),"没有该分项的完整同版核验与独审范围，或已登记")
+	Scope = coverage(View,Key)
+	ensure(not any(I["root"]==RootId and I["status"]=="covered" and not I["id"] and
+		not I["premisesChecked"] for I in Scope["entries"]),
+		"旧版未逐项核对前提。可继续引用整篇；如需拆出此项，请用原件重新送审并封装。")
+	ensure(any(I["root"]==RootId for I in Scope["offers"]),"没有该分项的完整同版核验与独审范围，或已登记")
 	Parent = View.raw[Key]
 	F = seal_file(Parent)
 	P = review.parse(review.read(local(View.root,F["path"])))
@@ -356,7 +361,7 @@ def published_part(View, Key, RootId, Title, Parents, As=None):
 		Files.append(Item)
 	ensure(isinstance(Title,str) and Title.strip() and len(Title)<240,"为分项填写简短题名")
 	ensure(isinstance(Parents,list) and len(set(Parents))==len(Parents),"核实分项的实际直接前提")
-	Witnessed = Fact.get("premises",{})
+	Witnessed = Fact["premises"]
 	ensure(set(Witnessed)==set(Parents),"分项只能列出逐项核实的直接前提；同稿其他声明不是调用证据")
 	for K in Parents:
 		ensure(K in View.eligible and not View.reason(K) and K!=Key and
@@ -447,6 +452,7 @@ def registration(View, Pathname, Key, As=None):
 			Relocated[New[:38]+"-"+fingerprint([Group,K])[:12]] = Meta
 		Row["research"][Group] = Relocated
 	Row.pop("materials",None)
+	records.attach_paper_needs(Row,Packet)
 	records.bind(Row,View.raw)
 	Proof = next(F["path"] for F in Files if F["role"]=="proof")
 	import posixpath
