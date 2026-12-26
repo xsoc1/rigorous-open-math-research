@@ -151,6 +151,26 @@ Proof \cite[Thm.2]{b}
 			check()
 		self.Row["formal"].update(root="b",declaration="B",assumptions={})
 		self.assertEqual(check(),"strict")
+		Packet["declarations"][1]["quantifiers"] = dict(total=2,exists=["Q1"],premises=["Q1"])
+		Blind = Blobs[Packet["readback"]+"-two/report.json"]
+		Blind["claim_results"].append(dict(id="2",verdict="APPROVED",
+			scope_roles=dict(exists=["Q1"],premises=["Q1"])))
+		with self.assertRaises(ValueError):
+			check()
+		Decision = dict(id="scope:B",verdict="APPROVED")
+		Blobs[Packet["review"]+"-one/report.json"]["claim_results"].append(Decision)
+		with self.assertRaises(ValueError):
+			check()
+		Decision["reason"] = "The existential is inside the antecedent."
+		self.assertEqual(check(),"strict")
+		Marks = Packet["declarations"][1].pop("quantifiers")
+		with self.assertRaises(ValueError):
+			check()
+		Packet["declarations"][1]["quantifiers"] = Marks
+		Blind["claim_results"][-1]["scope_roles"]["premises"] = []
+		with self.assertRaises(ValueError):
+			check()
+		Blind["claim_results"][-1]["scope_roles"]["premises"] = ["Q1"]
 		Files[0]["sha256"]="8"*64
 		with self.assertRaises(ValueError):
 			check()

@@ -159,8 +159,17 @@ proof, receipt or assumption differs, resolve that difference before dispatch.
 An import alone or a handwritten summary does not prove use. Other projects
 can continue using a standalone plan.
 
-For a paper using prior results, the current `delivery --prepare` also
-requests a small comparison index (`review_index: 1`). Use it to resolve
+New catalog plans use `review_index: 2`. The blind input keeps the full
+verified type. For a statement with marked quantified premises or branches,
+`scope_outline` indexes its kernel binders and relation operands. Treat the
+outline as navigation: head names omit arguments. Read the whole type.
+The reader identifies existential blocks and complete antecedents separately.
+A different reviewer must also compare the mathematical objects and scope in
+each conclusion. See the [reply format](../../../../manage-math-research-program/skills/manage-math-research-program/references/v2-review.md#scope-checks).
+
+The comparison includes the staged file map and the matching registered
+source of indirect modules compiled here. It does not search unrelated
+checkouts or copy a local library. Use the index to resolve
 staged proof locations against the catalog by digest and locator. Trace
 each application from the consuming theorem to the prior declaration.
 Compare the loaded module with the output of the indicated build:
@@ -192,7 +201,10 @@ even if the project contains similarly named files. No approval is automatic.
 When revising prose, use a fresh preparation directory. An existing witnessed
 blind readback is offered in `matching_readbacks` only when the new blind
 packet has the same identity and passes the original reader checks. Pass
-the selected bundle explicitly via `--readback`. The new comparison must
+the selected bundle explicitly via `--readback`. When an earlier plan is selected,
+a byte-identical public definition keeps its original blind input path.
+Both copies are checked. Changed definitions get a new blind input.
+The new comparison must
 still match every manuscript input. Use `mathdesk flow register` with a
 `seal --desk` directory's `registration.json` to preview a separate registered
 version. It will not replace the earlier draft or grant it the new verdict.

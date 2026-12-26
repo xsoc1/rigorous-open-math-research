@@ -157,6 +157,8 @@ def plan(Root, Rows, Keys, Checked=None, *, Catalog=None, Notes=None, Tips=None,
 			Item["return"] = Notes[Key]
 		if(State in review_handoff.PHASES and Key in Tips):
 			Item["packet"] = Tips[Key]["packet"]
+			if(State=="receipt" and Tips[Key].get("issue")=="quantifier_scope"):
+				Item["action"] = "盲读的量词范围未通过核对，请保留原回复，另请独立审阅人重读冻结声明"
 		if(Problems or Unbound or Clash):
 			Item.update(unbound=sorted(Unbound),missing=Missing,invalid=Problems,conflicts=Clash)
 		if(Checked and Key not in Eligible):
@@ -288,7 +290,7 @@ def previous_inputs(Root, Row, Selected, Plan):
 	return dict(facts=Facts,batches=Plan["batches"],citations=Plan.get("citations",{}))
 
 
-def prepare(Root, Row, Out, Options):
+def prepare(Root, Row, Out, Options, Prior=None):
 	"""Write a new private stage in the evidence project. No dispatch, approval or network."""
 	Work = Root.parent
 	ensure(Work!=Work.parent and Out.is_relative_to(Work) and not Out.is_relative_to(Root)
@@ -303,8 +305,7 @@ def prepare(Root, Row, Out, Options):
 	Stage = Out/"draft"
 	Spec = dict(stage=Stage.relative_to(Work).as_posix(),brief="brief.json",catalog=Root.name,
 		author_ids=list(dict.fromkeys(Row["author_ids"]+Authors)),proofs=Draft["proofs"],batches=Batches)
-	if(Row.get("needs")):
-		Spec["review_index"] = 1
+	Spec["review_index"] = 2
 	if(Options.get("citations")):
 		Spec["citations"] = Options["citations"]
 	for Name in Batches:
@@ -338,6 +339,14 @@ def prepare(Root, Row, Out, Options):
 	for Key,Name in (("definitions","review/definitions.txt"),("references","review/references.md")):
 		if(Key in Options):
 			add(Name,review.read(local(Work,Options[Key])))
+	# Preserve the actual blind input path across prose-only revisions. The
+	# comparison still covers the new staged definition as well as the new text.
+	Terms = "review/definitions.txt"
+	if(Prior and Terms in Files):
+		Origin = Prior.get("definition_origin",Prior["stage"]+"/"+Terms)
+		Previous = local(Work,Origin)
+		if(Origin.endswith("/draft/"+Terms) and Previous.is_file() and review.read(Previous)==Files[Terms]):
+			Spec["definition_origin"] = Origin
 	import tempfile
 	Out.parent.mkdir(parents=True,exist_ok=True)
 	with tempfile.TemporaryDirectory(dir=Out.parent) as Tmp:
@@ -377,10 +386,12 @@ def run(Root, Args):
 		Row = next(R for R in Rows if R["id"]==Args.claim)
 		Options = parse(review.read(Args.input,1_000_000)) if Args.input else {}
 		Prior = isinstance(Options,dict) and {"stage","brief","batches","proofs","catalog","author_ids"}<=Options.keys()
-		# Rebuild a pre-index comparison with the verified consumer evidence. Not a new decision.
-		Upgrade = Prior and Row.get("needs") and "review_index" not in Options and Item["state"] in ("supply","revise")
+		# Only re-use machine inputs from the selected earlier plan. New review evidence
+		# changes the packet, never the decision on the earlier version.
+		Upgrade = Prior and Options.get("review_index",0) in (0,1) and Item["state"] in ("supply","revise","receipt")
 		ensure(Item["state"] in ("prepare","checked") or Prior and Item["state"]=="retry" or Upgrade,
 			Item["action"]+": "+Args.claim)
+		Selected = Options if Prior else None
 		if(Prior):
 			Options = previous_inputs(Root,Row,Args.input,Options)
 			Report["reuse"] = "仅沿用所选机器输入。重验清单后核对盲读，另做本版整篇比对。"
@@ -399,7 +410,7 @@ def run(Root, Args):
 					and Pathname.is_relative_to(Root.parent) and not Pathname.is_relative_to(Root)):
 					Refs.append(Pathname.relative_to(Root.parent).as_posix())
 			Options["batches"] = list(dict.fromkeys(Refs))
-		Report["submission"] = prepare(Root,Row,Args.prepare.resolve(),Options)
+		Report["submission"] = prepare(Root,Row,Args.prepare.resolve(),Options,Selected)
 	if(Args.base):
 		Report["base"] = Delta["base"]
 		if(not Delta["ok"]):

@@ -270,6 +270,28 @@ class PortableReview(unittest.TestCase):
 		with self.assertRaisesRegex(ValueError,"变更"):
 			wire.frozen(Source)
 
+	def test_frozen_quantified_packet_keeps_the_scope_checks_in_both_transports(self):
+		Tools = DESK.parent/"plugins/manage-math-research-program/skills/manage-math-research-program/scripts"
+		with patch.object(sys,"path",[str(Tools),*sys.path]):
+			import research_review as manage
+		(self.Root/"shape.json").write_text("[]")
+		Claim = dict(id="T",declaration="test",scope=["∧",["→",["∃",0,1],2],["∀",0,3]])
+		Task = manage.create_packet(self.Root,dict(kind="formal-readback",author_ids=["author-context"],
+			claims=[Claim],inputs=[dict(path="shape.json",role="formal-statement")]))
+		P,Files = wire.frozen(self.Root/Task["packet"])
+		P,Files = wire.unpack(wire.archive(P,Files))
+		Prompt = wire.prompt(P,Files)
+		self.assertIn("scope_roles",Prompt)
+		self.assertNotIn("author-context",Prompt)
+		self.R.update(packet_sha256=wire.identity(P),checked_paths=["shape.json"],readback="One conditional and one universal conclusion.")
+		self.R["claim_results"][0].update(id="T",scope_roles=dict(exists=["Q1"],premises=[]))
+		with self.assertRaisesRegex(ValueError,"quantifier scope mismatch"):
+			wire.report_for(P,self.raw().encode())
+		self.R["claim_results"][0]["scope_roles"]["premises"] = ["Q1"]
+		Saved = wire.report_for(P,self.raw().encode())
+		self.assertEqual(Saved["claim_results"][0]["scope_roles"],dict(exists=["Q1"],premises=["Q1"]))
+		manage.check_report(manage.read_json(self.Root/Task["packet"]),Task["packet_sha256"],Saved)
+
 	def test_hardened_transport(self):
 		P,Files = wire.prepare(self.Root,["T1"])
 		Files[next(iter(Files))] = b"changed"

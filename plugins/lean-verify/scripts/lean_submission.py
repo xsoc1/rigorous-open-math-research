@@ -16,7 +16,7 @@ from lean_runtime import hash_bytes, workflow_scripts
 from verify_lean_project import ALLOWED_AXIOMS
 
 
-def checked_target(PathName, IsCitation, Trace=None):
+def checked_target(PathName, IsCitation, Trace=None, Scopes=None):
 	"""The strict verifier leaves external axioms open even after a submission passes."""
 	Run = {}
 	Check = recheck_manifest(PathName, Capture=Run)
@@ -47,6 +47,11 @@ def checked_target(PathName, IsCitation, Trace=None):
 	Formal = {K: Target[K] for K in ("declaration", "kind", "actual_type", "universes", "axioms",
 		"semantic_sha256", "environment_sha256", "type_sha256")}
 	Formal["lean_version"] = Run["environment"]["lean_version"]
+	if(Scopes is not None):
+		from lean_scope import logical_view
+		View = logical_view(Target["type_expression"],Scopes["describe"])
+		if(View):
+			Scopes["views"][Name] = View
 	Root = Path(Run["project_root"]).resolve()
 	Scope = (Root, Run["evidence"]["input_sha256"], Target["module"], Target["environment_sha256"])
 	Receipt = dict(declaration=Name, manifest_sha256=Check["manifest_sha256"],
@@ -170,7 +175,55 @@ def import_link(Project, Target, Trace, Root, Evidence=None):
 		use="direct" if Name in Here["bodies"][Target] else "via-proof")
 
 
-def link_premises(Project, Plan, Goal, Roots, Trace, Include):
+def source_index(Wire, Root, Rows, Row, Evidence, Include, Staged):
+	"""Index the consuming build and only its bound project sources. No filesystem search."""
+	ByHash = {}
+	for Name,Digest in Staged.items():
+		ByHash.setdefault(Digest,[]).append(Name)
+	Files,Modules = [],{}
+	for F in Row["files"]:
+		if(F["role"] not in ("lean","source","proof")):
+			continue
+		Digest = F.get("sha256")
+		if(Digest in ByHash):
+			Files.append(dict(catalog=F["path"],stage=ByHash[Digest],
+				role=F["role"],locator=F["locator"],sha256=Digest))
+
+	Inputs = Evidence["inputs"]
+	for Name,Digest in Inputs.items():
+		if(not Name.endswith(".lean")):
+			continue
+		Module = ".".join(Path(Name).with_suffix("").parts)
+		Info = dict(source_sha256=Digest,stage=ByHash.get(Digest,[]))
+		Artifact = Evidence["artifacts"].get(Module)
+		if(Artifact and Evidence["modules"].get(Module)==Artifact["path"]):
+			Info["loaded_olean_sha256"] = Artifact["sha256"]
+			Compiled = Evidence["compiled"].get(str(Path(Artifact["path"])))
+			if(Compiled):
+				Info["compiled_olean_sha256"] = Compiled
+		Modules[Name] = Info
+
+	# An indirect import is an input to this compilation, not another submitted
+	# assertion. Attach only already registered, reviewed sources of the same version.
+	for Key in Row["closure"]:
+		Parent = Rows.get(Key)
+		if(not Parent or Parent.get("issues") or Parent["check"]["tier"]!="lean"):
+			continue
+		for F in Parent["files"]:
+			if(F["role"]!="lean" or F.get("state")!="same"):
+				continue
+			Name = F["path"].split("/verification/",1)[-1]
+			Info = Modules.get(Name)
+			if(not Info or Info.get("catalog") or Info["source_sha256"]!=F["sha256"]):
+				continue
+			Source = Wire.local(Root,Wire.attachment(F["path"]))
+			require(Source.stat().st_size<=8_000_000,"supporting source too large: "+F["path"])
+			Include(Source,"prerequisite lean",F["sha256"])
+			Info.update(catalog=F["path"],locator=F["locator"])
+	return dict(material=Files,modules=Modules)
+
+
+def link_premises(Project, Plan, Goal, Roots, Trace, Include, Staged):
 	Wire = workflow()
 	Root,Data = catalogue(Project,Plan,Wire)
 	Index = {R["id"]:R for R in Wire.results.checked_rows(Root,Data,Goal)}
@@ -207,7 +260,7 @@ def link_premises(Project, Plan, Goal, Roots, Trace, Include):
 		Packet = Wire.parse(attach(Build))
 		Fact = Packet["roots"][Spec["root"]]
 		Link = import_link(Project,Target["declaration"],Trace,Fact,
-			Builds.setdefault(K,{}) if Plan.get("review_index")==1 else None)
+			Builds.setdefault(K,{}) if Plan.get("review_index") in (1,2) else None)
 		Anchors = []
 		for F in Parent["files"]:
 			if(F["role"] in ("proof","axioms","source") or
@@ -220,7 +273,7 @@ def link_premises(Project, Plan, Goal, Roots, Trace, Include):
 			receipt=Build["path"],receipt_sha256=Build["sha256"],run_id=Fact["run_id"],**Link)
 		Authors.extend(A for A in Parent.get("author_ids",[]) if A not in Authors)
 	Map = None
-	if(Builds):
+	if(Builds or Plan.get("review_index")==2):
 		# A single frozen proof may be named relative to two roots. Resolve by digest AND locator.
 		Aliases = []
 		for File in Row["files"]:
@@ -234,6 +287,8 @@ def link_premises(Project, Plan, Goal, Roots, Trace, Include):
 		Consumer = {K:Target[K] for K in ("declaration","run_id","manifest_sha256",
 			"input_snapshot_sha256","environment_sha256","file","source_sha256")}
 		Map = dict(consumer=Consumer,imports=Builds,proofs=Aliases,stage=Plan["stage"],catalog=Plan["catalog"])
+		if(Plan.get("review_index")==2):
+			Map.update(source_index(Wire,Root,Index,Row,Trace[Target["declaration"]],Include,Staged))
 	return Premises,Authors,Map
 
 
@@ -324,8 +379,14 @@ def prepare_inputs(Project, PlanFile, Review, Preview=False):
 			all(not Value.startswith("@") or fragment(Value)!=Terms for Node in [Brief,*Facts]
 				for Key in ("body","statement","references","result","idea","routes","decision")
 				if (Value:=Node.get(Key,"").strip())), "blind definitions cannot contain the paper")
-		if(Stage[Terms] not in Definitions):
-			Definitions.append(Stage[Terms])
+		Origin = Stage[Terms]
+		if(Plan.get("review_index")==2 and "definition_origin" in Plan):
+			Origin = Plan["definition_origin"]
+			require(isinstance(Origin,str) and Origin.endswith("/draft/review/definitions.txt"),
+				"expected an earlier staged definition")
+			include(Origin,"definitions",Files[Stage[Terms]]["sha256"])
+		if(Origin not in Definitions):
+			Definitions.append(Origin)
 	for Name in Shared:
 		Raw = include(Stage[Name], "submitted material")
 		require(0 < len(Raw) <= 8_000_000 and Raw.decode("utf-8-sig").strip() and b"\0" not in Raw,
@@ -363,7 +424,7 @@ def prepare_inputs(Project, PlanFile, Review, Preview=False):
 			for Role in ("confirmation","search"):
 				require(include(Item[Role], Role).strip(), Key + ": empty " + Role)
 		Sources = {Name:include(Name,"definitions").decode("utf-8-sig") for Name in Definitions}
-		SharedText = Sources.get(Stage.get(Terms))
+		SharedText = include(Stage[Terms],"definitions").decode("utf-8-sig") if Terms in Stage else None
 		if(any(Text!=SharedText for Text in Sources.values())):
 			Attention.append(dict(path=Plan["stage"],question=
 				"有盲读定义未随稿交付. 允许转交的定义请放到稿件的 review/definitions.txt, 对照原文放到 review/references.md."))
@@ -392,10 +453,11 @@ def prepare_inputs(Project, PlanFile, Review, Preview=False):
 		Runs = [dict(manifest=str(Review.bound_path(Project, Name))) for Name in RunPaths]
 		Before = batch_evidence_snapshot(Runs)
 		Snapshots = {}
+	Scopes = dict(describe=Review.describe_scope,views={}) if Plan.get("review_index")==2 else None
 	def inspect(Manifest, IsCitation, Goal=False):
 		PathName = Review.bound_path(Project, Manifest)
-		Extra = [Trace] if "catalog" in Plan and Goal else []
-		View, Scope, Record, Source, Inputs, RunDir = checked_target(PathName, IsCitation, *Extra)
+		Collect = Trace if "catalog" in Plan and Goal else None
+		View, Scope, Record, Source, Inputs, RunDir = checked_target(PathName, IsCitation, Collect, Scopes)
 		Isolation = (Record.get("contract") or {}).get("isolation")
 		if(Isolation):
 			from lean_develop import check_absent
@@ -412,6 +474,10 @@ def prepare_inputs(Project, PlanFile, Review, Preview=False):
 		Names.add(View["declaration"])
 		Formal.append(View)
 		include(Source, "Lean source", Record["source_sha256"])
+		if(Scopes and Goal and "lean-toolchain" in Inputs):
+			Tool = Scope[0]/"lean-toolchain"
+			if(re.fullmatch(rb"leanprover/lean4:v[0-9]+\.[0-9]+\.[0-9]+(?:-rc[0-9]+)?",Tool.read_bytes().strip())):
+				include(Tool, "verified toolchain", Inputs["lean-toolchain"])
 		include(RunDir / "input-snapshot.json", "verified inputs and expected statement", Record["input_snapshot_sha256"])
 		LeanFiles.update(Digest for PathName, Digest in Inputs.items() if PathName.endswith(".lean"))
 		return Scope, Record
@@ -472,11 +538,26 @@ def prepare_inputs(Project, PlanFile, Review, Preview=False):
 		Lib.immutable_write(Lib.inside(Project, PathName), Raw)
 		include(PathName, Role, hash_bytes(Raw))
 		return Files[PathName]
-	BlindInputs.append(sheet(Formal, "formal-statement"))
+	BlindClaims,Readings = [],[]
+	for I,F in enumerate(Formal,1):
+		Name = F["declaration"]
+		Check = dict(id=str(I),declaration=Name)
+		if(Scopes and Name in Scopes["views"]):
+			Check["scope"],Outline = Scopes["views"][Name]
+			F = dict(F,scope_outline=Outline)
+			Claims.append(dict(id="scope:"+Name,verification="formal",statement=
+				"Compare the blind reading with each marked quantifier in the full kernel type. "
+				"Check quantified antecedents, separate conclusions and the actual objects compared "
+				"in each arm, including any changes of set or predicate. Correct scope_roles do not "
+				"certify the prose. Reject a mistranslation even if the submitted proof is correct."))
+		BlindClaims.append(Check)
+		Readings.append(F)
+	BlindInputs.append(sheet(Readings,"formal-statement"))
 	Authors = Plan["author_ids"]
 	if("catalog" in Plan):
 		Goal = Brief["goal"]
-		Links,Authors,ReviewIndex = link_premises(Project,Plan,Goal,Roots,Trace,include)
+		Staged = {N:Files[P]["sha256"] for N,P in Stage.items()}
+		Links,Authors,ReviewIndex = link_premises(Project,Plan,Goal,Roots,Trace,include,Staged)
 		if(ReviewIndex):
 			sheet(ReviewIndex,"verified consumer build and proof locations")
 		Roots[Goal]["premises"] = Links
@@ -496,7 +577,7 @@ def prepare_inputs(Project, PlanFile, Review, Preview=False):
 				"and the module and proof dependencies of this run. Reject a changed source or scope. "
 				"Premises are existing results, not additional claims of this submission."))
 	Blind = dict(kind="formal-readback", author_ids=Authors, inputs=BlindInputs,
-		claims=[dict(id=str(I), declaration=V["declaration"]) for I, V in enumerate(Formal, 1)])
+		claims=BlindClaims)
 	Summary = dict(roots=Roots, citations=External, status="LEAN_WITH_EXTERNAL_AXIOMS" if External else "LEAN_STRICT")
 	if(Shared):
 		Summary["review_sources"] = Shared
@@ -682,6 +763,13 @@ def run_gate(Args, Review):
 	require(session(Audit)!=session(Reader), "separate reviewers required")
 	if(any(R["reviewer_id"].startswith("external:") for R in (Reader,Audit))):
 		Summary["review_trust"] = dict(readback=Reader["trust"],review=Audit["trust"])
+	# Carry the checked positions to receiving projects; the human reading and
+	# the independent comparison remain separate, indispensable records.
+	Decisions = {C["id"]:C for C in Reader["claims"]}
+	for Check,Decl in zip(Blind["claims"],Formal):
+		if("scope" in Check):
+			_,Marks = Review.describe_scope(Check["scope"])
+			Decl["quantifiers"] = dict(total=len(Marks),**Decisions[Check["id"]]["scope_roles"])
 	Summary.update(schema="lean-submission/v1", declarations=Formal,
 		readback=Reader["packet_sha256"], review=Audit["packet_sha256"],
 		reviewers=[Reader["reviewer_id"], Audit["reviewer_id"]], trust=Audit["trust"],

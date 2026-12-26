@@ -36,6 +36,37 @@ class SubmissionTests(unittest.TestCase):
 		(self.Root / "stage/brief.json").write_text(json.dumps(self.Brief))
 		return gate.prepare_inputs(self.Root, "plan", review)
 
+	def test_verified_scope_distinguishes_existence_from_a_quantified_premise(self):
+		from lean_scope import logical_view
+		# (∃ x, P x) → Q vs. ∃ x, (P x → Q), displayed as the two arms of a conjunction.
+		N = [["const",[S,[]]] for S in ["T","P","Q","Exists","And"]]
+		N += [["bvar",0],["app",1,5],["app",3,0],["lam","default",0,6],["app",7,8],
+			["forall","default",9,2],["forall","default",6,2],["lam","default",0,11],
+			["app",7,12],["app",4,10],["app",14,13]]
+		Term = dict(encoding="lean-expr-dag-v2",nodes=N,root=15)
+		Tree,Text = logical_view(Term,review.describe_scope)
+		self.assertEqual(review.describe_scope(Tree)[1],["some_if","some_case"])
+		self.assertIn("(Q1:∃ T#0. P#6) → Q#2",Text)
+		self.assertIn("(Q2:∃ T#0. (P#6 → Q#2))",Text)
+		self.assertIsNone(logical_view(dict(Term,root=11),review.describe_scope))
+		# The body uses the outer variable through a second binding.
+		N += [["bvar",1],["app",1,16],["forall","default",0,17],
+			["forall","default",0,18],["forall","default",19,2]]
+		Tree,Text = logical_view(dict(Term,root=20),review.describe_scope)
+		self.assertEqual(review.describe_scope(Tree)[1],["all_if"])
+		self.assertIn("Q1:∀",Text)
+
+	def test_scope_index_distinguishes_subjects_of_the_same_cardinality(self):
+		from lean_scope import logical_view
+		N = [["const",[S,[]]] for S in ["Eq","And","Set.encard","S","T","N","U"]]
+		N += [["app",2,3],["app",2,4],["app",0,7],["app",9,5],["app",0,8],["app",11,5],
+			["bvar",0],["forall","default",6,13]]
+		N += [["app",1,10],["app",15,12],["forall","default",14,16]]
+		Tree,Text = logical_view(dict(encoding="lean-expr-dag-v2",nodes=N,root=17),review.describe_scope)
+		self.assertIn("Set.encard/S",Text)
+		self.assertIn("Set.encard/T",Text)
+		self.assertEqual(review.describe_scope(Tree)[1],["all_if"])
+
 	def test_projection_conventions_for_tree_and_dag(self):
 		C = ["const", ["x", []]]
 		for Value in (["projection", "Prod", 0, C], {"nodes": [C, ["projection", "Prod", 0, 0]]}):
@@ -116,6 +147,26 @@ class SubmissionTests(unittest.TestCase):
 			with self.assertRaisesRegex(ValueError,"blind definitions"):
 				self.prepare()
 
+	def test_prose_revision_keeps_exact_definition_path_only_for_identical_bytes(self):
+		Name = "first/draft/review/definitions.txt"
+		Current = "stage/review/definitions.txt"
+		for PathName in (Name,Current):
+			Path = self.Root/PathName
+			Path.parent.mkdir(parents=True)
+			Path.write_bytes(b"def point := Nat")
+		self.Plan.update(review_index=2,definition_origin=Name)
+		with patch.object(gate,"checked_target",side_effect=self.stub):
+			Blind,_,Inputs,Staged,*_ = self.prepare()
+		self.assertEqual([I["path"] for I in Blind["inputs"] if I["role"]=="definitions"],[Name])
+		self.assertIn(Current,Staged.values())
+		self.assertEqual(Inputs[Name]["sha256"],Inputs[Current]["sha256"])
+		(self.Root/Current).write_bytes(b"def point := Int")
+		with self.assertRaisesRegex(ValueError,"input changed"):
+			self.prepare()
+		self.Plan["definition_origin"] = "stage/review/references.md"
+		with self.assertRaisesRegex(ValueError,"earlier staged definition"):
+			self.prepare()
+
 	def test_missing_fragments_and_unstaged_evidence(self):
 		for Fields in (dict(body="@missing.tex"), dict(evidence=["../source"])):
 			with self.assertRaises(ValueError):
@@ -155,7 +206,7 @@ class SubmissionTests(unittest.TestCase):
 			with self.assertRaises(ValueError):
 				self.target([Hole])
 
-	def stub(self, File, Citation):
+	def stub(self, File, Citation, Trace=None, Scopes=None):
 		Name = "Ext" if Citation else "Result"
 		Source = self.Root / "Main.lean"
 		Digest = gate.hash_bytes(Source.read_bytes())

@@ -1,5 +1,9 @@
 # Release history
 
+## 2.5.4 · MathDesk 0.9.5 (2026-12-26)
+
+Check marked quantifier roles at intake and replay. External schemas now list valid file and claim IDs. Preserve earlier packets and native prompts.
+
 ## 2.5.3 (2026-12-26)
 
 Supply an attachment-only reviewer prompt and the receipt route. Distinguish the scope of a blind readback from a missing required check. Keep incomplete or contradictory replies out of verified results.

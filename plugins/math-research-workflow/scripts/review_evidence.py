@@ -162,6 +162,8 @@ def proof_sheet(Row, Packet, Reports, *, WithKeys=False):
 	"""Show the exact statements from this manuscript, not independent grades for other claims."""
 	if(Row["formal"]["coverage"]!="full"):
 		return []
+	from result_record import check_quantifiers
+	check_quantifiers(Packet["declarations"],Reports)
 	Proofs = {F["sha256"]:F["path"] for F in Row["files"] if F["role"]=="proof" and F["state"]=="same"}
 	Lean = {F["sha256"] for F in Row["files"] if F["role"]=="lean" and F["state"]=="same"}
 	Votes = {K:{V["id"] for V in R["claim_results"] if V["verdict"]=="APPROVED"} for K,R in Reports.items()}
@@ -213,6 +215,11 @@ def formal(Row, Packet, File, Out, Read):
 				Row["check"][Flag] = (Root.get(Key)==Row[Key]
 					and any(V["id"]==Key+":"+Spec["root"] and V["verdict"]=="APPROVED"
 						for V in Reports["review"]["claim_results"]))
+		if("quantifiers" in Decl and Row["check"]["code"] in ("strict","external")):
+			Marks = Decl["quantifiers"]
+			Reason = next(C["reason"] for C in Reports["review"]["claim_results"] if C["id"]=="scope:"+Spec["declaration"])
+			Out["quantifiers"] = dict(total=Marks["total"],exists=len(Marks["exists"]),
+				premises=len(Marks["premises"]),reason=Reason)
 		Sheet = proof_sheet(Row, Packet, Reports)
 		if(Sheet):
 			Out["coverage"] = Sheet
@@ -352,6 +359,8 @@ def appendix(Info):
 		Lines.append("复核仅作局部或历史依据。")
 	if(A["local"]):
 		Lines.append("以下是作者的本机编译记录，未经独立 Lean 复核。")
+	if(Q:=A.get("quantifiers")):
+		Lines.extend(["#### 量词与条件",f"独立比对 {Q['total']} 处量词范围，其中 {Q['premises']} 处整体作前提。",Q["reason"]])
 	if(A.get("coverage")):
 		Lines.append("#### 同稿核验对照")
 		for Step in A["coverage"]:

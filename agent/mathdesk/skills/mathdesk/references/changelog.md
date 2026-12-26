@@ -1,5 +1,9 @@
 # MathDesk
 
+## 0.9.5
+
+Inspect quantified conditions in the review appendix. Desk and CLI preserve the same scope checks and evidence for multi-file proofs.
+
 ## 0.9.4
 
 Hand off an unchanged paper across branches without exchanging private drafts. Route external reports by phase and preview reproducible Lake targets in eligible projects.

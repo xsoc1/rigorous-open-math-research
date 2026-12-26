@@ -1,5 +1,9 @@
 # Release history
 
+## 2.35.0 · MathDesk 0.9.5 (2026-12-26)
+
+Derive a binder outline from the actual kernel expression and index the sources compiled for this submission. Full types and original checks remain mandatory.
+
 ## 2.34.0 · MathDesk 0.9.4 (2026-12-26)
 
 Include a compact map of registered proofs, proof-term paths and actual consumer builds in new comparisons that use prior results. Report the right receiver for blind statements. A matched but malformed comparison can be reconciled without counting it as a review or an author failure.

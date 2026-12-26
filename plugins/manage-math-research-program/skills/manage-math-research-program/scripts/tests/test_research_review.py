@@ -79,6 +79,33 @@ class ReviewReceiptTests(unittest.TestCase):
 		Paper["inputs"]["other.json"] = dict(role="coverage plan")
 		self.assertEqual(review.receiver(Paper)["tool"],"reviewer")
 
+	def test_scope_roles_gate_only_marked_fresh_readbacks(self):
+		Spec = dict(kind="formal-readback",author_ids=[self.Author],
+			inputs=[dict(path="types.json",role="formal-statement")],
+			claims=[dict(id="1",declaration="T",scope=["∧",["→",["∃",0,1],2],["∀",0,3]])])
+		(self.Project/"types.json").write_text("[]")
+		self.Packet = review.create_packet(self.Project,Spec)
+		self.Spawn["arguments"]["message"] = self.Packet["prompt"]
+		Task = review.attachment_request(self.Project,self.Project/self.Packet["packet"])
+		self.assertIn("scope_roles",self.Packet["prompt"])
+		self.assertIn("scope_roles",Task["output_schema"]["properties"]["claim_results"]["items"]["required"])
+		Report = dict(packet_sha256=self.Packet["packet_sha256"],verdict="APPROVED",
+			checked_paths=["types.json"],findings=[],limitations=[],readback="The two arms have distinct scopes.",
+			claim_results=[dict(id="1",verdict="APPROVED",reason="The existential is a hypothesis in the first arm.")])
+		for Roles in (None,dict(exists=["Q1"],premises=[]),dict(exists=["Q2"],premises=["Q1"]),
+			dict(exists=["Q1","Q1"],premises=["Q1"])):
+			if(Roles is not None):
+				Report["claim_results"][0]["scope_roles"] = Roles
+			with self.assertRaisesRegex(review.InvalidReport,"quantifier scope") as Blocked:
+				self.complete(Report)
+			self.assertEqual(Blocked.exception.notice["issue"],"quantifier_scope")
+		Report["claim_results"][0]["scope_roles"] = dict(exists=["Q1"],premises=["Q1"])
+		Dispatch,_,Receipt = self.complete(Report)
+		self.assertEqual(Receipt,review.verify_review_bundle(self.Project,Dispatch["bundle"]))
+		with self.assertRaises(ValueError):
+			review.validate_obligations("formal-readback",[self.Author],[dict(Spec["claims"][0],scope=["author text"])])
+		self.assertNotIn("scope_roles",review.external_schema("formal-readback")["properties"]["claim_results"]["items"]["required"])
+
 	def test_line_totals_come_from_frozen_bytes_and_do_not_change_inputs(self):
 		(self.Project/"proof.md").write_bytes(b"one\r\n\r\nthree\r\n")
 		Result = review.create_packet(self.Project,self.Spec)

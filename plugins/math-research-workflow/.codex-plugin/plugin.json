@@ -1,6 +1,6 @@
 {
   "name": "math-research-workflow",
-  "version": "2.34.0",
+  "version": "2.35.0",
   "description": "A lightweight mathematics research harness for surveys, evidence, handoffs and verified submissions. Use the skill, JSON CLI or optional MCP tools.",
   "author": {
     "name": "xsoc1"

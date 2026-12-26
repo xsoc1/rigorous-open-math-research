@@ -3,7 +3,7 @@ import { invoke } from "@tauri-apps/api/core"
 export type Material = {path:string, role:string, state:string, locator:string}
 export type Citation = {title:string,locator:string,path:string,source:string,url:string,detail:string}
 export type ProofEntry={statement:string,locator:string,path:string,digest:string,current:boolean,external:string[]}
-export type Appendix = {coverage?:ProofEntry[],reviews:Citation[],limits:string[],reports:Citation[],sources:Citation[],runs:Citation[],
+export type Appendix = {quantifiers?:{total:number,exists:number,premises:number,reason:string},coverage?:ProofEntry[],reviews:Citation[],limits:string[],reports:Citation[],sources:Citation[],runs:Citation[],
 	standard:Record<string,string>,axioms:Record<string,Citation>,missing:string[],local:boolean}
 type Reference={id:string,text:string}
 export type Reduction={goal:Reference,conditions:Reference[],example?:Reference}

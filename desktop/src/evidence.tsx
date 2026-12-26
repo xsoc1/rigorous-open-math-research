@@ -94,6 +94,11 @@ function Appendix({row,api,revision}:Details){
 		<h4>复核依据</h4>
 		{!a.reviews.length&&!a.reports.length&&<p>尚无与本版命题对应的独立复核结论。</p>}
 		{!!a.reviews.length&&!info.natural&&!expired&&<p>下列意见只覆盖部分论证，尚不能确认整项通过。</p>}
+		{a.quantifiers&&!expired&&<details className="opinion">
+			<summary>量词与条件 <small>已比对 {a.quantifiers.total} 处</small></summary>
+			<p>其中有 {a.quantifiers.exists} 处存在量词，{a.quantifiers.premises} 处量词句整体作为前提。两者可重叠。</p>
+			<p className="quotation">{a.quantifiers.reason}</p>
+		</details>}
 		{[...a.reviews,...a.reports].map((item,i)=><Record key={i} item={item}/>)}
 		{!!a.limits.length&&<details className="opinion"><summary>审阅范围与限制</summary>
 			{a.limits.map((line,i)=><p key={i} className="quotation">{line}</p>)}</details>}

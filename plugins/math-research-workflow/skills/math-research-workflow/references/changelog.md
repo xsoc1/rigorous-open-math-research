@@ -1,5 +1,9 @@
 # Release history
 
+## 2.35.0 · MathDesk 0.9.5 (2026-12-26)
+
+Prepare scope-aware catalog packets. Retain quantified conditions in portable reviews and validate both decisions when reusing the sealed result.
+
 ## 2.34.0 · MathDesk 0.9.4 (2026-12-26)
 
 Recover an exact same-repository draft link from sealed material and preserve its history on return. Keep unresolved replies visible without letting delayed reports replace the active review. Request verified build details when comparing a new paper with direct premises. Add compatible Lake library entries and build instructions only to the isolated delivery branch.

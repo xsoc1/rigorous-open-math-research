@@ -129,6 +129,25 @@ def report_file(Files, Role, Token):
 	return Evidence
 
 
+def check_quantifiers(Declarations, Reports):
+	"""One sealed manuscript can cover multiple roots. Check both reports for all marked types."""
+	Checks = [C for C in Reports["review"]["claim_results"] if C["id"].startswith("scope:")]
+	Marked = {"scope:"+D["declaration"] for D in Declarations if "quantifiers" in D}
+	check(len(Checks)==len(Marked) and {C["id"] for C in Checks}==Marked)
+	check(all(C["verdict"]=="APPROVED" and isinstance(C.get("reason"),str) and C["reason"].strip() for C in Checks))
+	Readings = Reports["readback"]["claim_results"]
+	for I,D in enumerate(Declarations,1):
+		if("quantifiers" not in D):
+			continue
+		[Vote] = [V for V in Readings if V["id"]==str(I)]
+		Marks = D["quantifiers"]
+		check(type(Marks["total"]) is int and 1<=Marks["total"]<=384)
+		check(Vote["verdict"]=="APPROVED" and Vote["scope_roles"]=={K:Marks[K] for K in ("exists","premises")})
+		Ids = {"Q"+str(J+1) for J in range(Marks["total"])}
+		for K in ("exists","premises"):
+			check(isinstance(Marks[K],list) and len(Marks[K])==len(set(Marks[K])) and set(Marks[K])<=Ids)
+
+
 def receipt(Row, Read):
 	"""Check an already sealed lean-submission/v1 packet, not a local build log."""
 	Spec = Row["formal"]
@@ -174,12 +193,12 @@ def receipt(Row, Read):
 	check(any(F["role"]=="lean" and F["sha256"]==Packet["files"][File]
 		and Path(F["path"]).name==Path(File).name for F in Files))
 	check(Packet["review"]!=Packet["readback"] and len(set(Packet["reviewers"]))==2)
-	Reviewers = set()
+	Reviewers,Reports = set(),{}
 	for Role in ("readback","review"):
 		Token = Packet[Role]
 		state.require_hash(Token)
 		Evidence = report_file(Files,Role,Token)
-		Report = Read(Evidence)
+		Reports[Role] = Report = Read(Evidence)
 		check(Report["packet_sha256"]==Token and Report["verdict"]=="APPROVED" and Report["claim_results"]
 			and all(R["verdict"]=="APPROVED" for R in Report["claim_results"]))
 		Reviewers.add(Path(Evidence["path"]).parent.name[65:])
@@ -190,6 +209,7 @@ def receipt(Row, Read):
 			check(ExpectedIds<={R["id"] for R in Report["claim_results"]})
 		else:
 			check(Report["readback"].strip())
+	check_quantifiers(Packet["declarations"],Reports)
 	Expected = {("ext-"+state.digest(A.casefold().encode("utf8")) if A.startswith("external:") else
 		"task-"+state.digest(A.encode("utf8")) if A.startswith("/") else A) for A in Packet["reviewers"]}
 	check(len(Expected)==2 and Reviewers==Expected)

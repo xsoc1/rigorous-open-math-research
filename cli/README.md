@@ -16,7 +16,7 @@ Windows 也可从解压目录使用 `mathdesk.cmd` (需 Python 启动器); 在 L
 - 用 `mathdesk guide` 读取简短入口. 按需查 `guide workflow`、`guide methods`、`guide assets`、`guide lean` 或 `guide writing --project P`. 路径按各自文件的目录解析. 跟随原题, 语言偏好不能改变验证规则.
 - 用 `mathdesk intake --project P --query "关键词"` 读取同一份前沿资料, 核查原文后再引用. 只有获准联网时才用 `--refresh`. 用 `mathdesk snapshot --project P --survey --reviews` 查阅工作台使用的命题、路线和核验信息, `catalogue --project P` 查看完整目录.
 - `mathdesk record --project P --input handoff.json` 记录有意义的进展. 用 `mathdesk delivery --project P --claim ID` 查缺口. `mathdesk result P --evidence ID` 查看依据及范围. 组装候选和作者核验不授予证明等级.
-- `mathdesk submission --project W --plan review/plan.json prepare` 核对整篇. W 是包含计划及隔离检出的工作目录. 命令已绑定随包的审阅工具, 无需 `--review-tools`. 用 `reviewer` 留存实际派发及盲读返回; 使用 `submission` 接收另一人的比对结果, 两份通过后才可 `seal --desk`. 外部会话用 `mathdesk reviewer --project W inputs --packet PACKET` 读取附件编号和 `receiver`. 不自己批准或自动合并.
+- `mathdesk submission --project W --plan review/plan.json prepare` 核对整篇. W 是包含计划及隔离检出的工作目录. 命令已绑定随包的审阅工具, 无需 `--review-tools`. 用 `reviewer` 留存实际派发及盲读返回; 使用 `submission` 接收另一人的比对结果, 两份通过后才可 `seal --desk`. 外部会话用 `mathdesk reviewer --project W inputs --packet PACKET` 读取附件编号、输出格式和 `receiver`. 对带量词标记的声明, 逐项填写[两组作用域](plugins/manage-math-research-program/skills/manage-math-research-program/references/v2-review.md#scope-checks); 仍须提交完整盲读. 保留原始返回, 不手工修补回执. 不自己批准或自动合并.
 
 [完整命令与数据格式](plugins/math-research-workflow/skills/math-research-workflow/references/harness.md) · [独审与封装](plugins/lean-verify/skills/lean-verify/references/v2-submission.md) · [工作流入口](agent/mathdesk/skills/mathdesk/SKILL.md)
 

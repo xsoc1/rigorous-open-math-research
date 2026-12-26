@@ -76,7 +76,7 @@ def hints(Root, Rows):
 	return Out
 
 
-def remember(Project, Plan, Key, Packet, Phase, Previous=None, Reviewer=None):
+def remember(Project, Plan, Key, Packet, Phase, Previous=None, Reviewer=None, Issue=None):
 	"""Advance a local cursor only for the version actually being reviewed."""
 	if("catalog" not in Plan):
 		return
@@ -92,6 +92,8 @@ def remember(Project, Plan, Key, Packet, Phase, Previous=None, Reviewer=None):
 	Tip = dict(claim=Key,version=Version,packet=Packet,phase=Phase)
 	if(Reviewer):
 		Tip["reviewer"] = Reviewer
+	if(Phase=="receipt" and Issue=="quantifier_scope"):
+		Tip["issue"] = Issue
 	with state.writer_lock(local(Root,FOLDER+"/lock")):
 		Old = pointer(Root,Row)
 		if(Previous and Old!=Previous):
@@ -159,7 +161,8 @@ def reviewer_event(Project, Action, Result, PacketPath):
 		Phase = "compare" if Result["kind"]=="formal-readback" else "seal"
 	else:
 		Phase = "supply" if Result["verdict"]=="INCOMPLETE" else "revise"
-	remember(Project,Link,Key,Packet,Phase,Now,Result.get("reviewer_id") if Action=="dispatch" else None)
+	remember(Project,Link,Key,Packet,Phase,Now,
+		Reviewer=Result.get("reviewer_id") if Action=="dispatch" else None,Issue=Result.get("issue"))
 
 
 def notify(Project, Action, Result, PacketPath=None):

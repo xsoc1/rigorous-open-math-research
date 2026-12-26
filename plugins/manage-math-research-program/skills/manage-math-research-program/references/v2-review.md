@@ -12,7 +12,31 @@ For a fresh external session, send `external_prompt` and every verified
 snapshot labelled with its short ID and original path. A host supporting
 structured output can supply the returned `output_schema`. It only constrains
 the shape; it does not verify the report. Keep the original response intact.
-Use the native prompt unchanged for native dispatch.
+Use the native prompt unchanged for native dispatch. For long attachments, put
+the external request after the complete, clearly delimited frozen inputs.
+
+<a id="scope-checks"></a>
+### Scope checks
+
+Only marked blind packets require `scope_roles` in the relevant
+`claim_results` entries. Use the Q labels in each declaration’s
+`scope_outline` and verify each one against the complete type. For example,
+if Q1 marks the whole existential antecedent of an implication, and Q2 marks
+a universal conjunct, the check is:
+
+~~~json
+{"scope_roles":{"exists":["Q1"],"premises":["Q1"]}}
+~~~
+
+`exists` lists blocks starting with ∃. `premises` lists whole antecedents:
+a quantified block containing an arrow is not necessarily an antecedent.
+Use bare labels once per list, and empty lists when appropriate. A block
+may occur in both lists. A correct map cannot establish that the translation
+uses the right object, so always supply the full natural-language readback.
+The second reviewer checks it against the verified type and the manuscript.
+A mismatch requires a new reading; never replace a reviewer’s words.
+
+### Receipt and dispatch
 
 The reviewer may return
 `checked_refs` instead of `checked_paths`, never both. List only examined files;

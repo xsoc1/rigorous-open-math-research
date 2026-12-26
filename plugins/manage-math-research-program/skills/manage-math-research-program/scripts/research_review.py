@@ -14,6 +14,7 @@ from pathlib import Path, PurePosixPath
 import re
 
 import research_library as library
+from review_scope import ScopeMismatch, check_roles, describe_scope
 
 
 TRUST = "COORDINATOR_ATTESTED_TOOL_TRANSCRIPT"
@@ -51,6 +52,24 @@ def bound_path(project, Value):
 	return PathValue
 
 
+def scope_instructions(Claims):
+	if(not any("scope" in C for C in Claims)):
+		return ""
+	Index = {}
+	for C in Claims:
+		if("scope" in C):
+			Slots = {}
+			describe_scope(C["scope"],Questions=Slots)
+			Index[C["id"]] = Slots
+	return ("\nRead the full type, using scope_outline to locate nested binders. "
+		"Numbers after # identify kernel nodes. {left | right} lists operand heads along final arguments, not full terms. Check which objects are compared. Translate in natural language, "
+		"with each antecedent and conclusion distinct. In each claim_results item give scope_roles "
+		"as two lists of bare IDs such as Q1. In exists list the ∃ blocks. In premises list blocks "
+		"whose DIRECT parent is → (the whole block is its antecedent). Exclude children of ∧, ∨, ↔ "
+		"even when there is an arrow inside. Lists may overlap or be empty. No placeholders. "
+		"Marked quantifiers by claim: "+json.dumps(Index,ensure_ascii=False))
+
+
 def validate_obligations(Kind, Authors, Claims):
 	if(Kind not in ("mathematics", "formal-readback")):
 		raise ValueError("kind must be mathematics or formal-readback")
@@ -69,9 +88,11 @@ def validate_obligations(Kind, Authors, Claims):
 			raise ValueError("duplicate claim id")
 		Ids.add(Id)
 		if(Kind == "formal-readback"):
-			if(set(Claim) != {"id", "declaration"}):
-				raise ValueError("blind readback claims contain only id and declaration, never author intent")
-			required_text(Claim["declaration"], "declaration")
+			if(set(Claim)-{"id","declaration","scope"}):
+				raise ValueError("blind readback claims allow only id, declaration and a kernel outline")
+			required_text(Claim.get("declaration"), "declaration")
+			if("scope" in Claim and not describe_scope(Claim["scope"])[1]):
+				raise ValueError("no marked quantifiers in outline")
 		else:
 			required_text(Claim.get("statement"), "claim statement")
 			if(Claim.get("verification") not in ("analytic", "formal", "exact-computation", "numerical", "software")):
@@ -113,10 +134,10 @@ def create_packet(project, Spec):
 		library.immutable_write(Folder / "packet.json", RawPacket)
 	check_packet(Project, Folder / "packet.json")
 	return dict(packet=library.relative(Project, Folder / "packet.json"), packet_sha256=Hash,
-		prompt=reviewer_prompt(Folder / "packet.json"))
+		prompt=reviewer_prompt(Folder / "packet.json",Packet))
 
 
-def reviewer_prompt(PacketPath):
+def reviewer_prompt(PacketPath, Packet=None):
 	return (
 		"Act as a fresh, stateless verification subagent. Read only the frozen packet and its "
 		"listed input snapshots at " + str(Path(PacketPath).resolve()) + ". "
@@ -134,6 +155,7 @@ def reviewer_prompt(PacketPath):
 		"remaining actionable problems in the requested current claims, not already corrected historical errors), "
 		"limitations (list), and readback (text, required for formal-readback). APPROVED means only "
 		"that the requested review passed within its declared scope; it does not assert complete formalization."
+		+(scope_instructions(Packet["claims"]) if Packet and Packet["kind"]=="formal-readback" else "")
 	)
 
 
@@ -191,7 +213,7 @@ def check_spawn(PacketPath, Packet, Spawn):
 	Arguments, Result = Spawn.get("arguments", {}), Spawn.get("result", {})
 	if(not isinstance(Arguments, dict) or not isinstance(Result, dict)):
 		raise ValueError("invalid spawn arguments or result")
-	if(Arguments.get("message") != reviewer_prompt(PacketPath) or "items" in Arguments):
+	if(Arguments.get("message") != reviewer_prompt(PacketPath, Packet) or "items" in Arguments):
 		raise ValueError("dispatch does not match the frozen minimal review prompt")
 	if(Spawn["tool"] == "multi_agent_v1__spawn_agent"):
 		if(Arguments.get("fork_context") is not False):
@@ -229,25 +251,41 @@ def receiver(Packet):
 	return dict(tool="reviewer",action="receive")
 
 
-def external_schema(Kind):
+def external_schema(Kind, Claims=(), *, Digest=None, Refs=None):
 	"""Optional JSON shape for hosts with structured output. The receiver still validates every value."""
 	Text = dict(type="string")
 	Strings = dict(type="array",items=Text)
 	Verdict = dict(type="string",enum=sorted(VERDICTS))
 	def obj(**Fields):
 		return dict(type="object",properties=Fields,required=list(Fields),additionalProperties=False)
+	Item = dict(id=Text,verdict=Verdict,reason=dict(type="string",
+		description="Independent reasoning and the scope of this check, including deliberately excluded work."))
+	if(Claims):
+		Item["id"] = dict(type="string",enum=[C["id"] for C in Claims])
+	if(Kind=="formal-readback" and any("scope" in C for C in Claims)):
+		Count = max(len(describe_scope(C["scope"])[1]) for C in Claims if "scope" in C)
+		Ids = dict(type="array",items=dict(type="string",enum=["Q"+str(I+1) for I in range(Count)]))
+		Item["scope_roles"] = obj(exists=Ids,premises=Ids)
 	Fields = dict(packet_sha256=Text,verdict=Verdict,checked_refs=Strings,
-		claim_results=dict(type="array",items=obj(id=Text,verdict=Verdict,reason=Text)),
-		findings=Strings,limitations=Strings)
+		claim_results=dict(type="array",items=obj(**Item)),
+		findings=Strings,limitations=dict(type="array",items=Text,
+			description="Only unresolved required checks. Report incomplete work; use [] when none."))
+	if(Digest):
+		Fields["packet_sha256"] = dict(type="string",enum=[Digest])
+	if(Refs):
+		Fields["checked_refs"] = dict(type="array",items=dict(type="string",enum=list(Refs)))
 	if(Kind=="formal-readback"):
-		Fields["readback"] = Text
+		Reading = dict(type="string",minLength=1,
+			description="Write the actual mathematical translation first, with all binders and definitions. A checklist is not a translation.")
+		Fields = dict(readback=Reading,**Fields)
 	return obj(**Fields)
 
 
 def external_instructions(Packet, Hash):
 	"""Instructions for a witnessed, file-by-file attachment transfer, not the native spawn transcript."""
 	Blind = Packet["kind"]=="formal-readback"
-	Task = ("Translate every supplied type and definition, including all binders, into readback. "
+	Task = ("Write the full natural-language translation in readback BEFORE classifying any scopes. "
+		"State every hypothesis and each separate conclusion including all quantifiers and definitions. "
 		"Do not compare with author intent or review the proof." if Blind else
 		"Check the current claims, proofs, premises, citations, scope and evidence. "
 		"Check hypotheses, quantifiers and boundary cases. Numerical observations are not proofs.")
@@ -261,7 +299,9 @@ def external_instructions(Packet, Hash):
 		"INCOMPLETE: list it in limitations. Use CHANGES_REQUIRED for errors and locate them in findings. "
 		"APPROVED requires all inputs checked, every obligation approved and findings=[] and limitations=[]. "
 		"Never hide an unresolved check. Do not claim to have recompiled the supplied evidence.\n"
-		"packet_sha256: "+Hash+"\nObligations: "+json.dumps(Packet["claims"],ensure_ascii=False)
+		"packet_sha256: "+Hash+"\nObligations: "+json.dumps(
+			[{K:V for K,V in C.items() if not Blind or K!="scope"} for C in Packet["claims"]],ensure_ascii=False)
+		+(scope_instructions(Packet["claims"]) if Blind else "")
 	)
 
 
@@ -308,11 +348,13 @@ def attachment_request(Project, PacketPath):
 		if(any(F["role"]=="verified consumer build and proof locations" for F in Index.values())):
 			Prompt += (" The verified build extract identifies the consumer, the prior runs and each proof-term path. "
 				"Check both the compiled and loaded objects. Match staged proofs to catalog locations by digest "
-				"and locator; resolve relative links at the registered catalog location.")
+				"and locator; resolve relative links at the registered catalog location. "
+				"Where included, material and modules index the staged sources and evidence. "
+				"Tool hashes identify the verifier; they do not designate additional claims.")
 	Prompt += ("\nFrozen inputs by ID (line totals include blank lines; check the cited content): "+
 		json.dumps(Index,ensure_ascii=False,separators=(",",":")))
 	return dict(schema="mathdesk/review-inputs-v1",packet_sha256=Hash,refs=Refs,
-		kind=Packet["kind"],external_prompt=Prompt,output_schema=external_schema(Packet["kind"]),receiver=Route)
+		kind=Packet["kind"],external_prompt=Prompt,output_schema=external_schema(Packet["kind"],Packet["claims"],Digest=Hash,Refs=Refs),receiver=Route)
 
 
 def record_dispatch(project, PacketPath, Spawn):
@@ -394,8 +436,12 @@ def check_report(Packet, Hash, Report):
 		if(not isinstance(Report.get(Key), list)):
 			raise ValueError(f"report needs {Key}")
 	if(Packet["kind"] == "formal-readback"):
-		required_text(Report.get("readback"), "blind statement readback")
+		Text = required_text(Report.get("readback"), "blind statement readback")
+		if(Text.strip() in ("...", "…", "⋯")):
+			raise ValueError("missing blind statement readback")
 	if(Report["verdict"] == "APPROVED"):
+		if(Packet["kind"]=="formal-readback"):
+			check_roles(Packet["claims"],Claims)
 		if(set(Checked) != set(Packet["inputs"]) or Report["findings"] or any(Item["verdict"] != "APPROVED" for Item in Claims)):
 			raise ValueError("approval has unchecked inputs, findings or unresolved obligations")
 
@@ -445,6 +491,8 @@ class InvalidReport(ValueError):
 	def __init__(self, Error, Dispatch):
 		super().__init__(str(Error))
 		self.notice = {K:Dispatch[K] for K in ("packet_sha256","reviewer_id")}
+		if(isinstance(Error,ScopeMismatch)):
+			self.notice["issue"] = "quantifier_scope"
 
 
 def receive_review(project, BundlePath, Completion):

@@ -369,6 +369,25 @@ class Collaboration(unittest.TestCase):
 		with self.assertRaises(ValueError):
 			proof_delivery.prepare(self.Root,R,Out,Ans)
 
+	def test_revision_only_links_the_selected_unchanged_definitions(self):
+		import proof_delivery
+		self.targets(True)
+		R = proof_delivery.focused(self.Root,review.claims(self.Root),["A"])[0]
+		Ans = dict(facts=dict(B=dict(statement="Second assertion.",proofs={"proof.md":"L1"})),
+			definitions="terms.txt")
+		Terms = self.Dir/"terms.txt"
+		Terms.write_bytes(b"def point := Nat")
+		def plan(Name,Prior=None):
+			Out = self.Dir/Name
+			proof_delivery.prepare(self.Root,R,Out,Ans,Prior)
+			return review.parse((Out/"plan.json").read_bytes())
+		First = plan("first")
+		Second = plan("second",First)
+		self.assertEqual(Second["definition_origin"],"first/draft/review/definitions.txt")
+		self.assertEqual(plan("third",Second)["definition_origin"],Second["definition_origin"])
+		Terms.write_bytes(b"def point := Int")
+		self.assertNotIn("definition_origin",plan("different",Second))
+
 	def test_frozen_task_keeps_independent_input_and_report_identity(self):
 		import collab
 		Raw = b"[]"
@@ -389,6 +408,20 @@ class Collaboration(unittest.TestCase):
 		self.assertIsNone(P["pr"])
 		self.assertNotIn("author_ids",P)
 		self.assertEqual(Files,{"inputs/types.json":Raw})
+		# Each plugin works in its own install directory. Keep the small shared
+		# checker in lockstep and exercise the documented standalone entry point.
+		Tools = DESK.parent/"plugins/manage-math-research-program/skills/manage-math-research-program/scripts"
+		Scripts = Path(review.__file__).parent
+		self.assertEqual((Scripts/"frozen_scope.py").read_text(encoding="utf8").split("\n",1)[1],
+			(Tools/"review_scope.py").read_text(encoding="utf8"))
+		Packet["claims"][0]["scope"] = ["→",["∃",0,1],2]
+		File = packet()["frozen"]
+		Out = self.Dir/"blind.zip"
+		subprocess.run([sys.executable,"-E","-B","-X","utf8",Scripts/"agent_review.py","export-frozen",
+			"--packet",File,"--out",Out],cwd=self.Dir,check=True,capture_output=True)
+		P,Files = review.unpack(Out.read_bytes())
+		self.assertEqual(P["claims"],Packet["claims"])
+		self.assertNotIn("author_ids",P)
 		Packet["inputs"]["types.json"]["role"]="proof"
 		with self.assertRaisesRegex(ValueError,"盲读"):
 			collab.isolated(self.Dir/"store",packet())
