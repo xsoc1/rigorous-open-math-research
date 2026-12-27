@@ -90,7 +90,7 @@ def locks(Stack, Home, Workspace, Project, Tasks):
 	if(any(T["kind"]=="cache" for T in Tasks)):
 		Stack.enter_context(state.writer_lock(local(Workspace,"library.lock")))
 	if(any(T["kind"]=="batch" for T in Tasks)):
-		from storage_access import lease, project_lease
+		from storage_access import lease
 		Stack.enter_context(lease(Workspace,Exclusive=True))
 		Projects = catalog.projects(Workspace,Project,catalog.tracked(Home))
 		Projects.update(Path(T["project"]) for T in Tasks if T.get("project"))
@@ -99,7 +99,7 @@ def locks(Stack, Home, Workspace, Project, Tasks):
 			if(not P.is_dir()):
 				continue
 			absolute(P)
-			Stack.enter_context(project_lease(P,Exclusive=True))
+			Stack.enter_context(state.project_lease(P,Exclusive=True))
 			for Name in ("lean-step.lock","claims.lock","lean-return.lock"):
 				L = local(P,".research-state/"+Name)
 				if(L.is_file()):

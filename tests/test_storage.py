@@ -334,18 +334,18 @@ v.restore_batch(Home,v.load(Home,sys.argv[3]))
 		self.assertEqual(vault.digest_tree(self.Run),Task["tree"])
 
 	def test_first_use_locks_both_readers_and_future_project_writers(self):
-		from storage_access import lease,project_lease
+		from storage_access import lease
 		Fresh = self.Base/"new"
 		with lease(Fresh):
 			with self.assertRaises(ValueError),lease(Fresh,Exclusive=True):
 				self.fail("first reader was not protected")
 		Lock = self.Project/".research-state/claims.lock"
-		with project_lease(self.Project,Exclusive=True):
+		with state.project_lease(self.Project,Exclusive=True):
 			with self.assertRaises(ValueError),state.writer_lock(Lock):
 				self.fail("a writer entered during storage maintenance")
 		self.assertFalse(Lock.exists())
 		with state.writer_lock(Lock):
-			with self.assertRaises(ValueError),project_lease(self.Project,Exclusive=True):
+			with self.assertRaises(ValueError),state.project_lease(self.Project,Exclusive=True):
 				self.fail("storage maintenance entered while writing")
 
 	def test_only_newly_authorized_runs_are_automatic(self):
@@ -462,7 +462,6 @@ v.restore_batch(Home,v.load(Home,sys.argv[3]))
 			catalog.check_outputs(Other,Name,Root,Source,False,{},Tree)
 
 	def test_unregistered_managed_neighbor_and_live_job_protect_a_batch(self):
-		from storage_access import project_lease
 		Home = self.Project.parent/"MathDesk-evidence"
 		Job = Home/("c"*32)
 		Job.mkdir(parents=True)
@@ -473,7 +472,7 @@ v.restore_batch(Home,v.load(Home,sys.argv[3]))
 		(Neighbor/catalog.INPUTS).write_bytes(state.json_bytes({"ref":str(Job/"targets"/"C")}))
 		Records = catalog.tracked(self.Home)
 		self.assertIn(Neighbor,set(catalog.managed_readers(Records)))
-		with project_lease(self.Project,Exclusive=True),self.assertRaisesRegex(ValueError,"使用"):
+		with state.project_lease(self.Project,Exclusive=True),self.assertRaisesRegex(ValueError,"使用"):
 			state.create_job(self.Project,"pending",dict(kind="local",command=[str(Job)]))
 		Task = self.Project/".research-state/jobs/local.json"
 		Task.parent.mkdir(exist_ok=True,parents=True)
@@ -535,6 +534,43 @@ v.restore_batch(Home,v.load(Home,sys.argv[3]))
 		with patch.object(os,"fstat",return_value=handle(5,Original.st_ino+1)),self.assertRaisesRegex(ValueError,"打开时"):
 			with files.opened(self.Library):
 				self.fail("different file identity")
+
+	def test_standalone_job_module_honors_the_same_project_lease(self):
+		# lean_develop loads research_state by filename, without putting the
+		# workflow package or the project on its import path.
+		import subprocess
+		Code = """
+import importlib.util,sys
+from pathlib import Path
+Spec = importlib.util.spec_from_file_location("lean_develop_research_state",sys.argv[1])
+Module = importlib.util.module_from_spec(Spec)
+Spec.loader.exec_module(Module)
+try:
+	Module.create_job(Path(sys.argv[2]),"pending",dict(kind="local",command=["lean"]))
+except ValueError as Error:
+	if "正在使用" not in str(Error):
+		raise
+else:
+	raise AssertionError("job creation entered a locked project")
+"""
+		with state.project_lease(self.Project,Exclusive=True):
+			Job = subprocess.run([sys.executable,"-I","-B","-X","utf8","-c",Code,state.__file__,self.Project],
+				cwd=self.Project,capture_output=True,timeout=30)
+		self.assertEqual(Job.returncode,0,Job.stderr.decode("utf-8","replace"))
+		self.assertFalse((self.Project/".research-state/jobs/pending.json").exists())
+
+	@unittest.skipUnless(os.name=="nt","Windows file ID representation")
+	def test_windows_project_guard_does_not_depend_on_python_stat_width(self):
+		from types import SimpleNamespace
+		Original = Path.stat
+		def wide_or_narrow(Pathname,*Args,**Kw):
+			Result = Original(Pathname,*Args,**Kw)
+			if(Pathname==self.Project):
+				return SimpleNamespace(st_dev=Result.st_dev^(1<<39),st_ino=Result.st_ino)
+			return Result
+		with state.project_lease(self.Project,Exclusive=True),patch.object(Path,"stat",wide_or_narrow):
+			with self.assertRaisesRegex(ValueError,"正在使用"),state.project_lease(self.Project):
+				self.fail("different interpreter used another project lock")
 
 
 if __name__=="__main__":

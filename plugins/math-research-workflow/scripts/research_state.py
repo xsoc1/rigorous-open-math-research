@@ -17,6 +17,7 @@ import math
 import os
 from pathlib import Path
 import re
+import stat
 import subprocess
 import sys
 import tempfile
@@ -100,10 +101,76 @@ def preserve_blob(Item, Data):
 		atomic_write(Item, Data)
 
 
+# Also used when Lean loads this file alone by path. Keep the lock
+# primitives independent of the workflow package and its import path.
+def directory_identity(Root):
+	if(os.name!="nt"):
+		Info = Root.stat()
+		return Info.st_dev,Info.st_ino
+	# Python versions expose different widths for st_dev and st_ino. Read
+	# the same volume serial and 128-bit file ID from both the CLI and Desk.
+	import ctypes as c
+	Kernel = c.WinDLL("kernel32",use_last_error=True)
+	Open = Kernel.CreateFileW
+	Open.restype = c.c_void_p
+	# Attributes only; share read, write and delete. Open the directory itself.
+	Handle = Open(str(Root),0x80,7,None,3,0x02000000,None)
+	if(Handle==c.c_void_p(-1).value):
+		raise c.WinError(c.get_last_error())
+	try:
+		Id = c.create_string_buffer(24)
+		if(not Kernel.GetFileInformationByHandleEx(c.c_void_p(Handle),18,Id,len(Id))):  # FileIdInfo
+			raise c.WinError(c.get_last_error())
+		return int.from_bytes(Id.raw[:8],"little"),int.from_bytes(Id.raw[8:],"little")
+	finally:
+		Kernel.CloseHandle(c.c_void_p(Handle))
+
+
+def project_lease(Root, *, Exclusive=False):
+	# Outside the checkout, even when the project's first writer has not
+	# created .research-state yet. Aliases of the same directory share a lock.
+	Volume,Id = directory_identity(Root)
+	Name = f"{Volume:x}-{Id:x}.lock"
+	return file_lease(Path.home()/".mathdesk"/"locks"/Name,Exclusive)
+
+
+@contextmanager
+def file_lease(File, Exclusive):
+	for P in (File,*File.parents):
+		if(not os.path.lexists(P)):
+			continue
+		Info = P.lstat()
+		if(stat.S_ISLNK(Info.st_mode) or getattr(Info,"st_file_attributes",0)&stat.FILE_ATTRIBUTE_REPARSE_POINT
+			or (P==File and (Info.st_nlink!=1 or not stat.S_ISREG(Info.st_mode)))):
+			raise ValueError("存储锁路径不是普通本地文件")
+	File.parent.mkdir(parents=True,exist_ok=True)
+	with File.open("a+b") as Stream:
+		try:
+			if(os.name=="nt"):
+				import ctypes as c
+				import msvcrt
+				# LockFileEx fails immediately. The byte may be beyond EOF.
+				Handle = c.c_void_p(msvcrt.get_osfhandle(Stream.fileno()))
+				Offset = c.create_string_buffer(32)
+				if(not c.windll.kernel32.LockFileEx(Handle,3 if Exclusive else 1,0,1,0,Offset)):
+					raise OSError("locked")
+			else:
+				import fcntl
+				fcntl.flock(Stream.fileno(),(fcntl.LOCK_EX if Exclusive else fcntl.LOCK_SH)|fcntl.LOCK_NB)
+		except OSError as Error:
+			raise ValueError("核验或存储整理正在使用这个工作区，结束后再试") from Error
+		try:
+			yield
+		finally:
+			if(os.name=="nt"):
+				c.windll.kernel32.UnlockFileEx(Handle,0,1,0,Offset)
+			else:
+				fcntl.flock(Stream.fileno(),fcntl.LOCK_UN)
+
+
 @contextmanager
 def writer_lock(Item):
 	if(Item.parent.name==".research-state" and Item.name in ("lean-step.lock","claims.lock","lean-return.lock")):
-		from storage_access import project_lease
 		with project_lease(Item.parent.parent), file_lock(Item):
 			yield
 	else:
@@ -381,7 +448,6 @@ def job_status(Project, JobId):
 def create_job(Root, JobId, Spec):
 	Item = job_path(Root, JobId)
 	Fingerprint = digest(json_bytes(Spec))
-	from storage_access import project_lease
 	with project_lease(Path(Root)), writer_lock(Item.with_suffix(".lock")):
 		if(Item.exists()):
 			Existing = load_job(Root, JobId)
