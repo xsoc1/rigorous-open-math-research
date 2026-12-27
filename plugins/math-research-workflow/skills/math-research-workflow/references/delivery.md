@@ -52,12 +52,7 @@ Use trusted TeX only. Omit `--pdf` for sources.
 Hand over the brief, standalone proof draft when present, map and evidence.
 Link the reader entry from the existing project pages when authorized.
 
-Read the rendered pages. Check the target against the original, every bridge,
-citation and open condition. This export is a draft. For formal submission,
-use the installed Lean plugin's `references/v2-submission.md` and
-`scripts/lean_submission.py`. Set `stage` to the exported directory and
-`brief` to `evidence/brief.json` (or the actual selection path). Seal only
-after [fresh review](v2-verification-loop.md) of the assembled text.
+Read the rendered pages. Include direct references and explain open conditions. For submission add a [verification note](result-record.md#verification-note); only include Lean sources if available. Keep build products local. Request further review by claim and version when needed.
 For a requested blind
 handoff give a new reader only the packet: recover the problem, evidence,
 gap and one next deduction. This tests usability, not independent approval.

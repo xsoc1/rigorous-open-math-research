@@ -34,6 +34,9 @@ export function document_ids(rows:Claim[])
 export function document_titles(rows:Claim[],names:Reading,ids=document_ids(rows))
 {
 	const titles=new Map(sections)
+	for(const row of rows)for(const file of row.files){
+		if(row.check?.verification?.path===file.path)titles.set(file.path,"核验说明 · "+names[row.id].title)
+	}
 	for(const [path,id] of ids)titles.set(path,id?names[id].title:"")
 	return titles
 }

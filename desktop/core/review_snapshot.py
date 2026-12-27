@@ -32,15 +32,16 @@ class Originals:
 				Local[Rev,Name] = Oid
 			else:
 				Remote.append((Rev,Name))
-		Files = queue.blobs(self.config,Remote,Limits=Limits) if Remote else {}
+		Files = queue.blobs(self.config,Remote,Limits=Limits,Media=True) if Remote else {}
 		if(Local):
-			Bodies = self.batch(self.root,list(dict.fromkeys(Local.values())),Limits)
+			Media = {Oid for (_,Name),Oid in Local.items() if queue.media(Name)}
+			Bodies = self.batch(self.root,list(dict.fromkeys(Local.values())),Limits,Media=Media)
 			Files.update({Key:Bodies[Oid] for Key,Oid in Local.items()})
 		ensure(sum(map(len,Files.values()))<=Limits[1],"原件总量超限，请分批核对")
 		return Files
 
 	@staticmethod
-	def batch(Root, Oids, Limits):
+	def batch(Root, Oids, Limits, *, Media=()):
 		ensure(len(Oids)<=480 and all(re.fullmatch("[0-9a-f]{40}",O) for O in Oids),"原件过多或对象编号无效")
 		Ids = ("\n".join(Oids)+"\n").encode()
 		def run(Mode):
@@ -59,23 +60,16 @@ class Originals:
 			ensure(Raw.startswith(Header+b"\n",Pos),"读取提交对象时版本不一致")
 			Pos += len(Header)+1
 			Body = Raw[Pos:Pos+Size]
-			ensure(len(Body)==Size and b"\0" not in Body,"无法预览二进制或不完整的原件")
-			Body.decode("utf8")
+			ensure(len(Body)==Size,"无法读取不完整的原件")
+			if(Oid not in Media):
+				ensure(b"\0" not in Body,"不能把二进制文件作为预览文本")
+				Body.decode("utf8")
 			Out[Oid] = Body
 			Pos += Size+1
 		return Out
 
 
-def status(Root, Config, Request, Tasks=None):
-	"""Read the evidence for this PR head even if today's local main is different."""
-	import claim_changes as delta
-	Number = Request["number"]
-	ensure(type(Number)==int and Number>0,"请选择 PR")
-	Item = board.verify(Config,"item:pullRequest(number:"+str(Number)+"){__typename state author{login} createdAt url "+board.PINS+"}")["item"]
-	ensure(Item,"找不到此 PR")
-	Item = board.live_item(Item)
-	Head,Base = Item["headRefOid"],Item["baseRefOid"]
-	ensure((Head,Base)==(Request["head"],Request["base"]),"PR 已变化，请刷新")
+def snapshots(Root, Config, Base, Head):
 	ensure(all(re.fullmatch("[0-9a-f]{40}",V) for V in (Head,Base)),"提交编号无效")
 	if((Root/".git").exists()):
 		try:
@@ -89,10 +83,53 @@ def status(Root, Config, Request, Tasks=None):
 	Reader = Originals(Root,Config,[Old,Head])
 	Trees = Reader.trees
 	if(not any("state/claims.json" in T or modules.MARKER in T for T in Trees.values())):
+		return None
+	return Reader,Old,integration.changed(Trees[Old],Trees[Head])
+
+
+def check_registration(Root, Config, Base, Head):
+	"""Apply the same registration rule even without a repository workflow."""
+	import claim_changes as delta
+	Snapshot = snapshots(Root,Config,Base,Head)
+	if(not Snapshot):
+		return
+	Reader,Old,Paths = Snapshot
+	from public_delivery import private_path
+	Private = [N for N in Paths & Reader.trees[Head].keys() if private_path(N)]
+	ensure(not Private,"请从 PR 中移出本机材料或编译产物："+", ".join(sorted(Private)[:5]))
+	Index,Before,Data = queue.index(Config,dict(head=Head,base=Old),Reader.trees,Reader=Reader)
+	Required,Invalid = delta.submissions(Before,Index,Paths)
+	for Key,Reason in delta.history_issues(Before,Index,Required,Paths):
+		raise ValueError(Key+" · "+Reason)
+	ensure(not Invalid,"别名必须对应同一原稿："+", ".join(sorted(Invalid)[:6]))
+	if(modules.MARKER in Reader.trees[Head]):
+		for Name in Paths & Reader.trees[Head].keys():
+			if(Name.startswith(modules.RESULTS) and Name.endswith("/proof.md") and Name.count("/")==3):
+				Row = Index.get(Name.split("/")[2],{})
+				ensure(any(F["path"]==Name and F["role"]=="proof" for F in Row.get("files",[])),"未登记证明："+Name)
+	Required.update(queue.lean_changes(Config,Index,Head,Paths,Reader,Root=Root))
+	if(Required):
+		Rows = checks(Reader,Head,Index,Data,sorted(Required),Pinned=True)
+		Ready = {R["id"] for R in Rows if not R["issues"] and (R["delivery"] or {}).get("state") in ("recorded","sealed")}
+		ensure(Ready==Required,"请核对提交版本的证明原件和核验说明（状态、范围、Lean 编译情况）："+", ".join(sorted(Required-Ready)[:6]))
+
+
+def status(Root, Config, Request, Tasks=None):
+	"""Read the evidence for this PR head even if today's local main is different."""
+	import claim_changes as delta
+	Number = Request["number"]
+	ensure(type(Number)==int and Number>0,"请选择 PR")
+	Item = board.verify(Config,"item:pullRequest(number:"+str(Number)+"){__typename state author{login} createdAt url "+board.PINS+"}")["item"]
+	ensure(Item,"找不到此 PR")
+	Item = board.live_item(Item)
+	Head,Base = Item["headRefOid"],Item["baseRefOid"]
+	ensure((Head,Base)==(Request["head"],Request["base"]),"PR 已变化，请刷新")
+	Snapshot = snapshots(Root,Config,Base,Head)
+	if(not Snapshot):
 		return []
+	Reader,Old,Paths = Snapshot
 	Book = {}
-	Index,Before,Data = queue.index(Config,dict(head=Head,base=Old),Trees,Book,Reader=Reader)
-	Paths = integration.changed(Trees[Old],Trees[Head])
+	Index,Before,Data = queue.index(Config,dict(head=Head,base=Old),Reader.trees,Book,Reader=Reader)
 	Lean = queue.lean_changes(Config,Index,Head,Paths,Reader,Root=Root)
 	Rows = delta.compare(Before,Index,Paths,delta.source_changes(Book[Old],Book[Head],Paths),Lean=Lean)
 	Selected = [C["id"] for C in Rows if C["changed"] and C["id"] in Index
@@ -112,7 +149,7 @@ def status(Root, Config, Request, Tasks=None):
 	return Results
 
 
-def checks(Reader, Head, Index, Data, Selected, Tasks=None):
+def checks(Reader, Head, Index, Data, Selected, Tasks=None, *, Pinned=False):
 	# Include original reports for verification. Never put them in the independent reviewer's packet.
 	import proof_delivery
 	Seen = proof_delivery.related(Index.values(),Selected)
@@ -133,8 +170,8 @@ def checks(Reader, Head, Index, Data, Selected, Tasks=None):
 	Extra = set()
 	for Key in Seen:
 		try:
-			Pinned = review.results.pinned_files(Index,[Key],Files.get)
-			Extra.update(N for N in Pinned if N not in Files and review.attachment(N) in Reader.trees[Head])
+			PinnedFiles = review.results.pinned_files(Index,[Key],Files.get)
+			Extra.update(N for N in PinnedFiles if N not in Files and review.attachment(N) in Reader.trees[Head])
 		except (ValueError,KeyError,TypeError,AttributeError):
 			# The ordinary row check below will mark this seal stale. Keep
 			# independent proofs in the same PR available for examination.
@@ -154,7 +191,7 @@ def checks(Reader, Head, Index, Data, Selected, Tasks=None):
 		# Evidence always comes from the PR. Only matching local version hints may
 		# change the suggested action; do not substitute a working tree for a commit.
 		Notes,Tips = {},{}
-		if(Head in Reader.here and integration.git(Reader.root,"rev-parse","HEAD").strip()==Head):
+		if(not Pinned and Head in Reader.here and integration.git(Reader.root,"rev-parse","HEAD").strip()==Head):
 			import review_handoff
 			Notes = review_handoff.returns(Reader.root,Rows,review.registered_workspace(Reader.root))
 			Tips = review_handoff.hints(Reader.root,Rows)
@@ -162,7 +199,7 @@ def checks(Reader, Head, Index, Data, Selected, Tasks=None):
 		Steps = {I["id"]:I for I in Report["items"]}
 		if(Tasks is not None):
 			for Key in Tasks:
-				ensure(Key in Steps and Steps[Key]["state"]=="prepare","仅选择可准备独审的本版稿件")
+				ensure(Key in Steps and (Steps[Key]["state"]=="prepare" or Steps[Key].get("canPrepare")),"仅选择可准备独审的本版稿件")
 				R = Index[Key]
 				Tasks[Key] = dict(title=R["title"],needs=R["needs"],version=review.results.signature(R),
 					originals=[F["path"] for F in R["files"]],**proof_delivery.worksheet(Folder,R,{}))

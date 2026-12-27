@@ -9,8 +9,8 @@ import research_state as state
 
 PHASES = {
 	"blind":"交给非作者盲读类型与定义", "blind_sent":"等待类型盲读回执",
-	"compare":"核对盲读回执，准备整篇比对", "paper":"交给另一位非作者比对全文",
-	"paper_sent":"等待整篇比对回执", "seal":"复查两份回执并封装",
+	"compare":"核对盲读回执，准备复查所选声明", "paper":"请另一位非作者复查所选声明",
+	"paper_sent":"等待声明复查回执", "seal":"复查两份回执并封装",
 	"bind":"将正式封装绑定到新版本", "revise":"先按退修意见修订原稿",
 	"supply":"先补齐独审所缺材料",
 	"receipt":"独审已返回但回执未通过，先核对原始答复和接收要求",

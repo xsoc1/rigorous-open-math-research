@@ -125,7 +125,7 @@ def snapshot(Root, Summary=False):
 
 def catalogue(Root):
 	"""Directory metadata only. The current proof and review state always come from a fresh snapshot."""
-	Files, Errors = library.inventory(Root)
+	Files, Errors = library.inventory(Root,IncludeSources=True)
 	Warnings = []
 	_, Rows = claims.collect(Root,Files,dict(entries=[]),Warnings,Catalogue=True)
 	Related = library.reading_links(Root,Files,Rows,Warnings)

@@ -1,19 +1,19 @@
 import {useEffect,useState} from "react"
 import {BookOpen,Box,ChevronDown,FileCode2,History,Search} from "lucide-react"
-import {Actions,Catalog,kinds,project_name} from "./model"
+import {Actions,Catalog,kinds,project_name,Verification} from "./model"
 import {flow,useTransfer} from "./flow"
 import {Markdown} from "./read"
 import {Proposition} from "./links"
 
 type Asset={
-	id:string,search?:string,family:string,title:string,kind:string,mode:"reading"|"verified"|"conditional",status:string,needs:string[],
+	id:string,search?:string,family:string,title:string,kind:string,mode:"reading"|"verified"|"conditional"|"reported",verification?:Verification,status:string,needs:string[],
 	pin?:string,versions:{id:string,title:string,status:string,changed:boolean}[],parts:string[],parents:string[],uses:string[],
 	blockers:{id:string,reason:string}[],scope?:string,text?:string,purpose?:string,assumptions?:Record<string,string>,
 	borrowed?:{repository:string,commit:string},history?:{id:string,url?:string,commit?:string,path?:string,sameProof?:boolean}[],proof?:{path:string,locator:string}[]
 }
 type Pins={title:string,id:string,status:string,reason:string,tags:string[],downstream:string[]}
 type Group={root:string,assets:Asset[],pins:Pins[],error?:string}
-const grades:Record<string,string>={strict:"Lean 严格核验",external:"含外引公理",partial:"局部 Lean 复核",stale:"版本待核对",withdrawn:"已撤回"}
+const grades:Record<string,string>={reported:"作者登记",strict:"Lean 严格核验",external:"含外引公理",partial:"局部 Lean 复核",stale:"版本待核对",withdrawn:"已撤回"}
 const pinText:Record<string,string>={current:"同版",compare:"有后继版本，核对条件后再升级",inspect:"需要判断版本关系",hold:"暂停复用"}
 type Jump=(r:string,p:string,offset?:number)=>void
 
@@ -43,7 +43,7 @@ function Details({api,group,item,jump}:{api:Actions,group:Group,item:Asset,jump:
 		{asset.versions.some(v=>v.changed)&&<p className="flow-caption">此修订链中有不同陈述。请对照假设和结论；各版复核范围单列。</p>}
 		{asset.text&&<Markdown text={asset.text}/>}
 		{asset.purpose&&<Markdown text={asset.purpose}/>}
-		{asset.scope&&asset.scope!==asset.text&&<details><summary>Lean 覆盖范围</summary><Markdown text={asset.scope}/></details>}
+		{asset.scope&&asset.scope!==asset.text&&<details><summary>核验范围</summary><Markdown text={asset.scope}/></details>}
 		{Object.entries(asset.assumptions||{}).map(([key,text])=><p key={key}>外引依据：{text}</p>)}
 		{!!asset.needs.length&&<p>直接前提：{names(asset.needs)}</p>}
 		{!!asset.parts.length&&<p>可引用的分项：{names(asset.parts)}</p>}
@@ -56,9 +56,10 @@ function Details({api,group,item,jump}:{api:Actions,group:Group,item:Asset,jump:
 		{!!asset.blockers.length&&<p className="flow-caption">仅作阅读线索：{[...new Set(asset.blockers.map(i=>i.reason))].join("；")}</p>}
 		<div className="inline">
 			{asset.proof?.map(f=><button className="action" key={f.path} onClick={()=>jump(group.root,f.path)}><BookOpen/>读证明 {f.locator}</button>)}
+			{asset.verification&&<button className="action" onClick={()=>jump(group.root,asset.verification!.path)}><BookOpen/>核验说明</button>}
 			{asset.mode!=="reading"&&(peer?
 				<button className="primary" onClick={()=>transfer.run({operation:"borrow",claims:[id]},{peer})}><Box/>引入当前项目</button>:
-				<button className="outline" onClick={()=>transfer.run({operation:"sources",claims:[id]})}><FileCode2/>导出同版源码</button>)}
+				(!asset.verification||asset.verification.sources>0)&&<button className="outline" onClick={()=>transfer.run({operation:"sources",claims:[id]})}><FileCode2/>导出同版源码</button>)}
 		</div>
 		{transfer.dialog}
 	</div>
@@ -117,7 +118,7 @@ export function Families({api,catalog,jump}:{api:Actions,catalog:Catalog,jump:Ju
 					return <div className={"flow-row"+(shown===k?" selected":"")} key={a.id}>
 						<div className="flow-summary">
 							<div>{g.root===api.root?<Proposition id={a.id}>{a.title}</Proposition>:<button className="action" onClick={()=>expand(shown===k?"":k)}>{a.title}</button>}
-								<small>{[kinds[a.kind]||"阅读材料",grades[a.status],a.versions.length>1&&a.versions.length+" 个版本",a.parts.length>0&&a.parts.length+" 条分项",a.uses.length>0&&a.uses.length+" 处直接引用"].filter(Boolean).join(" · ")}</small></div>
+								<small>{[kinds[a.kind]||"阅读材料",a.verification?"作者登记 · "+a.verification.status+" · Lean："+a.verification.compilation:grades[a.status],a.versions.length>1&&a.versions.length+" 个版本",a.parts.length>0&&a.parts.length+" 条分项",a.uses.length>0&&a.uses.length+" 处直接引用"].filter(Boolean).join(" · ")}</small></div>
 							<button className="action" aria-expanded={shown===k} onClick={()=>expand(shown===k?"":k)}>{shown===k?"收起":a.mode==="reading"?"查看范围":"查看与复用"}<ChevronDown/></button>
 						</div>
 						{shown===k&&<Details api={api} group={g} item={a} jump={jump}/>}

@@ -381,6 +381,13 @@ def dispatch(Root, Request, Cache):
 			Plan = pr_actions.inspect(Config,Form["number"],Form,Store)
 		else:
 			Plan = change(Root,Config,Form)
+		if(Form["action"] in ("draft","ready","merge")):
+			import review_snapshot
+			if(Form["action"]=="ready"):
+				Target = Plan["target"]
+				review_snapshot.check_registration(Root,Config,Target["baseRefOid"],Target["headRefOid"])
+			else:
+				review_snapshot.check_registration(Root,Config,Plan["base"],Plan["head"])
 		if(Op=="plan"):
 			return Plan
 		ensure(Plan==Request["confirmed"],"目标、版本或正文已变，请重新预览")

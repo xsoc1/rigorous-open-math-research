@@ -235,17 +235,21 @@ function Register({api,close}:{api:Actions,close:()=>void})
 				<option value="" disabled>选择关联（不作前提）</option>
 				{options.filter(o=>!links.some(l=>l.id===o.id&&l.type===relation)).map(o=><option key={o.id} value={o.id}>{data.reading[o.id].title}</option>)}</select></label></div>
 				{links.map((l,i)=><button type="button" className="chip" key={i} onClick={()=>setLinks(links.filter(x=>x!==l))}>{context[l.type]} · {data.reading[l.id].title} ×</button>)}</>}
-			<div className="inline"><label>材料类型<select value={role} onChange={e=>setRole(e.target.value)}>{Object.entries(roles).filter(([k])=>["proof","source","note","data"].includes(k)).map(([k,v])=><option key={k} value={k}>{v}</option>)}</select></label>
+			<small>提交时附一份核验说明，逐行写明核验状态、核验范围、Lean 编译情况。源码可选。</small>
+			<div className="inline"><label>材料类型<select value={role} onChange={e=>setRole(e.target.value)}>{Object.entries({...roles,verification:"核验说明"}).filter(([k])=>["proof","source","verification","lean","note","data"].includes(k)).map(([k,v])=><option key={k} value={k}>{v}</option>)}</select></label>
 			<FileChoice api={api} label="绑定当前版本" placeholder="选择原件，可多次添加"
-				items={()=>api.directory!.files.filter(f=>!f.external&&!f.hidden&&!instructions(f.path)&&f.size>0&&f.size<=8000000&&f.path!=="state/claims.json"&&!files.some(g=>g.path===f.path&&g.role===role))}
+				items={()=>api.directory!.files.filter(f=>!f.external&&f.size>0&&f.size<=8000000&&f.path!=="state/claims.json"
+					&&(role==="lean"?f.path.endsWith(".lean"):!f.hidden&&!instructions(f.path)&&(role!=="verification"||/\.md$/i.test(f.path)))
+					&&!files.some(g=>g.path===f.path&&g.role===(role==="verification"?"note":role)))}
 				choose={path=>{
 					const f=api.directory!.files.find(x=>x.path===path)!
-					setFiles([...files,{path,stamp:f.stamp,role}])
+					const note=role==="verification"||(role==="note"&&/(^|\/)(verification|核验说明)\.md$/.test(path))
+					setFiles([...files,{path,stamp:f.stamp,role:note?"note":role,locator:note?"核验说明":role==="proof"?"L1":undefined}])
 				}}/></div>
-			{files.map((f,i)=><div key={i} className="inline"><button type="button" className="chip" key={i} onClick={()=>setFiles(files.filter(g=>g!==f))}>{roles[f.role]} · {f.path} ×</button>{f.role==="proof"&&<input aria-label="证明起点" placeholder="如 L12 或 §2" value={f.locator||""} onChange={e=>setFiles(files.map(x=>x===f?{...x,locator:e.target.value}:x))}/>}</div>)}
+			{files.map((f,i)=><div key={i} className="inline"><button type="button" className="chip" key={i} onClick={()=>setFiles(files.filter(g=>g!==f))}>{f.locator==="核验说明"?"核验说明":roles[f.role]} · {f.path} ×</button>{f.role==="proof"&&<input aria-label="证明起点" placeholder="如 L12 或 §2" value={f.locator||""} onChange={e=>setFiles(files.map(x=>x===f?{...x,locator:e.target.value}:x))}/>}</div>)}
 			<label>未闭合的缺口（可选）<input name="gap"/></label><label>下一步（可选）<input name="next"/></label>
 			{error&&<p className="alert">{error}</p>}
-			<button className="primary" disabled={busy||!files.length}>登记为研究稿</button>
+			<button className="primary" disabled={busy||!files.length}>{files.some(f=>f.locator==="核验说明")?"登记成果":"登记为研究稿"}</button>
 		</form>
 	</Modal>
 }

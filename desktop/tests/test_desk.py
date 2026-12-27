@@ -332,6 +332,34 @@ class DeskTests(unittest.TestCase):
 		self.assertEqual(len(set(H["path"] for H in Hits)),52)
 		self.assertTrue(all(H["line"]==2 and H["offset"]==64000 for H in Hits[1:]))
 
+	def test_register_note_and_source(self):
+		self.start()
+		Files = []
+		for Role,Name,Body in (("proof","proof.md","Proof"),("lean","Draft.lean","-- Draft"),
+			("note","verification.md","核验状态：未独立审阅\n核验范围：仅示例\nLean 编译：未编译")):
+			Item = self.Root/Name
+			Item.write_text(Body,encoding="utf8")
+			Files.append(dict(role=Role,path=Name,stamp=str(Item.stat().st_mtime_ns),locator="L1" if Role=="proof" else ""))
+		self.run_op("register",id="L",kind="result",title="标题",text="结论",needs=[],files=Files,base="")
+		Row = self.run_op("snapshot")["claims"][0]
+		self.assertEqual(Row["check"]["code"],"reported")
+		self.assertEqual(Row["check"]["verification"]["build"],"unbuilt")
+		self.assertEqual(Row["files"][-1]["locator"],"核验说明")
+		import delivery_flow
+		Pack = self.Base/"result.zip"
+		Batch = delivery_flow.execute(self.Root,dict(schema=delivery_flow.SCHEMA,operation="pack",claims=["L"]),Output=Pack)
+		self.assertEqual(Batch["status"],"saved",Batch)
+		with zipfile.ZipFile(Pack) as Z:
+			self.assertEqual(set(Z.namelist()),{"manifest.json","files/proof.md","files/Draft.lean","files/verification.md"})
+
+	def test_open_route_is_not_a_verification_note(self):
+		self.start()
+		Item = self.Root/"verification.md"
+		Item.write_text("A route to explore",encoding="utf8")
+		self.run_op("register",id="Q",kind="open",title="问题",text="假设能否去掉？",needs=[],base="",
+			files=[dict(role="note",path=Item.name,stamp=str(Item.stat().st_mtime_ns))])
+		self.assertEqual(self.run_op("snapshot")["claims"][0]["files"][0]["locator"],"")
+
 	def test_bound_graph_and_zip(self):
 		self.start()
 		File = self.Root/"README.md"

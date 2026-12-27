@@ -8,7 +8,7 @@ const routes=[
 	["activity","协作动态",Activity,"先看需要判断的路线、等待审阅的证明和新合入的成果。"],
 	["issues","研究问题",CircleDot,"讨论研究提案、认领问题或补充依据。"],
 	["board","研究贡献",GitPullRequest,"比较数学陈述、检查报告和证明，跟进草稿 PR。"],
-	["collab","审阅与讨论",Send,"把指定版本交给独立审阅人，收到报告后核对覆盖的命题。"]
+	["collab","审阅与讨论",Send,"已登记的成果可以随时发起复审，报告对应送审时的版本。"]
 ] as const
 export function PurposeLine({api,here,children}:{api:Actions,here:string,children:React.ReactNode})
 {

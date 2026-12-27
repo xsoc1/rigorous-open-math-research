@@ -11,7 +11,7 @@ type Details={api:Actions,row:Evidence,revision?:{repo:string,head:string}}
 
 export function Tier({row}:{row:Evidence}){
 	const info=row.check
-	return info?.tier?<span className={"tier "+(info.localSources?.problems.length?"repair":info.tier)}>{info.tierLabel}</span>:null
+	return info?.tier?<span className={"tier "+(info.localSources?.problems.length||info.code==="stale"?"repair":info.code==="reported"?"reported":info.tier)}>{info.tierLabel}</span>:null
 }
 
 export function SourceStatus({row,remote=false,full=false}:{row:Evidence,remote?:boolean,full?:boolean}){
@@ -124,7 +124,7 @@ function Appendix({row,api,revision}:Details){
 		<h3>{revision?row.title:api.data.reading[row.id]?.title||row.title}</h3>
 		<div className="review-line"><Tier row={row}/>{info.natural&&info.tier==="lean"&&<span>已自然语言复核</span>}</div>
 		<SourceStatus row={row} remote={!!revision} full/>
-		{expired&&!info.localSources?.problems.length&&<p className="bad">原件、前提或复核依据需要重新核对，不能沿用旧结论。</p>}
+		{expired&&!info.localSources?.problems.length&&<p className="bad">当前内容与登记的版本不一致。原记录仍对应当时的材料。</p>}
 		{info.scope&&<Markdown text={info.scope}/>}
 		<ProofList row={row} api={api} revision={revision}/>
 		<h4>复核依据</h4>
@@ -138,7 +138,7 @@ function Appendix({row,api,revision}:Details){
 		{[...a.reviews,...a.reports].map((item,i)=><Record key={i} item={item}/>)}
 		{!!a.limits.length&&<details className="opinion"><summary>审阅范围与限制</summary>
 			{a.limits.map((line,i)=><p key={i} className="quotation">{line}</p>)}</details>}
-		<h4>Lean 采用的公理</h4>
+		{(info.code!=="reported"||!!a.runs.length)&&<><h4>Lean 采用的公理</h4>
 		{a.local&&<p className="local-build">下列公理取自作者的编译回执，尚未独立复核。</p>}
 		{!a.runs.length?<p>没有可核对的公理清单，无法判断是否使用了外部公理。</p>:<>
 			{external.length?external.map(([key,c])=><div className="axiom-reference" key={key}>
@@ -149,7 +149,7 @@ function Appendix({row,api,revision}:Details){
 			{standard.map(([key,name])=><div className="axiom-pair" key={key}><span>{name}</span><code>{key}</code></div>)}
 			<details className="opinion"><summary>{a.runs.length===1?"本命题的公理闭包":"关联声明的公理闭包 · "+a.runs.length}</summary>
 				{a.runs.map(r=><div key={r.path+r.title} className="run"><code>{r.title}</code><br/>{r.locator}<Origin item={r}/></div>)}</details>
-		</>}
+		</>}</>}
 		<h4>外部文献与出处</h4>
 		{!a.sources.length?<p>{external.length?"外引依据见上方各条公理。":"本项尚未登记外部文献依据。"}</p>:
 			a.sources.map((item,i)=><Source key={i} api={api} item={item}/>)}
@@ -165,8 +165,20 @@ function Appendix({row,api,revision}:Details){
 
 export function AppendixButton({api,row,revision}:Details){
 	const [visible,show]=useState(false)
+	const note=row.check?.verification
 	if(!row.check?.appendix)return null
-	return <><button className="appendix-link" onClick={()=>show(true)}><BookOpen/>复核附录<ChevronRight/></button>
+	const appendix=row.check.appendix
+	let link=null
+	if(note&&row.check.code!=="stale"&&row.check.tier!=="unavailable"){
+		const read=()=>{
+			if(!revision)return api.open(note.path)
+			const url="https://github.com/"+revision.repo+"/blob/"+revision.head+"/"+note.path.split("/").map(encodeURIComponent).join("/")
+			call(api.root,"source-url",{url}).catch(e=>api.notify(String(e)))
+		}
+		link=<button className="appendix-link" onClick={read}><BookOpen/>核验说明{revision?<ArrowUpRight/>:<ChevronRight/>}</button>
+	}
+	if(link&&row.check.code==="reported"&&!appendix.reviews.length&&!appendix.sources.length&&!appendix.reports.length)return link
+	return <>{link}<button className="appendix-link" onClick={()=>show(true)}><BookOpen/>复核附录<ChevronRight/></button>
 		{visible&&createPortal(<Modal wide title="复核附录" close={()=>show(false)}>
 			<Appendix row={row} api={api} revision={revision}/>
 		</Modal>,document.body)}</>

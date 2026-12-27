@@ -13,16 +13,19 @@ export function Review({row,api}:{row:Claim,api:Actions})
 {
 	const info=row.check
 	if(!info?.tier)return null
-	const detail=info.appendix?.local?"作者编译通过 · 待独审":
+	const note=info.code==="reported"&&info.verification
+	const detail=note?"Lean · "+note.compilation+(note.sources?" · "+note.sources+" 份源码":""):
+		info.appendix?.local?"作者编译通过":
 		info.code==="partial"?"Lean 只覆盖部分结论":info.code==="external"?"依赖外部公理":
 		info.code==="strict"?"无额外公理":info.code==="pending"?"已附 Lean 材料，待核对":
-		info.code==="stale"?"证据变动，需重核":info.appendix?.reviews.length&&!info.natural?"仅局部复核":""
+		info.code==="stale"?"请对照登记时的原件":info.appendix?.reviews.length&&!info.natural?"仅局部复核":""
 	return <div className="verification">
 		<div className="review-line"><Tier row={row}/>
 			{detail&&!info.localSources?.problems.length&&<span className="lean-detail">{detail}</span>}
 			<AppendixButton row={row} api={api} key={row.id}/>
 		</div>
 		<SourceStatus row={row}/>
+		{info.code==="stale"&&!info.localSources?.problems.length&&row.issues[0]&&<p className="alert">{row.issues[0]}</p>}
 		{info.scope&&info.scope.trim()!==row.text.trim()&&<Markdown text={info.scope}/>}
 	</div>
 }

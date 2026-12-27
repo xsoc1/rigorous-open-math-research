@@ -61,9 +61,22 @@ class ReviewTests(unittest.TestCase):
 		research_notes.apply(self.Root,dict(sources=dict(paper=dict(S,status="disputed"))))
 		self.assertEqual(json.loads(self.cli("--evidence"))["T"]["code"],"stale")
 
+	def test_advisory_opinion_with_verification_note_is_not_a_grade(self):
+		(self.Root/"verification.md").write_text("Verification status: draft\nScope: parity\nLean build: none",encoding="utf8")
+		self.Row["files"].append(dict(role="note",path="verification.md"))
+		self.write()
+		Report = self.report()
+		self.assertEqual(Report["inputs"][-1]["locator"],"核验说明")
+		self.approve(Report)
+		Info = json.loads(self.cli("--evidence"))["T"]
+		self.assertEqual((Info["tier"],Info["code"]),("unreviewed","reported"))
+		self.assertTrue(any("见证" in S for S in Info["appendix"]["limits"]))
+		self.assertTrue(Info["appendix"]["reviews"])
+		self.assertEqual(Info["verification"]["scope"],"parity")
+
 	def test_author_and_legacy_review_cannot_promote_new_claim(self):
 		Report = self.report()
-		for Bad in [dict(Report,reviewer="AUTHOR-a"),dict(Report,statement="Different"),dict(Report,coverage="partial"),
+		for Bad in [dict(Report,reviewer="AUTHOR-a"),dict(Report,reviewer="external:Author-A"),dict(Report,statement="Different"),dict(Report,coverage="partial"),
 			dict(Report,citations=[dict(title="No location")]),dict(Report,inputs=[]),
 			{K:V for K,V in Report.items() if K!="inputs"},
 			dict(verdict="APPROVED",checked_paths=["proof.md"],packet_sha256="d"*64,

@@ -5,7 +5,7 @@ import type {Config,Item} from "./board"
 import {AppendixButton,Tier} from "./evidence"
 import "./review-status.css"
 
-type Step={state:string,action:string,blocked:string[],parts:string[],listed:number,successor?:string,migrations?:Record<string,string>,
+type Step={state:string,canPrepare?:boolean,action:string,blocked:string[],parts:string[],listed:number,successor?:string,migrations?:Record<string,string>,
 	unbound?:string[],invalid?:string[],conflicts?:string[],missing?:string[]}
 type Idea={text:string,credit:RouteCredit,reduction:Reduction,test?:string,submitter?:string,at?:string,url?:string}
 type Proof=Pick<Claim,"id"|"title"|"issues"|"check">&{delivery?:Step,proposal?:Idea,
@@ -36,10 +36,10 @@ export function ProofStatus(props:PanelProps)
 	const {record,head}=props
 	const results=record.rows?.filter(r=>!r.proposal)||[]
 	const ideas=record.rows?.filter(r=>r.proposal)||[]
-	return <section className="pr-evidence" aria-label="命题的外部复核">
-		<div className="pr-evidence-head"><strong>{ideas.length&&!results.length?"路线提案":"外部复核"}</strong><small>本次改动 · {head.slice(0,9)}</small></div>
+	return <section className="pr-evidence" aria-label="命题核验状态">
+		<div className="pr-evidence-head"><strong>{ideas.length&&!results.length?"路线提案":"核验状态"}</strong><small>本次改动 · {head.slice(0,9)}</small></div>
 		{record.problem?<div className="pr-unknown" role="alert">未能核对：{record.problem} <button className="link" onClick={record.reload}>重试</button></div>:
-			!record.rows?<small role="status">正在核对这版证明及复核依据…</small>:
+			!record.rows?<small role="status">正在读取这版提交的核验说明…</small>:
 			!record.rows.length?<small>没有新增或受影响的交付命题。</small>:
 			results.length>0&&<Preparation key={record.key} {...props} rows={results}/>}
 		{ideas.map(({id,proposal:p,title})=>p&&<details className="idea-pr" key={id}>
@@ -60,8 +60,8 @@ function Preparation({api,rows,head,repo,busy,prepare,open}:PanelProps&{rows:Pro
 	const titles=new Map(rows.map(r=>[r.id,r.title]))
 	const inventory=rows[0].inventory
 	const work=rows.filter(r=>r.delivery)
-	const complete=work.filter(r=>r.delivery!.state==="sealed").length
-	const ready=work.filter(r=>r.delivery!.state==="prepare").map(r=>r.id)
+	const complete=work.filter(r=>["recorded","sealed"].includes(r.delivery!.state)).length
+	const ready=work.filter(r=>r.delivery!.state==="prepare"||r.delivery!.canPrepare).map(r=>r.id)
 	const visible=target?rows.filter(r=>r.id===target):all?rows:rows.slice(0,3)
 	const dependencies=(row:Proof)=>{
 		const step=row.delivery!
@@ -75,7 +75,7 @@ function Preparation({api,rows,head,repo,busy,prepare,open}:PanelProps&{rows:Pro
 	return <>
 		<div className="pr-status-tools">
 		{inventory&&work.length>0&&<div className="pr-tally">
-			<span>有完整 Lean 依据的登记 <b>{complete} / {work.length}</b></span>
+			<span>核验状态已登记 <b>{complete} / {work.length}</b></span>
 			{!!inventory.listed&&<span>已登记 {inventory.listed} 条目标</span>}
 			{!!inventory.unlisted.length&&<span className="pr-unknown">另有 {inventory.unlisted.length} 条待确认</span>}
 			{!!(inventory.invalid.length||inventory.conflicts.length)&&<span className="pr-unknown">请核对冲突或无法读取的目标</span>}
@@ -90,9 +90,11 @@ function Preparation({api,rows,head,repo,busy,prepare,open}:PanelProps&{rows:Pro
 		{visible.map(row=><div key={row.id} className="pr-tier-row">
 			<span>{row.title}</span>
 			<div><Tier row={row}/>
+				{row.check?.code==="reported"&&<small>Lean · {row.check.verification?.compilation}</small>}
 				{row.check?.tier==="lean"&&<small>{row.check.code==="strict"?"无额外公理":"使用外部公理"}</small>}
 				<AppendixButton api={api} row={row} revision={{head,repo}}/></div>
-			{row.delivery&&row.delivery.state!=="sealed"&&<div className="pr-next">
+			{row.check?.code==="reported"&&row.check.scope&&<div className="pr-next"><Markdown text={row.check.scope}/></div>}
+			{row.delivery&&!["sealed","recorded"].includes(row.delivery.state)&&<div className="pr-next">
 				{row.delivery.state==="targets"?<details>
 					<summary>{row.delivery.missing?.length?"确认 "+row.delivery.missing.length+" 条未登记的补充目标":"请核对目标清单"}</summary>
 					{[...new Set([...(row.delivery.unbound||[]),...(row.delivery.invalid||[])])].map(name=>

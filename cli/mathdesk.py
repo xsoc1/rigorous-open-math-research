@@ -27,6 +27,9 @@ def tool(Name):
 	Entry = TOOLS[Name][0].resolve(strict=True)
 	sys.path.insert(0,str(Entry.parent))
 	sys.argv = [str(Entry),*sys.argv[2:]]
+	if(Name=="develop"):
+		import lean_develop
+		sys.exit(lean_develop.main())
 	if(Name=="submission"):
 		import lean_submission
 		sys.exit(lean_submission.main(runtime.MANAGE))

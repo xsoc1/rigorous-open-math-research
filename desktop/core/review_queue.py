@@ -25,7 +25,11 @@ def pull(Config, Item):
 		author=(Item["author"] or {}).get("login",""),draft=Item["isDraft"])
 
 
-def truncated_text(Config, Blob):
+def media(Name):
+	return Name.lower().endswith((".png",".jpg",".jpeg",".pdf"))
+
+
+def original_blob(Config, Blob, *, Binary=False):
 	"""Read exactly the immutable blob identified by the verified GraphQL response."""
 	Oid = Blob.get("oid")
 	ensure(isinstance(Oid,str) and re.fullmatch("[0-9a-f]{40}",Oid),"无法确认原件版本")
@@ -34,22 +38,23 @@ def truncated_text(Config, Blob):
 		Data.get("encoding")=="base64" and isinstance(Data.get("content"),str),"GitHub 返回的原件版本或长度不符")
 	try:
 		Body = base64.b64decode(Data["content"].replace("\n","").replace("\r",""),validate=True)
-		Body.decode("utf8")
+		if(not Binary):
+			Body.decode("utf8")
 	except ValueError:
 		raise ValueError("GitHub 原件不是完整的 UTF-8 文本") from None
-	ensure(b"\x00" not in Body,"不能把二进制文件作为审阅文本")
+	ensure(Binary or b"\x00" not in Body,"不能把二进制文件作为审阅文本")
 	return Body
 
 
-def blobs(Config, Queries, *, Limits=PREVIEW):
-	"""Use variables for untrusted paths. Text only, bounded per query and across the task."""
+def blobs(Config, Queries, *, Limits=PREVIEW, Media=False):
+	"""Bound each batch. Keep data attachments as bytes, never parse them as text."""
 	PerFile,Bundle = Limits
 	Message = "送审原件超过大小限制，请分批送审" if Limits==EVIDENCE else "远端只读预览超出文本限额"
 	ensure(len(Queries)<=480,"远端材料过多，请缩小范围或在本地送审")
 	if(len(Queries)>48):
 		All,Total = {},0
 		for I in range(0,len(Queries),48):
-			Part = blobs(Config,Queries[I:I+48],Limits=Limits)
+			Part = blobs(Config,Queries[I:I+48],Limits=Limits,Media=Media)
 			Total += sum(map(len,Part.values()))
 			ensure(Total<=Bundle,Message)
 			All.update(Part)
@@ -66,11 +71,12 @@ def blobs(Config, Queries, *, Limits=PREVIEW):
 		if(Blob is None):
 			continue
 		Length = Blob["byteSize"]
-		ensure(not Blob["isBinary"] and (Blob["isTruncated"] or isinstance(Blob.get("text"),str)),
+		Binary = Media and media(Q[1])
+		ensure(Binary or not Blob["isBinary"] and (Blob["isTruncated"] or isinstance(Blob.get("text"),str)),
 			"无法读取远端文本: "+Q[1])
 		Size += Length
 		ensure(0<=Length<=PerFile and Size<=Bundle,Message)
-		Body = truncated_text(Config,Blob) if Blob["isTruncated"] else Blob["text"].encode()
+		Body = original_blob(Config,Blob,Binary=Binary) if Binary or Blob["isTruncated"] else Blob["text"].encode()
 		ensure(len(Body)==Length,"远端文本长度不符: "+Q[1])
 		Files[Q] = Body
 	return Files
@@ -223,7 +229,7 @@ def packet(Config, Pr, Selection, Goal, Previous=None, *, Revision=None, Reader=
 			Seen.add(Key)
 			Pending.extend(review.results.evidence_needs(R))
 			Names.update(F["path"] for F in R["files"] if F["role"] in review.GROUP
-				and (F["role"]!="note" or R["kind"] not in review.review_evidence.DELIVERABLE))
+				and (F["role"]!="note" or review.verification_note.identifies(F) or R["kind"] not in review.review_evidence.DELIVERABLE))
 			Names.update(S["path"] for S in review.review_evidence.cited_sources(Sources,Key).values() if S["path"])
 		if(Goal!="research"):
 			if(not Entries and any(review.results.target_lists(Index[K]) for K in Seen)):
@@ -234,7 +240,7 @@ def packet(Config, Pr, Selection, Goal, Previous=None, *, Revision=None, Reader=
 			review.local(Root,Name)
 			ensure(not any(P.startswith(".") for P in Name.split("/")),"隐藏文件不进入审阅包")
 		Queries = [(Head,Name) for Name in sorted(Names)]
-		Originals = Reader.read(Queries,Limits=EVIDENCE) if Reader else blobs(Config,Queries,Limits=EVIDENCE)
+		Originals = Reader.read(Queries,Limits=EVIDENCE) if Reader else blobs(Config,Queries,Limits=EVIDENCE,Media=True)
 		for Name in Names:
 			ensure((Head,Name) in Originals,"缺少证明原件: "+Name)
 			save(Name,Originals[Head,Name])

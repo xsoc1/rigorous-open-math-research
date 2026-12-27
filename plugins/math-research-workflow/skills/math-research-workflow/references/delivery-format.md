@@ -21,7 +21,7 @@ authority to share.
 - For a proof using outside axioms, copy the exact transitive names from that
   Lean root into `"external_axioms":["Cited.Result"]`. The map draws them
   separately from proved inputs. This declaration never grants permission:
-  the submission check compares it with Lean and requires independent review.
+  an optional declaration review checks these premises. Ordinary submission requires a [verification note](result-record.md#verification-note).
 
 | Kind | Body | Where |
 | --- | --- | --- |

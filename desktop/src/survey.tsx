@@ -70,7 +70,7 @@ export function CheckQueue({api}:{api:Actions}){
 	const replaced=Object.entries(lean?.corrections||{})
 	const [expanded,expand]=useState(false)
 	const totals=chain&&[chain.strict&&chain.strict+" 项严格核验",chain.external&&chain.external+" 项依赖外引",
-		chain.needs_check&&chain.needs_check+" 项待核对"].filter(Boolean).join("，")
+		chain.reported&&chain.reported+" 项由作者登记",chain.needs_check&&chain.needs_check+" 项待核对"].filter(Boolean).join("，")
 	return <>
 		{queue?.items?.length?<section className="handoff-list">
 			<div className="bar"><h3>复核交接 <small>{queue.pending} 项</small></h3>
@@ -114,11 +114,6 @@ export function CheckQueue({api}:{api:Actions}){
 				<span>{step.phase==="verify"&&step.done<step.total?"正在核验第 "+(step.done+1)+" 项，共 "+step.total+" 项":
 					step.phase==="recheck"?"已复查 "+step.done+" / "+step.total+" 项":step.total+" 项"}</span>
 			</div>}
-			{!!current.attention?.length&&<details className="citation-notice">
-				<summary>正文中值得对照的表述 · {current.attention.length} 处</summary>
-				{current.attention.map((f,i)=><p key={i}>第 {f.line} 行 · {f.question}</p>)}
-				{current.proof&&<button className="link" onClick={()=>api.open(current.proof!)}>阅读原稿</button>}
-			</details>}
 		</div>}
 		{lean?.suspended?.map(s=><div className="open-question" key={s.claim}>
 			<small>暂缓 · {s.kind==="math"?"数学缺口":"工具受阻"}</small>　<Claim api={api} id={s.claim}/>

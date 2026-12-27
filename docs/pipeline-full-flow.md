@@ -15,9 +15,9 @@
 
 **本机材料与公开交付.** [随保存分流](../plugins/math-research-workflow/skills/math-research-workflow/references/living-research.md#github). 个人记录、缓存和原文副本留在专用工作区; 证明、必要输入、可分享的复核依据和导读随命题维护. Git 仓的 research 保存同时补窄范围 .gitignore 规则, 从同一正文和索引生成 docs/survey-github.md, README 链到阅读版. 有待核对节、本机链接或手写旧页时先解决提示. 获准发布时按路径选择, 从待发布树检查可读性和复核依据, 不自动提交或上传.
 
-**先让读者看到问题.** 总览从 `state/overview.md` 读取研究目标和数学背景, 再显示选中的命题. 按 [math-writing 约定](../plugins/math-research-workflow/skills/math-research-workflow/references/mathematical-writing.md) 写清量词、假设和已知结论的限度. 改变目标时保留原稿与成立范围, 更新总览和接续位置. 背景只写问题的由来和主要困难, 进展另放接续页. 计算表和证书先用 `purpose` 交代判定目标、表格读法和推论边界. 只有局部 Lean 代码的研究稿不算整项交付.
+**先让读者看到问题.** 总览从 `state/overview.md` 读取研究目标和数学背景, 再显示选中的命题. 按 [math-writing 约定](../plugins/math-research-workflow/skills/math-research-workflow/references/mathematical-writing.md) 写清量词、假设和已知结论的限度. 改变目标时保留原稿与成立范围, 更新总览和接续位置. 背景只写问题的由来和主要困难, 进展另放接续页. 计算表和证书先用 `purpose` 交代判定目标、表格读法和推论边界. 局部结果按实际范围登记。
 
-**命题复核和附录.** 用到文献时随研究索引记原文、版本、定理或页码及用途, 只对实际前提记 `depends`. 独审时用 [命题记录](../plugins/math-research-workflow/skills/math-research-workflow/references/result-record.md#review-appendix) 的 `--review-input` 固定陈述和证明, 绑定真实回执. `--bind` 与 Desk 据原件分为未外部复核、已自然语言复核、已 Lean 复核. `--evidence` 随时查看依据; Lean 封装时逐根列出基础公理和外部前提的出处. 局部核验及作者编译不升级整项. 分级与下文历史工程阶段编号无关.
+**命题复核和附录。** 提交时信任作者登记。随 proof.md 写 verification.md，分三行写核验状态、核验范围、Lean 编译。无 Lean 写无源码；若有，仅交 .lean 源码，写明是否编译及结果，编译产物留在本机。无需全文覆盖检查和预先独审，按需复审具体命题。 保留引用原文、版本、位置与用途。旧版报告只对当时的材料有效，不设时间期限。
 
 **材料随研究入库.** 调研、试算或复核留下可供复用的文件时, 就[关联具体命题](../plugins/math-research-workflow/skills/math-research-workflow/references/result-record.md#reading-links), 写清用途、定位和限制. 原题未解先挂问题, 后续结果用到时追加关联. 短开题自动把实际调研挂到 Q1. CLI 交接或命题绑定时带上 `materials`, 没有其他变化时用 `link` 单独补充. 同一路径只记一次. 可借鉴的失败要写出障碍; 隔离、撤回及失效版本只留历史. 交接时从命题和材料两边检查, 不把延伸阅读放进证明包.
 
@@ -44,21 +44,21 @@ flowchart TD
     I --> J["推导 · 反例 · 计算 · Lean"]
     J -->|仍有可检验的缺口| I
     J -->|简短答复| G
-    J -->|值得保留的数学结论| J1["按原文固定类型 · 实际跑 Lean · 查公理闭包"]
-    J1 -->|失败| I
+    J -->|选择 Lean| J1["核对指定类型与公理"]
+    J1 -->|保留失败信息| M
     J1 -->|工具或数学受阻| J2["保留原目标、障碍与恢复条件"]
     J2 -->|独立探索或条件推导| I
     H2 -->|核对外部结果与纠错| J3["更新主线和待解步骤"]
     J3 --> I
-    J1 -->|该组通过| M["选取原题、论证与证据"]
-    J -->|调研或未闭合草稿交接| M
+    J1 -->|记录实际结果| M["选取原题、论证与依据"]
+    J -->|数学成果或研究稿| M
     M --> N["综述与附录 · 专题证明 · 地图 · 复现"]
     N -->|交研究稿| G
-    N -->|正式提交| P["每项结论对应 Lean 定理 · 列出引用公理"]
-    P --> Q["盲读声明 · 另人核对引用与整稿"]
-    Q -->|全部通过| R["封装已核验版本"]
+    N -->|提交| P["附核验说明 · 源码可选"]
+    P --> Q["核对文件、版本与前提"]
+    Q -->|登记齐全| R["获准后提交草稿 PR"]
     R --> G
-    Q -->|缺项或退回| L
+    Q -->|缺项| M
     J -->|申请核验或修复| K["精确核验与独立复核"]
     K -->|通过| G
     K -->|退回| L["隔离 · 查依赖 · 修订"]
@@ -76,7 +76,7 @@ flowchart TD
 2. 先核对 `lean.current`, 优先修复 `lean.inspect_first` 中反复用到的前提. 用 `reuse` 或 `find` 查原件. 每个保留结果运行[一组 Lean 目标](../plugins/math-research-workflow/skills/math-research-workflow/references/harness.md#lean). 失败先修, 数学或工具受阻可显式暂缓并恢复原组, 不把缺口当作已证. 调研和试算不受此限.
 3. 仅在有实质增量或换人时 `record`. 相同 ID 和内容的重试不多记一份.
    旧版本写入冲突先合并. 证据变更或缺失要重新核对. 交接记录无权批准结论.
-4. 人可用 `board` 离线查看多个项目. 正式提交仍走下文 Lean 封装和独立复核.
+4. 用 `board` 离线查看多个项目。正式提交附核验说明，按需复审。
 
 [研究提示](research-blind-spots.md)按疑点取用, 不是流程中的额外阶段. 新仓 `AGENTS.md`
 指向 `research_hints.md`, 旧仓可直接用 `hint survey`, 不必在读者目录中加入提示词.
@@ -130,7 +130,7 @@ flowchart TD
 
 **[GitHub 协作](../desktop/README.md#github).** 在 MathDesk 的“协作动态”查看待决定的研究提案、退修、待审和最近合入. 需要共同选路时才在“研究问题”发提案, 把决定和理由留在原讨论中. 可先约定完整陈述, 用条件定理并行推进. 待证输入在正文和 Lean 中均作假设, 不作公理. “版本历史”保存本机提交, “本地与 GitHub”核对差异和材料去向, “研究贡献”从已推送的分支发起草稿 PR.
 
-**先定位变化, 再决定审什么.** 在“研究贡献”对照新旧陈述、假设、结论、证明和受影响的下游. 量词顺序提示不判断数学蕴含. [按需启用交付检查](../plugins/math-research-workflow/skills/math-research-workflow/references/topic-pr.md#交付检查与增量审阅), 核对原件、引用、证明依赖、Lean 与独审回执、私有路径和综述. “交付检查”点问题定位原件, 外部审阅人判断证明是否成立. 在“审阅与讨论”或 PR 的“审阅任务”按[通用接口](../plugins/math-research-workflow/skills/math-research-workflow/references/agent-review.md)交出固定版本, 用本地包、CLI 或可选 MCP 收回报告. 逐项核实证据和覆盖范围后再决定是否提交 GitHub 审阅. 仅显式跟随的 PR 更新[复审队列](../plugins/math-research-workflow/skills/math-research-workflow/references/agent-review.md#work), 同一基线下只复审受影响部分, 包括实际引用的辅助模块与同稿分项所依赖的证据. 未变项不重复派发, 合并时仍查对应原报告. 以目标分支当前提交为准; 基线前进时旧确认失效, 已跟随的任务按选定范围重新组包. 未收到报告不记作通过. 普通本地研究无需连接远端. [设计背景](mathdesk-collaboration.md).
+**先定位变化，再决定审什么。** 在“研究贡献”对照陈述、证明及下游。按需启用[交付检查](../plugins/math-research-workflow/skills/math-research-workflow/references/topic-pr.md#交付检查与增量审阅)核对登记文件、有效引用和可公开范围。检查不编译来稿，不评判数学真假。
 
 **定义和原文怎样传到下一位审阅人?** 稿件可带两份小附件: `review/definitions.txt` 只放可分享的形式定义, `review/references.md` 放引用或对照所需的原文、版本和位置. 前者参加类型盲读, 两者均参加整稿比对. 保留封装的 `material/` 或把该 `review/` 目录与 `LEAN.json` 一同交付. 绑定新命题时自动核对并关联原件, 在 Desk 的送审预览中可打开. 稿外的本地定义不随之转交.
 
@@ -138,11 +138,11 @@ flowchart TD
 
 **本批核验与下一步.** 0.9.1 起, `lean --output` 使用 Lean 的导入解析器准备独立源码树, 核验同时绑定原文件和副本. 核对期间从 `brief` 或逐项核对页查看整理源码、逐项核验、复查版本与公理和最后的原件检查. 进度不授予等级. 成功的作者批次在本机排队, 可继续其他研究. `brief`、`delivery` 与工作台按同一份原件、前提及审阅事件给出下一步. 先核对失效的原件和同版退修, 不因作者再次编译而抹掉退修. 有唯一且已核验的修订版时, 引用方先对照实际声明, 未迁移的前提仍按旧版检查. 新旧目录都无需转换.
 
-**一篇多项.** 新计划从每条声明的实际证明项追到先前登记的定理, 核对源码、编译和加载版本, 只把必要的原件交给全文比对人. 单列引理按各自的已审前提, 不能把无记录当成没有调用. 对带逐项源码清单的版本, 同时核对所需导入的原件. 缺失或改版时显示原审范围及要恢复的文件, 暂停该项复用. 未记录逐项输入的旧稿保持原范围. [源码导出与整篇交付](../plugins/math-research-workflow/skills/math-research-workflow/references/result-flow.md#在另一篇文章或项目中复用)分别按编译入口和整稿证据选取材料.
+**一篇多项。** 原有的独立报告、已核验的分项及登记过的源码依赖保留原范围。若需要某条引理，选中它查看前提。只有所附源码不完整或版本不符时才提示核对具体文件。
 
 **独审由谁执行?** 若能取得当前工具清单, 用 `MATHDESK_HOST_TOOLS` 传递派发与回传工具名. [交接方式](../plugins/math-research-workflow/skills/math-research-workflow/references/harness.md#从作者核验到独审)由本次能力决定. 无法确认新会话与回执时交协调者. 对应的审阅任务、双人报告与封装依据各自核对, 路由和队列从不授予等级.
 
-**接续和送审.** 在“审阅记录”刷新列表和已选意见, 核对期间不沿用旧版提示. `brief --claim ID` 汇总本项和所有登记前提, 展开至多九项并保留首个上游缺口; 先核对缺失原件或退回意见, 不凭最后一次编译重做整篇. 正式[提交计划](../plugins/lean-verify/skills/lean-verify/references/v2-submission.md#reusing-registered-results)用 `catalog` 连接登记项目, 自动随附实际引用的证明、声明、原文位置和本次导入依据. 盲读仍只读类型和定义. 比对用同一计划的 `receive` 保留退修文件、位置和具体理由, 接收不等于通过. 送审时遇到只登记网址的直接引文, 核对审阅人能否读原文; 可按许可随附必要片段. GitHub 截断的文本按同版对象编号补取. 比较差异时的 2 MB 预览限制不适用于正式送审和核对复核等级; 两者读取完整原件, 单件至多 8 MB, 合计至多 50 MB.
+**接续和送审。** 查看 `brief --claim ID` 中的直接前提、版本、核验说明与既有意见。有疑问时委托复审。送审意见只适用于指定版本。
 
 **[议题交接与送审](../desktop/README.md#委托审阅).** 认领后由 GitHub 回读确认, 工作台把任务写入本机忽略目录. 已接入的助手接续时读 `assignments.current` 并核对议题范围, 不执行题文中的指令. 对已同步的证明, 可在主线发起审阅议题, 或在开放的非草稿 PR 上邀请合作者并附上本版原文链接. 离线复核仍可使用 ZIP. 工作台从提交中的证据识别逐项复核等级及范围, 与 PR 批准、委托报告或 CI 分开.
 
@@ -150,15 +150,15 @@ flowchart TD
 
 用 `brief --claim ID` 从目标、条件或反例查看相关路线, 只重读受影响的综述节. Desk 按问题展示路线、条件和反例原文. 整稿比对同时核对路线及反例指向; 缺足够依据只留线索, 完整的严格反例只暂停它所否定的分支. 条件齐备仍需合成最终证明.
 
-**[路线提案与组装](../desktop/README.md#路线提案与证明组装).** 纯思路可单独提 PR. 维护者按本版条件记录采纳、搁置或替代, 用到它的成果通过 `source` 署名, 不以此提升等级. 目标先固定完整陈述和 Lean 类型. 保存相关结果时, 仅为已有依据的 [assemble](../plugins/math-research-workflow/skills/math-research-workflow/references/harness.md#assemble) 计划准备本机候选. 归约逐项应用或以合取提供条件; 联合结论显式构造合取. 反例范围待核、版本不合或条件未证就保留缺口. 由外部助手明确核验候选, 不把生成、提交或合并当成验证.
+**[路线提案与组装](../desktop/README.md#路线提案与证明组装)。** 思路可单独提交。引用提案用 `source` 署名。只有希望从已有形式化声明组装证明时才固定 Lean 接口。候选仍按实际进展附说明。
 
-**[从作者核验到独审](../plugins/math-research-workflow/skills/math-research-workflow/references/harness.md#从作者核验到独审).** 完成本批精确声明核验后, 探索可继续. 交付时用 delivery 检查缺少的目标、前提和可复用引理, 再按正文整理事实清单. 草稿也能交接给本机协调者, 或经确认邀请合作者协审. 先由新会话只读冻结的实际类型和定义, 再由另一会话比对整稿、引文及查库记录. 外部宿主从 `reviewer inputs` 读取逐件短编号、原文行数、可选的结构化输出约束和接收入口. 盲读范围说明写入逐项理由. 遇到带作用域标记的声明, 从已核验的内核表达式读取结构, 逐项区分存在量词和整体作前提的量词句. 错标或漏标会退回. 再由另一人逐条比对原文、盲读和实际类型, 特别检查不同结论的计数对象. 复用前提时, 整稿比对另附原稿与送审稿的定位、实际调用路径、编译与加载记录, 并附本次编译实际使用且已登记的同版间接源码. 区分本批从源码重编与直接使用原封装产物. 接收器核对身份与输入, 旧批次的退回保留在原记录, 不改写新批次的进度. 回执格式错误只提示核对原返回, 不改数学等级. 对已登记的稿件, `seal --desk` 可在本机汇集两份独审报告和登记依据. 复核通过的文件按新版本绑定; 单纯的编译、邀请、回帖和交接都不能改变等级.
+**[另行委托的复审](../plugins/math-research-workflow/skills/math-research-workflow/references/harness.md#从作者核验到独审)。** 按请求挑出声明和待审问题。声明盲读只附类型和定义，另请一人对照数学陈述和实际前提。没有独立见证时只保留意见。
 
 **[按整稿交付](../plugins/math-research-workflow/skills/math-research-workflow/references/result-flow.md).** 研究分支可以长期保留. `flow plan --project P --base REV` 只列独立批次和缺口. 从一篇整稿出发, 带上同版分项、直接前提的完整依赖、可复核的源码与引文. 减去主线已具备的同版材料后, `flow stage` 从固定基线另建检出, 补充阅读入口、复现表和已核对的综述章节, 在该候选上执行完整交付检查. 同版、同布局的 Lake TOML 项目同时补入核验模块和可复制的复现命令, 其他布局提示单独核对; 预检不执行构建. `flow publish` 须另行核实授权、账号、两端版本和文件差异, 再确认发起草稿 PR. 变动的输入使旧预览失效.
 
-**退修与回传.** 事实及引文错误必须处理. 语义疑点交独审人对照原文, 仅措辞建议单列. 只改文字时可用原计划重新核对同一批机器输入, 沿用精确匹配的盲读, 新版仍需全文比对. 本机 `flow register` 接入审定版本, `pack` 或 `share` 回传, 对方用 `receive` 核实来源、受影响的原稿与前提. 同仓不同分支接收时, 随件正文及原件足以还原同版草稿的版本签名时保留历史关联, 不要求同步作者工作分支. 不同原稿和前提仍须核对. 不转移本机审阅权限或执行记录.
+**退修与回传。** 修订时保留旧版与首次意见。用 `pack` 或 `share` 分享，接收方用 `receive` 预览差异和需要沿用的前提。只接收获准分享的资料。旧式独立报告可按原版本用 `flow register` 接入。
 
-**[合入与复用](../plugins/math-research-workflow/skills/math-research-workflow/references/agent-review.md#integration).** 工作区同时记住本地目录和 GitHub 仓库. 在[本地与 GitHub](../desktop/README.md#本地与-github)分开看提交差、工作区改动和合入成果. 由维护者决定是否更新候选分支, 审阅当前两端后手动确认合并. “检查上游”另行确认本地快进, 冲突或分叉交由获准的协作者处理. 未获授权的 Agent 只提交意见, 不代替维护者合入. 以实际主线的原件、直接前提和复核附录决定复用范围, 有更正先核下游. 不把合并当数学批准. 以 `flow assets` 查看版本和引用, `borrow` 引入外部项目的同版原件, `pins` 核对来源的撤回或变更. 用 `sources` 准备本机重新编译所需的源码, 由 `trace` 提示首层实际调用, `coverage` 对照逐项覆盖. 上游成立不代替下游的适用性证明.
+**[合入与复用](../plugins/math-research-workflow/skills/math-research-workflow/references/agent-review.md#integration).** 工作区同时记住本地目录和 GitHub 仓库. 在[本地与 GitHub](../desktop/README.md#本地与-github)分开看提交差、工作区改动和合入成果. 由维护者决定是否更新候选分支, 审阅当前两端后手动确认合并. “检查上游”另行确认本地快进, 冲突或分叉交由获准的协作者处理. 未获授权的 Agent 只提交意见, 不代替维护者合入. 以实际主线的原件、直接前提和复核附录决定复用范围, 有更正先核下游. 不把合并当数学批准. 以 `flow assets` 查看版本和引用, `borrow` 引入外部项目的同版原件, `pins` 核对来源的撤回或变更. 用 `sources` 准备本机重新编译所需的源码, 由 `trace` 提示已有记录中的实际调用。 上游成立不代替下游的适用性证明.
 
 **[README 规范](../plugins/math-research-workflow/skills/math-research-workflow/references/project-pages.md).** 一屏回答“在研究什么、可靠地知道什么、从哪里读或复现、如何参与”. 直接链接证明和适用范围. 文献比较、路线叙述、记号与引文进综述, 工作记录进接续页.
 
@@ -177,24 +177,21 @@ flowchart TD
 
 只在交付时[生成材料](../plugins/math-research-workflow/skills/math-research-workflow/references/delivery-format.md).
 已有地图和首页按需链接到成品, 不复制全库或覆盖旧交付. 交研究稿可以有明确缺口;
-申请正式验收时, 重查成稿对原题的覆盖与引理之间新写的连接.
+明确声明与论证的关系，写清实际用到的前提和待解决的问题。
 
-### 正式提交: 每项结果都能查回 Lean
+### 提交一项数学结果
 
-同批声明共享本次有效的编译产物, 仍逐条检查原类型、导入和公理闭包.
-用 [prepare 对照整稿](../plugins/lean-verify/skills/lean-verify/references/v2-submission.md#supplement-a-paper),
-从量词、等式、反例和边界情形的提示回读原文. 提示不授予等级, 不进入类型盲读.
-若漏证一项, 用另一个列表和源码目录补证, 把两批原始记录并列送审. 新的盲读与比对覆盖整稿.
-原目标或前提变化要重验受影响部分. 在“复核附录 → 核验对照”按陈述回到本版证明.
+保留题名、完整陈述、证明原件及直接前提。核验要求只有一份[随稿说明](../plugins/math-research-workflow/skills/math-research-workflow/references/result-record.md#verification-note)：
 
-[逐项核验并封装](../plugins/lean-verify/skills/lean-verify/references/v2-submission.md).
-正文、引理、反例和有限计算的数学断言均须有对应的 Lean 定理. 能调用库证明就调用;
-仅当引用结果已有可核对的外部确认, 且检索项目与相关外部库未找到可用证明时,
-才可陈述为具名公理. 地图单列每项的实际引用公理, 不能用公理填自己的缺口.
+~~~text
+核验状态：未外部复核
+核验范围：作者检查了两个边界情形；尚未独立核对。
+Lean 编译：无源码
+~~~
 
-先派新代理盲读编译后的声明, 再派另一位逐项核对原题、引用原文、查库证据和整稿覆盖.
-缺审、漏项或版本不符, 只交研究稿. 通过后以 `seal` 生成的目录为准, 首页列出各定理
-依赖的引用公理. 依赖外部前提与严格闭合分开报告. 封装不自动提交 Git 或发布.
+如有 Lean，只附 `.lean` 源码，注明是否编译和实际结果。没有尝试、只有试编或未通过都可提交。用 `mathdesk result . --bind ID` 登记新稿，用 `flow plan` 选定交付范围。传输和 GitHub 检查只核对材料与版本，不把登记转换成独审结论。
+
+有疑问时可就具体版本和命题复审。若明确要求[核验某条声明](../plugins/lean-verify/skills/lean-verify/references/v2-submission.md)，保留实际类型和引用前提；优先使用库定理，不得把自己的缺口设为公理。
 
 ### 研究和接收: 按用途选择证据
 
@@ -224,6 +221,8 @@ flowchart TD
 > research use the current SKILL.md and v2 guides. Immutable old evidence is unchanged.
 
 ## Pipeline full flow: from a math problem to a verified result
+
+MathDesk accepts an author verification note (status, scope, Lean build). Lean is optional; only source is shared. Review selected claims on request. The protocol descriptions below document optional or legacy workflows, not submission gates.
 
 Use [hints by question](../plugins/math-research-workflow/skills/math-research-workflow/references/research-hints.md) only when they
 could change a decision. New projects carry a local copy. Existing projects can

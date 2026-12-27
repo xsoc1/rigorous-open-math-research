@@ -7,6 +7,7 @@ from agent_review import ensure, parse, read, safe_name
 import reading_materials as materials
 import research_notes as notes
 import result_record as results
+import verification_note
 import project_modules as modules
 from review_evidence import DELIVERABLE, appendix
 
@@ -168,13 +169,17 @@ def reuse(Root, Key):
 			Reasons.append(K+" · 缺独立绑定的陈述或证明定位")
 		if(Info.get("tier")=="lean" and R.get("binding",{}).get("version")!=2):
 			Reasons.append(K+" · 旧版复核须重新比对整项陈述和证明定位")
-		if(Info.get("tier")!="lean" or Info["code"] not in ("strict","external")):
+		if(not verification_note.recorded(R) and (Info.get("tier")!="lean" or Info["code"] not in ("strict","external"))):
 			Reasons.append(K+" · "+Info["label"]+"，不能作为整项 Lean 依据")
 		if(Info.get("appendix",{}).get("missing")):
 			Reasons.append(K+" · 复核附录不全")
 	Links = reading(document(Root,READING),Rows.keys())
 	Related = [V for N,V in Links.items() if Key in V["claims"] and materials.local(Root,N).is_file()]
-	Status = "仅供研究" if Reasons else ("须保留外部假设" if any(R["check"]["code"]=="external" for R in Subset) else "按已核范围引用")
+	Status = "仅供研究" if Reasons else "按已核范围引用"
+	if(not Reasons and any(verification_note.recorded(R) for R in Subset)):
+		Status = "可按作者登记的范围引用"
+	if(not Reasons and any(R["check"]["code"]=="external" for R in Subset)):
+		Status = "须保留外部假设"
 	return dict(id=Key,status=Status,chain=Chain,reading=Related,blockers=list(dict.fromkeys(Reasons)),
 		downstream=[P for P in notes.downstream(Rows,[Key]) if P!=Key])
 

@@ -1,6 +1,6 @@
 # MathDesk CLI
 
-不打开工作台就可以开始或继续研究. 解压到可信目录, 用 Python 3.10+ 执行下面的入口. 不要求桌面程序、MCP、Codex 或单独安装技能. 本地建仓需要 Git; 资料库的 YAML 工具需要 PyYAML. 核验数学证明另需项目指定的 Lean/Lake、依赖和两位独立审阅人.
+不打开工作台就可以开始或继续研究. 解压到可信目录, 用 Python 3.10+ 执行下面的入口. 不要求桌面程序、MCP、Codex 或单独安装技能. 本地建仓需要 Git; 资料库的 YAML 工具需要 PyYAML. 只有实际运行 Lean 时才需要项目指定的工具链和依赖。
 
 ```text
 python -I -B -X utf8 cli/mathdesk.py --version
@@ -16,7 +16,7 @@ Windows 也可从解压目录使用 `mathdesk.cmd` (需 Python 启动器); 在 L
 - 用 `mathdesk guide` 读取简短入口. 按需查 `guide workflow`、`guide methods`、`guide assets`、`guide lean` 或 `guide writing --project P`. 路径按各自文件的目录解析. 跟随原题, 语言偏好不能改变验证规则.
 - 用 `mathdesk intake --project P --query "关键词"` 读取同一份前沿资料, 核查原文后再引用. 只有获准联网时才用 `--refresh`. 用 `mathdesk snapshot --project P --survey --reviews` 查阅工作台使用的命题、路线和核验信息, `catalogue --project P` 查看完整目录.
 - `mathdesk record --project P --input handoff.json` 记录有意义的进展. 用 `mathdesk delivery --project P --claim ID` 查缺口. `mathdesk result P --evidence ID` 查看依据及范围. 当 `localSources.problems` 非空时, 取回同版源码再复用; `recorded` 只说明原来核过哪一版. 组装候选和作者核验不授予证明等级.
-- `mathdesk submission --project W --plan review/plan.json prepare` 核对整篇. W 是包含计划及隔离检出的工作目录. 命令已绑定随包的审阅工具, 无需 `--review-tools`. 用 `reviewer` 留存实际派发及盲读返回; 使用 `submission` 接收另一人的比对结果, 两份通过后才可 `seal --desk`. 外部会话用 `mathdesk reviewer --project W inputs --packet PACKET` 读取附件编号、输出格式和 `receiver`. 对带量词标记的声明, 逐项填写[两组作用域](plugins/manage-math-research-program/skills/manage-math-research-program/references/v2-review.md#scope-checks); 仍须提交完整盲读. 保留原始返回, 不手工修补回执. 不自己批准或自动合并.
+- 提交证明时附 [verification.md](plugins/math-research-workflow/skills/math-research-workflow/references/result-record.md#verification-note)，写核验状态、范围和 Lean 编译情况。有 Lean 只提交 `.lean` 源码。用 `mathdesk result P --bind ID` 绑定新稿。作者登记即可提交，复审按需进行。
 
 [完整命令与数据格式](plugins/math-research-workflow/skills/math-research-workflow/references/harness.md) · [独审与封装](plugins/lean-verify/skills/lean-verify/references/v2-submission.md) · [工作流入口](agent/mathdesk/skills/mathdesk/SKILL.md)
 
@@ -26,13 +26,13 @@ Windows 也可从解压目录使用 `mathdesk.cmd` (需 Python 启动器); 在 L
 
 ### 把一篇稿件交付给另一位研究者
 
-用 `mathdesk flow plan --project P --base origin/main` 比较已获取的主线. 选择一篇后用 `flow coverage` 看正文与 Lean 声明的对应. 需要另建交付分支时用 `flow stage`, 回传整篇审定稿时用 `flow pack`. 接收方在自己的项目中先用 `flow receive --project P --from 成果包.zip` 查看实际差异. 只有确认来源后才追加本次的 `--confirm TOKEN`. 同仓的同版原稿可随审定版核实. 预检中的 `reading.lake.command` 供在可信根工程复现, 需手动接入时改看 `reading.lake.reason`.
+用 `mathdesk flow plan --project P --base origin/main` 查看变动。用 `flow stage` 生成候选分支，或 `flow pack` 回传成果包。接收方在本项目运行 `flow receive --project Q --from 成果包.zip`，核实来源和文件后才附加 `--confirm TOKEN`。
 
 `mathdesk flow capabilities` 查询 [mathdesk/flow-v1](plugins/math-research-workflow/skills/math-research-workflow/references/result-flow.md). 使用 JSON 请求也须由宿主单独指定本地路径和确认码. 所有本机预检均可离线进行, GitHub 发布和附件链接另需已授权的 `gh`.
 
 ### 在验证时继续研究
 
-`lean --output` 自动隔离本批的 Lean 源码和本地导入, 并绑定原件. 通过后在本机排队, 用 `brief --project P --compact` 接续. 有同版退修先处理退修, 需要迁移引用时先核对新旧声明.
+`lean --output` 按指定目标在本机运行，保留输入和结果，不扫描正文补列断言。可用 `brief --project P --compact` 接续已有核验。`submission`、`reviewer` 用于另行委托的声明核对。
 
 宿主可把当前可见的委派和回传工具名用逗号分隔写入 `MATHDESK_HOST_TOOLS`, 用 `mathdesk info` 查看建议. 不提供清单时默认交协调者; 只有克隆作者会话的工具不能独审. [核对下一步和交接方式](plugins/math-research-workflow/skills/math-research-workflow/references/harness.md#从作者核验到独审)
 

@@ -84,7 +84,7 @@ export const Markdown=memo(function Markdown({text,path="",open,names,line=1,anc
 					}}>{children}</button>
 				let target=""
 				try {target=relative(path,decodeURIComponent(url))} catch {}
-				if(instructions(target))return null
+				if(instructions(target))return /\.lean$/i.test(target)?<span>{children}</span>:null
 				const id=node?.properties["data-claim"]
 				const ref=names&&typeof id==="string"&&Object.hasOwn(names,id)?id:undefined
 				if(ref)return <Proposition className="link" id={ref}>{children}</Proposition>

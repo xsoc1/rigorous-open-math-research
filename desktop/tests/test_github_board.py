@@ -71,6 +71,19 @@ class BoardTests(unittest.TestCase):
 				queue.blobs(self.Config,[Pair],Limits=queue.EVIDENCE)
 			self.assertEqual(Get.call_count,1)
 
+	def test_evidence_image_is_pinned_as_bytes_not_a_text_preview(self):
+		Pair = (self.Item["headRefOid"],"paper/figure.png")
+		Raw = b"\x89PNG\0"
+		Blob = dict(oid="f"*40,isBinary=True,isTruncated=False,byteSize=len(Raw),text=None)
+		Rest = dict(sha=Blob["oid"],encoding="base64",size=len(Raw),content=base64.b64encode(Raw).decode())
+		with patch.object(board,"verify",return_value=dict(p0=Blob)),patch.object(gh,"api",return_value=Rest) as Get:
+			with self.assertRaises(ValueError):
+				queue.blobs(self.Config,[Pair])
+			Get.assert_not_called()
+			self.assertEqual(queue.blobs(self.Config,[Pair],Limits=queue.EVIDENCE,Media=True)[Pair],Raw)
+			with self.assertRaises(ValueError):
+				queue.blobs(self.Config,[(Pair[0],"proof.md")],Limits=queue.EVIDENCE,Media=True)
+
 	def test_packet_failure_is_visible_and_retriable(self):
 		Folder = self.Store/"queue"/"4"
 		with patch.object(queue,"blobs",side_effect=ValueError("原件不完整")):
@@ -95,7 +108,7 @@ class BoardTests(unittest.TestCase):
 		self.assertEqual(Rows["P"]["linkOnly"],Rows["A"]["linkOnly"])
 		self.assertNotIn("linkOnly",Rows["B"])
 
-	def get(self,Config,Queries,*,Limits=None):
+	def get(self,Config,Queries,*,Limits=None,Media=False):
 		Head = self.Item["headRefOid"]
 		Files = dict(self.Files)
 		Files["state/claims.json"] = wire.state.json_bytes(self.Data)

@@ -329,9 +329,9 @@ export function Board({api,handoff,compareMerged,page}:{api:Actions,page:string,
 						{job&&<div className="gb-progress"><b>{jobTitle} · {job.auto?"跟随新稿":"单次"}</b>
 							{job.problem&&<p>{job.problem}</p>}
 							{job.sheet&&<>
-								<p>本机助手下次接续时将看到这版清单。先补齐声明和证明的对应关系，再由独立会话分别盲读和比对。</p>
+								<p>本机助手下次接续时将看到这版清单。如需复审 Lean 声明，可分别安排盲读与比对。</p>
 								<div className="gb-actions"><button className="link" onClick={()=>copy(job.sheet!)}>复制交接清单路径</button>
-								<button className="link" onClick={()=>handoff("independent")}>前往整篇独审</button></div></>}
+								<button className="link" onClick={()=>handoff("independent")}>前往专项复审</button></div></>}
 							{job.path&&<small>只读委托 · 未经独立身份核对的报告仅作建议</small>}
 							{job.report?.claim_results.map(v=>{
 								const target=job.targets?.[v.id], file=target?.proof||variants?.find(i=>i.id===v.id)?.proof
@@ -359,7 +359,7 @@ export function Board({api,handoff,compareMerged,page}:{api:Actions,page:string,
 								{variants.some(v=>!v.changed)&&<button className="link" onClick={()=>expand(!expanded)}>{expanded?"收起未变命题":"另选未变命题 · "+variants.filter(v=>!v.changed).length}</button>}
 								<CitationNotice sources={Object.fromEntries(variants.filter(v=>keys.includes(v.id))
 									.flatMap(v=>Object.entries(v.linkOnly||{})))}/>
-								<select aria-label="送审要求" value={goal} onChange={e=>standard(e.target.value)}><option value="research">研究稿</option><option value="formal">正式成果</option><option value="strict">严格核验</option></select>
+								<select aria-label="送审要求" value={goal} onChange={e=>standard(e.target.value)}><option value="research">数学复审</option><option value="formal">Lean 记录</option><option value="strict">严格核验</option></select>
 								<Invite api={api} config={config} selected={keys} goal={goal} pr={{number:d.number,head:d.headRefOid,base:d.baseRefOid,draft:d.isDraft}}
 									disabled={busy||!!problem||!keys.length} lock={block} refresh={reload}/>
 								{!d.isDraft&&<label className="inline"><input type="checkbox" checked={auto} onChange={e=>repeat(e.target.checked)}/>跟随此 PR：只重新送审所选项中依据变动的命题。目标分支变化时重新核对全部所选项。</label>}

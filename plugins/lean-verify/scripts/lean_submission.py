@@ -617,11 +617,10 @@ def prepare_inputs(Project, PlanFile, Review, Preview=False):
 	for Name, Source in Stage.items():
 		if(Name.endswith(".lean")):
 			require(Files[Source]["sha256"] in LeanFiles, f"Lean source outside verified snapshots: {Name}")
+	# This legacy obligation id binds the selected declarations to their evidence.
 	Claims.append(dict(id="coverage", verification="formal", statement=
-		"Check the entire submitted material against the inventory. Every mathematical assertion, including "
-		"lemmas, counterexamples and finite results, must have Lean coverage. Flag omissions, unsupported prose "
-		"or misleading claims of unconditional closure. Check how all cited axioms are used. "
-		"Check that supplied Lean sources are the actual verified versions, not unrelated snapshot files."))
+		"Match the submitted Lean declarations and source versions to their recorded checks and premises. "
+		"Assess only the requested statements. Do not inventory the manuscript or require Lean for other prose."))
 	BlindInputs = []
 	for Name in Definitions:
 		require(not include(Name, "definitions").rstrip().endswith(b":="), "definition ends at :=; include its body: " + Name)
@@ -721,7 +720,7 @@ def coverage_page(Summary, Lang):
 		return En if Lang == "en" else Zh
 	def code(Name):
 		return "<code>" + escape(Name).replace("|", "&#124;") + "</code>"
-	Lines = ["# " + tr("Lean 提交核验", "Lean submission"), "",
+	Lines = ["# " + tr("所选 Lean 声明的核验", "Checks of selected Lean declarations"), "",
 		tr("[交付材料]", "[Material]") + "(material/" + ("README.md" if "README.md" in Summary["files"] else "") + ") · "
 		+ tr("[声明、出处与核验记录]", "[Declarations, citations and checks]") + "(LEAN.json)", "",
 		tr("事实 | Lean 定理 | 额外引用公理", "Fact | Lean theorem | External axioms"), "---|---|---"]

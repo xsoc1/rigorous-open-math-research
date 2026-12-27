@@ -6,13 +6,14 @@ import re
 
 import research_state as state
 import project_modules as modules
+import verification_note
 
 LINKS = {"question":("所属问题","相关工作"),"related":("相关结果","相关结果"),
 	"generalizes":("推广自","推广到"),"corrects":("修订","后续修订"),
 	"refutes":("反例针对","反例"),"part":("局部依据","用于其中一步"),
 	"specializes":("特例所属","特例"),"source":("来源","引用此来源")}
 LABELS = dict(strict="严格核验",external="依赖外部假设",partial="部分核验",
-	pending="待复核",none="未形式化",stale="需重核",withdrawn="已撤回")
+	pending="待复核",none="未形式化",reported="作者登记",stale="材料或版本不匹配",withdrawn="已撤回")
 TECHNICAL = {"build","lean","axioms","review","readback"}
 REVIEW_SOURCES = {"review/definitions.txt":"盲读定义","review/references.md":"对照原文"}
 
@@ -247,6 +248,8 @@ def recorded_scope(Row, Read):
 				state.require_hash(Item[Field])
 			check(Item["origin"] in ("same-build","sealed-build") and Item["declaration"].strip())
 	Current = Row["binding"]["version"]==2
+	if(not Current and "statement" in Root and Spec["coverage"]=="full"):
+		check(Root["statement"]==Row["text"])
 	if(Current and Spec["coverage"]=="full"):
 		Proofs = Root["proof_files"]
 		check(Root["statement"]==Row["text"] and Proofs)
@@ -270,6 +273,9 @@ def recorded_scope(Row, Read):
 	Original = source_files(Packet,Row)[File]
 	check(any(F["role"]=="lean" and F["sha256"]==Original and Path(F["path"]).name==Path(File).name for F in Files))
 	check(Packet["review"]!=Packet["readback"] and len(set(Packet["reviewers"]))==2)
+	if(Current and Row.get("author_ids")):
+		from review_evidence import independent
+		check(all(independent(Row,Reviewer) for Reviewer in Packet["reviewers"]))
 	Reviewers,Reports = set(),{}
 	for Role in ("readback","review"):
 		Token = Packet[Role]
@@ -557,7 +563,8 @@ def assess(Rows, Read, Registered, FileState, Bound):
 			Info["code"] = "withdrawn" if Row["kind"]=="withdrawn" else "stale"
 			if(Bad.intersection(Row["closure"])-{Row["id"]}):
 				Info.get("localSources",{}).pop("missingOnly",None)
-			Row["issues"].append(Row["id"]+" · 本项或前提的版本、复核依据不再匹配")
+			if(not Row["issues"]):
+				Row["issues"].append(Row["id"]+" · 当前命题、直接前提或报告与登记的版本不同")
 		elif(Row.get("formal")):
 			Info.update(scope=Row["formal"]["scope"],assumptions=list(Row["formal"].get("assumptions",{}).values()))
 		Info["label"] = LABELS[Info["code"]]
@@ -576,7 +583,7 @@ def assess(Rows, Read, Registered, FileState, Bound):
 		research_routes.context(Rows)
 
 
-ROLES = {"proof":"证明", "source":"来源", "lean":"Lean 声明", "build":"编译回执",
+ROLES = {"proof":"证明", "source":"来源", "lean":"Lean 源码", "build":"编译回执",
 	"review":"独立复核", "data":"实验", "note":"原文", "axioms":"外引说明", "readback":"类型盲读"}
 
 
@@ -773,9 +780,7 @@ def review_input(Root, Row):
 	import research_notes
 	Proofs = {}
 	Inputs = []
-	for F in Row["files"]:
-		if(F["role"] not in ("proof","source")):
-			continue
+	for F in verification_note.originals(Row["files"]):
 		Item = local(Root,F["path"])
 		check(Item.is_file() and 0<Item.stat().st_size<=8_000_000)
 		Digest = state.file_hash(Item)
@@ -819,6 +824,7 @@ def main():
 		Data = catalog(Root)
 		if(Args.review_input is not None):
 			Row = {R["id"]:R for R in records(Data)}[Args.review_input]
+			verification_note.attach(Root,Row,local,Discover=True)
 			Result = review_input(Root,Row)
 		else:
 			Result = evidence(Root,Data,Args.evidence)
@@ -847,6 +853,7 @@ def main():
 			reading_materials.manifest_rows(Root,"state/materials.json",8_000_000,reading_materials.SCHEMA,"items")
 			for Item in Draft.get("materials",[]):
 				reading_materials.check_file(Root,Item["path"])
+		verification_note.attach(Root,Row,local,Discover=True)
 		check(Row["files"] and all(L["type"] in LINKS and L["id"] in Index and L["id"]!=Args.bind for L in Row.get("links",[])))
 		for F in Row["files"]:
 			Item = local(Root,F["path"])
@@ -854,6 +861,8 @@ def main():
 			Value = state.file_hash(Item)
 			check(F.setdefault("sha256",Value)==Value)
 		attach_review_sources(Root,Row)
+		if(Row.get("kind") in verification_note.DELIVERABLE):
+			verification_note.read(Row["files"],lambda F: local(Root,F["path"]).read_bytes())
 		bind(Row,Index)
 		Body = state.json_bytes(dict(Draft,**Row) if Modular else Legacy)
 		check(len(Body)<=1_000_000)
@@ -863,12 +872,17 @@ def main():
 			reading_materials.merge(Root,Materials,Args.bind)
 		Info = evidence(Root,Data,Args.bind)[Args.bind]
 		state.atomic_write(Target,Body,Old)
-	print("Bound draft: "+Args.bind)
+	if(Info.get("code")=="reported"):
+		Note = Info["verification"]
+		print("已登记: "+Args.bind+" · "+Note["status"]+" · Lean: "+Note["compilation"])
+		print(Note["path"]+" · "+Note["scope"])
+	else:
+		print("Bound draft: "+Args.bind)
 	if(any(R.get("assembly") for R in Index.values())):
 		import proof_assembly
 		for Status in proof_assembly.hints(Root,Index,Args.bind,Generate=True):
 			print("组装: "+json.dumps(Status,ensure_ascii=False))
-	if("tier" in Info):
+	if("tier" in Info and Info.get("code")!="reported"):
 		A = Info["appendix"]
 		print(Info["tierLabel"]+" · Lean: "+Info["label"]+" · 独立核验报告 "+str(len(A["reports"]))+" · 文字复核 "+str(len(A["reviews"]))+
 			" · 引文 "+str(len(A["sources"]))+" · 额外公理 "+(str(len(A["axioms"])) if A["runs"] else "未取得清单"))

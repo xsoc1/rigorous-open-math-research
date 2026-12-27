@@ -9,6 +9,7 @@ import uuid
 
 from reading_materials import local, manifest_rows, require_text
 import research_state as state
+import verification_note
 
 
 def progress(Root):
@@ -57,7 +58,7 @@ def desk_now(Root, Rows, Focus, Checked, Steps):
 		return list(Found.values())
 	def blocked(Row):
 		return (failures(Row) or Row.get("gap") or Row["check"].get("appendix",{}).get("missing")
-			or Row["check"]["code"] not in ("strict","external") or Row["issues"])
+			or Row["check"]["code"] not in ("strict","external","reported") or Row["issues"])
 	Cone = [Index[K] for K in Target["closure"] if K in Index]
 	# Prefer an actual missing original over a derivative "stale" badge.
 	Problem = next((R for R in Cone if failures(R)),None)
@@ -66,6 +67,8 @@ def desk_now(Root, Rows, Focus, Checked, Steps):
 	Counts = Counter("needs_check" if blocked(R) else R["check"]["code"] for R in Cone)
 	View = dict(focus=Focus,source="已核对本项及全部登记前提；same/files 为与绑定版本一致的原件数/总数。",closure={},
 		chain=dict(total=len(Cone),strict=Counts["strict"],external=Counts["external"],needs_check=Counts["needs_check"]))
+	if(Counts["reported"]):
+		View["chain"]["reported"] = Counts["reported"]
 	if(len(Keys)>9):
 		View["omitted"] = len(Keys)-9
 		Keys = Keys[:8]+[Problem["id"] if Problem and Problem["id"] not in Keys[:8] else Keys[8]]
@@ -77,6 +80,8 @@ def desk_now(Root, Rows, Focus, Checked, Steps):
 		Info = R["check"]
 		Files = R["files"]
 		Item = dict(code=Info["code"],parents=R["needs"][:8],same=sum(F["state"]=="same" for F in Files),files=len(Files))
+		if(Info.get("verification")):
+			Item["verification"] = Info["verification"]
 		if(any(F["state"]=="unbound" for F in Files)):
 			Item["unbound"] = sum(F["state"]=="unbound" for F in Files)
 		if(len(R["needs"])>8):
@@ -100,10 +105,10 @@ def desk_now(Root, Rows, Focus, Checked, Steps):
 	if(Problem):
 		View["inspect"] = Problem["id"]
 	InChain = {R["id"] for R in Cone}
-	Active = [I for I in Steps if I["id"] in InChain and I["state"] not in ("sealed","history")]
+	Active = [I for I in Steps if I["id"] in InChain and I["state"] not in ("sealed","recorded","history")]
 	Pending = next((I for I in Active if I["id"]==Focus and I["state"] in ("revise","supply")),None)
 	Pending = Pending or next(iter(Active),None) or next((I for I in Steps if I["id"]==Focus),None)
-	if(Pending and Pending["state"]!="sealed"):
+	if(Pending and Pending["state"] not in ("sealed","recorded")):
 		View.update(start=Pending["id"],state=Pending["state"],next=Pending["action"]+" · "+Pending["title"])
 		for K in ("successor","migrations","packet"):
 			if(K in Pending):
@@ -134,12 +139,6 @@ def brief(Root, Entries=(), *, Claim=None, Suggested=None, Main=(), Checked=None
 		Report["current"] = {K:Current[K] for K in ("claim","targets","proof","lean_project","count","run","status") if K in Current}
 		if(Live:=live_progress(Root,Current)):
 			Report["current"]["progress"] = Live
-		if(Current.get("attention") and Current.get("proof") and
-			state.file_hash(local(Root,Current["proof"]))==Current.get("proof_sha256")):
-			from manuscript_checks import CHECKS
-			Questions = {Q for _,Q in CHECKS}
-			Report["current"]["attention"] = [N for N in Current["attention"] if isinstance(N,dict)
-				and type(N.get("line")) is int and N["line"]>0 and N.get("question") in Questions][:8]
 	if(Rows is None):
 		Rows = manifest_rows(Root,"state/claims.json",1_000_000,"mathdesk/claims-v1","claims")
 	if(Data.get("last")):
@@ -167,7 +166,7 @@ def brief(Root, Entries=(), *, Claim=None, Suggested=None, Main=(), Checked=None
 		raise ValueError("unknown claim: "+Claim)
 	Requested = [Claim] if Claim else [*Watch,*(K for K in (Focus,) if K)]
 	Candidates = [R for K,R in Index.items() if K not in Busy and not fresh(Root,Checks.get(K))
-		and (R.get("formal") or {}).get("coverage")!="full"]
+		and (R.get("formal") or {}).get("coverage")!="full" and not any(verification_note.identifies(F) for F in R.get("files",[]))]
 	Candidates.sort(key=lambda R:-Uses[R["id"]])
 	# Include only proposed corrections related to this focus and the queue.
 	if(not Claim and Candidates):
@@ -183,7 +182,7 @@ def brief(Root, Entries=(), *, Claim=None, Suggested=None, Main=(), Checked=None
 	ByKey = {I["id"]:I for I in Steps}
 	if(ForReader):
 		Report["corrections"] = {K:I["successor"] for K,I in ByKey.items() if "successor" in I}
-	Sidelined = {K for K,I in ByKey.items() if I.get("successor") or I["state"] in ("sealed","reuse","blind_sent","paper_sent")}
+	Sidelined = {K for K,I in ByKey.items() if I.get("successor") or I["state"] in ("sealed","recorded","reuse","blind_sent","paper_sent")}
 	if(Candidates):
 		Inspect = [R for R in Candidates if R["id"] not in Sidelined]
 		Inspect.sort(key=lambda R:0 if R["id"] in Notes else 1)
@@ -195,14 +194,14 @@ def brief(Root, Entries=(), *, Claim=None, Suggested=None, Main=(), Checked=None
 			if(Note["kind"] in ("lemma","reduction","counterexample") and Note["id"] not in Busy and not fresh(Root,Checks.get(Note["id"]))):
 				Report["inspect_first"] = [dict(id=Note["id"],title=Note["topic"])]
 				break
-	Waiting = [I for I in Steps if I["id"] in Watch and I["state"] not in ("sealed","history")
+	Waiting = [I for I in Steps if I["id"] in Watch and I["state"] not in ("sealed","recorded","history")
 		and (I["id"] in Notes or I["id"] in Tips or I["state"]=="retry" or I.get("local"))]
 	if(Waiting and not Claim and not Suggested and not Current):
 		Focus = Waiting[0]["id"]
 	# Authors often run the check before the article is registered.
 	if(not Claim):
 		Bound = {F["path"] for R in Rows for F in R.get("files",[]) if F["role"]=="proof"}
-		Waiting += [dict(id=K,state="register",action="先登记本批证明、目标和直接前提")
+		Waiting += [dict(id=K,state="register",action="登记本稿证明、前提和核验说明")
 			for K,G in Checks.items() if K not in Index and G.get("request") and G.get("proof") not in Bound and fresh(Root,G)]
 	if(Waiting):
 		Report["delivery"] = dict(pending=len(Waiting),claims=[I["id"] for I in Waiting[:3]],
@@ -350,12 +349,6 @@ def run(Root, Args):
 		if(not Proof.is_file()):
 			raise ValueError("missing proof text")
 		Goal.update(proof=Args.proof,proof_sha256=state.file_hash(Proof))
-		if(Proof.suffix.lower() in (".md",".tex",".txt")):
-			import manuscript_checks
-			Locators = [T["locator"] for T in Items if isinstance(T.get("locator"),str)]
-			Notes = list(manuscript_checks.attention(Proof.read_text(encoding="utf-8-sig",errors="replace"),Locators))
-			if(Notes):
-				Goal["attention"] = Notes
 	Profile = None
 	if(Args.output and (getattr(Args,"environment",None) or getattr(Args,"managed_output",False))):
 		import lean_profiles
@@ -460,5 +453,5 @@ def run(Root, Args):
 			Answer["diagnostics"] = str(Trace)
 		if(Passed):
 			Answer["handoff"] = Handoff
-			Answer["next"] = ("已加入本机独审交接。" if "request" in Handoff else "交接文件未写入，请核对核验目录。")+"登记后用 delivery --claim 核对原件与前提；可并行研究。"
+			Answer["next"] = "请在核验说明中写清本次检查的声明和编译情况。提交只附源码，按需复审。"
 		return Answer

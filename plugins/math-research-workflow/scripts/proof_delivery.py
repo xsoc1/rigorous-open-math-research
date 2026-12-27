@@ -5,14 +5,15 @@ from pathlib import Path
 
 import agent_review as review
 import review_handoff
+from verification_note import recorded, identifies
 from agent_review import ensure, parse
 from reading_materials import local
 from result_record import target_lists, target_name, unlisted_targets, evidence_needs
 
 STEP = {
-	"sealed":"已整篇核对", "files":"核对变动的原件", "targets":"确认补充目标",
-	"reuse":"先核对原稿对应声明", "wait":"先核对前提", "author":"补齐声明与证明",
-	"prepare":"准备独审材料", "checked":"已有作者核验记录，准备独审"
+	"recorded":"已登记核验说明", "sealed":"已有独立核验记录", "files":"核对变动的原件", "targets":"确认补充目标",
+	"reuse":"先核对原稿对应声明", "wait":"先核对前提", "author":"登记核验说明",
+	"prepare":"附核验说明即可提交", "checked":"在核验说明中登记本机结果"
 }
 
 
@@ -77,7 +78,7 @@ def batches(Root, Row, Checked):
 STEP.update(review_handoff.PHASES,history="已有核验后继，保留原稿供追溯",migrate="先按实际声明核对迁移",
 	checking="核对进行中的核验批次",paused="按暂停记录核对恢复条件",retry="先检查上次未完成的核验")
 ORDER = ("files","revise","supply","receipt","bind","seal","compare","paper","blind","checking","retry",
-	"targets","checked","prepare","migrate","author","reuse","wait","blind_sent","paper_sent","paused","history","sealed")
+	"targets","checked","prepare","migrate","author","reuse","wait","blind_sent","paper_sent","paused","history","recorded","sealed")
 
 
 def rank(Item):
@@ -93,10 +94,10 @@ def plan(Root, Rows, Keys, Checked=None, *, Catalog=None, Notes=None, Tips=None,
 	if(Tips is None):
 		Tips = review_handoff.hints(Root,Rows)
 	Busy = Busy or {}
-	Eligible = {K for K,R in Index.items() if K not in Notes and "check" in R and sealed(R)}
+	Eligible = {K for K,R in Index.items() if K not in Notes and "check" in R and (sealed(R) or recorded(R))}
 	Superseded = review_handoff.replacements(Records,Eligible)
 	Scope = [Index[K] for K in dict.fromkeys(Keys) if K in Index and Index[K]["kind"] in review.review_evidence.DELIVERABLE]
-	Found,Extras,Invalid,Targets,Conflicts = inventory(Root,Scope)
+	Found,Extras,Invalid,Targets,Conflicts = inventory(Root,[R for R in Scope if not recorded(R)])
 	Owners = {R["id"]:[L["id"] for L in R.get("links",[]) if L["type"]=="part"] for R in Scope}
 	Graph = {R["id"]:set(evidence_needs(R)) for R in Scope}
 	Users = Counter(K for R in Records if R["id"] not in Superseded and R["kind"]!="withdrawn" for K in R.get("needs",[]))
@@ -126,7 +127,7 @@ def plan(Root, Rows, Keys, Checked=None, *, Catalog=None, Notes=None, Tips=None,
 			or any(F["state"] not in ("same","unbound") for F in Row["files"])):
 			State = "files"
 		elif(Key in Eligible):
-			State = "sealed"
+			State = "recorded" if recorded(Row) and not sealed(Row) else "sealed"
 		elif(Key in Superseded):
 			State = "migrate" if Users[Key] else "history"
 		elif(Key in Notes):
@@ -149,6 +150,9 @@ def plan(Root, Rows, Keys, Checked=None, *, Catalog=None, Notes=None, Tips=None,
 			State = Tips.get(Key,{}).get("phase","prepare")
 		Item = dict(id=Key,title=Row["title"],state=State,action=STEP[State],level=Depth[Key],
 			uses=Users[Key],listed=len(Ids),blocked=Needs,parts=Parent)
+		if(State=="recorded"):
+			Item["verification"] = Row["check"]["verification"]
+			Item["canPrepare"] = bool(Row.get("author_ids") and target_lists(Row) and any(F["role"]=="lean" for F in Row["files"]))
 		if(Key in Superseded):
 			Item["successor"] = Superseded[Key]
 		if(Moves):
@@ -302,9 +306,10 @@ def prepare(Root, Row, Out, Options, Prior=None, *, LeanRoots=()):
 	Authors = Options.get("authors",[])
 	Batches = Options.get("batches",[])
 	ensure(isinstance(Authors,list) and isinstance(Batches,list),"作者和批次必须使用列表")
+	ensure(Row.get("author_ids") or Authors,"如需独立复审，请列出作者身份")
 	Stage = Out/"draft"
 	Spec = dict(stage=Stage.relative_to(Work).as_posix(),brief="brief.json",catalog=Root.name,
-		author_ids=list(dict.fromkeys(Row["author_ids"]+Authors)),proofs=Draft["proofs"],batches=Batches)
+		author_ids=list(dict.fromkeys(Row.get("author_ids",[])+Authors)),proofs=Draft["proofs"],batches=Batches)
 	Spec["review_index"] = 3
 	if(Options.get("citations")):
 		Spec["citations"] = Options["citations"]
@@ -317,7 +322,7 @@ def prepare(Root, Row, Out, Options, Prior=None, *, LeanRoots=()):
 		ensure(len(Files)<500 and sum(map(len,Files.values()))+len(Raw)<=review.LIMIT,"请按独立证明分批准备")
 		Files[Name] = Raw
 	for F in Row["files"]:
-		if(F["role"] not in ("proof","source","lean","axioms")):
+		if(F["role"] not in ("proof","source","lean","axioms") and not identifies(F)):
 			continue
 		Name = review.attachment(F["path"])
 		Raw = review.read(local(Root,Name))
@@ -331,7 +336,10 @@ def prepare(Root, Row, Out, Options, Prior=None, *, LeanRoots=()):
 			Name = "review/"+Path(Name).name
 		add(Name,Raw)
 	import research_notes
+	from public_delivery import require_shared, records_for
 	Refs = review.review_evidence.cited_sources(research_notes.load(Root)[1]["sources"],Row["id"])
+	Share = {F["path"] for F in Row["files"] if F["role"] in ("proof","source","lean","axioms") or identifies(F)}
+	require_shared(Root,[*Share,*records_for(Root,[Row["id"]]),*(R["path"] for R in Refs.values() if R["path"])])
 	if(Refs):
 		add("review/sources.json",review.state.json_bytes(Refs))
 		for Ref in Refs.values():
@@ -391,12 +399,12 @@ def run(Root, Args):
 		# Only re-use machine inputs from the selected earlier plan. New review evidence
 		# changes the packet, never the decision on the earlier version.
 		Upgrade = Prior and Options.get("review_index",0) in (0,1) and Item["state"] in ("supply","revise","receipt")
-		ensure(Item["state"] in ("prepare","checked") or Prior and Item["state"]=="retry" or Upgrade,
+		ensure(Item["state"] in ("prepare","checked","recorded") or Prior and Item["state"]=="retry" or Upgrade,
 			Item["action"]+": "+Args.claim)
 		Selected = Options if Prior else None
 		if(Prior):
 			Options = previous_inputs(Root,Row,Args.input,Options)
-			Report["reuse"] = "仅沿用所选机器输入。重验清单后核对盲读，另做本版整篇比对。"
+			Report["reuse"] = "仅沿用所选机器输入。重验清单后核对盲读，另行比对本版所选声明。"
 		elif(isinstance(Options,dict) and Options.get("schema")=="mathdesk/review-request-v1"):
 			# Never accept batch locations or a verdict from a handoff. Resolve
 			# all current batches through the receiving project's own checks.

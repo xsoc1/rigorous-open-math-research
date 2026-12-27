@@ -1,7 +1,7 @@
 {
   "name": "math-research-workflow",
-  "version": "2.38.0",
-  "description": "A lightweight mathematics research harness for surveys, evidence, handoffs and verified submissions. Use the skill, JSON CLI or optional MCP tools.",
+  "version": "2.39.0",
+  "description": "Research mathematics, maintain sources and hand off proofs with short verification notes. Use the skill, JSON CLI or optional MCP tools.",
   "author": {
     "name": "xsoc1"
   },
@@ -17,7 +17,7 @@
   "interface": {
     "displayName": "Math Research Workflow",
     "shortDescription": "Start, continue and hand over mathematics research",
-    "longDescription": "Survey and resume research across hosts with a JSON CLI, optional MCP tools and an offline reading view. Keep drafts separate from verified submissions.",
+    "longDescription": "Keep research, proof texts and source references together. Submit a verification note and optional Lean source. Request review when useful.",
     "developerName": "xsoc1",
     "category": "Developer Tools",
     "capabilities": [],

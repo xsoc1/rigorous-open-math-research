@@ -10,7 +10,7 @@ mathdesk read --project P --path research_map.md
 
 第一行只缩短输出, 不改变分支、反例、待审和证据检查. `snapshot --project P` 使用桌面同一读取逻辑, 加 `--survey` 或 `--reviews` 按需读取综述或审稿进度. `catalogue --project P` 完整枚举. 这些读取不启动桌面. `init --workspace` 在本机排队, 下次打开或刷新工作台项目列表时才登记; 不改写已打开项目和预览偏好.
 
-在 MathDesk 中用 `result P --evidence T` 查看复核附录, `develop` 开发证明, `submission` 处理整篇, `reviewer` 记录真实独立派发和回传, `assets` 管理资产, `merged` 核对实际合入的版本. 各命令的 `--help` 保留原工具的参数和退出码. `submission` 绑定同一发行包的审阅工具, **省略**旧脚本所需的 `--review-tools M`. 不允许用项目脚本替换它.
+用 `result P --evidence T` 读核验说明。作者登记即可提交。`develop` 是可选的 Lean 开发工具，`submission` 与 `reviewer` 只供专项独立复审。
 
 `brief` 返回项目入口节选、最近草稿、交接版本 `revision`、证据变化及最多
 20 个已有作业 ID. 先核原题与进度, 再决定查文献、推导、找反例或复核.
@@ -117,7 +117,7 @@ python scripts/math_harness.py board --project P --out handoff.html
   lean、txt、csv、tsv, 每份至多 2,000,000 字节. 不读隐藏文件或目录链接.
   `same` / `changed` / `unavailable` 比较记录时的文件版本和现有材料.
   它不保存原文副本; 原证明请另用 Git 或现有封存工具保留.
-  交接始终是 `draft`. 数学提交仍需 Lean 逐项核验和独立复核.
+  交接始终是 `draft`。保留结论时附证明及[核验说明](result-record.md#verification-note)。
 - 页码用 `history --before N` (不含 N), N 取上一页的 `before`.
   记录并不等于一次模型请求或一个自动轮次.
 
@@ -178,7 +178,7 @@ delivery --project P --claim UniqueZero --prepare review-unique
 
 1. 已准备时直接读 `.research-state/assembly/VERSION/` 内的正文、声明和目标清单. 将 VERSION 换成返回的 `version`. 核对源码与依赖后才执行第二行, 在可信 Lean 工程中按模块路径提供同版输入. 由本机显式选择编译器和项目, 不在不受信任的 PR 工程里运行构建. `runs` 指项目外的证据目录.
 2. 第二行重新核对版本, 实际编译完整目标. `--stage AUTHOR` 可选, 用真实作者标识在该副本登记草稿. 编译成功不是交付. 第三行如未找到批次, 用 `--input` 提供返回的真实 `lean.batch` (路径相对 P 的父目录) 及必要定义、引文.
-3. 按[独审与封装](#从作者核验到独审)在新会话分别完成盲读和比对. 只把封装后的原件、两份报告和登记表所列材料带回没有该草稿的交付分支, 用同一成果 ID 首次绑定. 不改写已绑定的旧项, 不提交本机任务目录.
+3. 核对组装稿所用前提，按作者实际检查结果登记 `verification.md`。需要复审时，明确选择声明和版本。
 
 ## Batch review
 
@@ -216,6 +216,8 @@ delivery --project P --claim UniqueZero --prepare review-unique
   `active` 指向当前 id, 按 id 合并后原子替换; 不手填核验状态.
 
 ## 从作者核验到独审
+
+本节为可选流程。日常提交只需[登记说明](result-record.md#verification-note)。独审仅在请求时进行，所选声明的核验范围不扩大到整篇文章。
 
 用 `brief --claim T` 看同版下一步. 退修提示指向受影响的原件; 核对过的后继版不替旧版背书. `history` 供追溯, `migrate` 要求逐项比较引用, 不能批量改写 `needs`. 所有旧稿和未迁移前提仍接受原有 CI 检查.
 
@@ -259,7 +261,7 @@ MathDesk.exe --cli delivery --project P --claim T --prepare review-T
 
 ## Lean
 
-核验期间, `brief` 的 `lean.current.progress` 提供最近的阶段和已处理数. 计数到达目标总数不表示通过, 仍须等完整批次和独立复核.
+按需检查某组目标时，`brief` 的 `lean.current.progress` 给出执行进度。等待最终结果再记录编译情况，交付不以成功为条件。
 
 **一个结果一组目标.** 先按原题写全主结论的预期类型, 不从已完成的证明倒抄.
 引理通过后接回使用它的主结论, 缺库先查声明和实际导入. 只有具体障碍才换篇;
@@ -277,13 +279,13 @@ Lean 编辑器或 `lean_develop.py trial` 快速试错. 值得保留的引理、
 python scripts/math_harness.py lean --project P --claim leftZero --targets targets.json --proof notes/add.md --output evidence
 ```
 
-- 随正文返回的 `attention` 只列值得对照的行. 同批复用编译产物, 每个声明分别核验.
+- 核验按指定声明分别执行；不据正文关键词增加检查义务。
 - 退修要补一条引理时, 保留原列表和源目录, 在新目录以新标识单独核验, 指向同一篇证明.
   `brief --claim ID` 的 `lean.check_inputs` 提示同一证明用过的核验批次, 不表示它们仍然有效.
-  把各次返回的 `batch` 路径放入提交计划的 `batches`, 更新整稿事实和定位. 先用配套
-  `lean_submission.py` 的 `prepare` 对照, 再整篇盲读、比对、封装. 原目标或前提变了, 重查受影响的声明.
-- `--claim` 用稳定的命题标识. 同一份结果有多条断言就列在同一组, 不允许只选
-  其中一个过关. `--proof` 可绑定原文版本. 若 Lean 工程在 P 的子目录, 加
+  若另行请求核对形式声明，用 `batches` 列出所选批次。
+  核对实际使用的原件和版本，复审所选声明；不要求逐句形式化。
+- `--claim` 用稳定的命题标识。列出本次实际要核对的声明，说明相应范围。不要把
+  局部核验写成对整篇文章的独立认可。`--proof` 可绑定原文版本。若 Lean 工程在 P 的子目录，加
   `--lean-project formal`; 目标列表和正文相对 P, 列表中的源码相对 Lean 工程.
 - 自管批次用 [`--managed-output`](storage.md), 或沿用 `--output PATH`. 两者都省略时只固定目标. 明确指定核验输出后才对
   **可信工程**调用配套 lean-verify 的 `verify`. 可传 `--lean`, `--lake`,

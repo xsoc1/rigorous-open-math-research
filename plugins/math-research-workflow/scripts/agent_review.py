@@ -14,6 +14,7 @@ from reading_materials import local
 import result_record as results
 import review_evidence
 import manuscript_checks
+import verification_note
 
 SCHEMA = "mathdesk/review-v1"
 VERDICTS = {"APPROVED","CHANGES_REQUIRED","INCOMPLETE"}
@@ -69,7 +70,9 @@ def claims(Root):
 
 
 def attachment(Name):
+	import public_delivery
 	Name = safe_name(Name)
+	ensure(not public_delivery.private_path(Name),"此材料仅保留在本机："+Name)
 	ensure(not any(P.startswith(".") for P in Name.split("/")) and Path(Name).suffix.lower() not in
 		{".exe",".dll",".cmd",".bat",".ps1",".lnk",".url",".pfx",".pem",".key"}, "不发送隐藏文件、凭据或程序: "+Name)
 	return Name
@@ -107,7 +110,7 @@ def bind_files(Root, Rows, Selected, Goal, Pull=None):
 			for N,Digest in Pinned.items() if N not in Existing)
 		for F in R["files"]+Attached:
 			Role = F["role"]
-			if(Role not in GROUP or (Role=="note" and R["kind"] in review_evidence.DELIVERABLE)):
+			if(Role not in GROUP or (Role=="note" and R["kind"] in review_evidence.DELIVERABLE and not verification_note.identifies(F))):
 				continue
 			Name = attachment(F["path"])
 			if(Name not in Inputs):
@@ -141,6 +144,8 @@ def bind_files(Root, Rows, Selected, Goal, Pull=None):
 	if(Goal!="research"):
 		import proof_delivery
 		proof_delivery.require_lists(Root,[Index[K] for K in Visited])
+	from public_delivery import require_shared, records_for
+	require_shared(Root,[*Inputs,*records_for(Root,Visited)])
 	Packet = dict(schema=SCHEMA,kind="mathematics",goal=Goal,pr=Pull,selected=Selected,claims=Items,inputs=Inputs)
 	ensure(len(state.json_bytes(Packet))<=4_000_000,"索引过大，请分批送审")
 	ensure(len(set(F.casefold() for F in Files))==len(Files),"材料路径大小写冲突")
@@ -200,6 +205,11 @@ def instructions(Packet):
 	Blind = Packet["kind"]=="formal-readback"
 	Goal = ("只将所给 Lean 声明和定义还原为数学语言，保留量词、条件和边界。不得查询题意或比较目标。将还原全文写入 readback。" if Blind else
 		"核对全部待审陈述、证明、量词、边界、直接前提和引文适用性。context 为 true 的项是前提。核对形式化范围与公理，不以局部覆盖代替整项。")
+	if(not Blind and any(verification_note.identifies(A) for C in Packet["claims"] for A in C.get("anchors",[]))):
+		Goal = ("复审所选命题和实际使用的前提、引文，按随附核验说明区分已查和未查范围。"
+			"不要求 Lean 或逐句形式化。发现问题请指出具体原文和原因。")
+		if(Packet["goal"] in ("formal","strict")):
+			Goal += "另按选定要求复查指定的 Lean 声明及其公理。"
 	if(not Blind and any("interface" in R for R in Packet["claims"])):
 		Goal += "逐字对照接口与原题。待证输入必须是定理的显式假设，不能是公理。区分条件结论与已经落实的前提。"
 	if(not Blind and any("reduction" in R for R in Packet["claims"])):
@@ -461,9 +471,7 @@ def assess(Root, P, Raw, Witness=None):
 		for Key in P["selected"]:
 			Row = Index[Key]
 			ensure(Row.get("author_ids"),"本版未登记作者身份，仅可保留建议: "+Key)
-			Session = Reviewer.casefold().removeprefix("external:")
-			ensure(not Session.startswith("external:") and review_evidence.independent(Row,Session)
-				and review_evidence.independent(Row,"external:"+Session),"作者不可自审")
+			ensure(review_evidence.independent(Row,Reviewer),"作者不可自审")
 	else:
 		Reasons.append("未核对独立会话及完成记录")
 	for Vote in R["claim_results"]:
@@ -478,7 +486,9 @@ def assess(Root, P, Raw, Witness=None):
 		if(Witness and R["verdict"]=="APPROVED" and E["code"]!="stale" and not E["issues"] and not E["appendix"]["missing"]):
 			Natural[Key] = dict(results.review_input(Root,Index[Key]),reviewer=Reviewer,coverage="full",
 				verdict="APPROVED",reason=Vote["reason"],citations=Vote.get("citations",[]),
-				attestation=Witness)
+				attestation={K:Witness[K] for K in ("reviewer","reference","packet_sha256","report_sha256","attested")})
+			Parents = {K:results.signature(Index[K]) for K in results.evidence_needs(Index[Key])}
+			Natural[Key]["assessment"] = review_evidence.assessment_id(Natural[Key],Index[Key]["author_ids"],Parents)
 	Reasons = list(dict.fromkeys(Reasons))
 	Action = "COMMENT"
 	if(R["verdict"]=="CHANGES_REQUIRED" and Witness):

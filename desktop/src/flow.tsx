@@ -1,7 +1,7 @@
 import {useEffect,useRef,useState} from "react"
 import {CheckCircle2,ChevronRight,ClipboardCopy,FileArchive,GitPullRequest,PackageOpen,Send} from "lucide-react"
 import type {Config} from "./board"
-import {Actions,call} from "./model"
+import {Actions,call,Verification} from "./model"
 import {Markdown,Modal} from "./read"
 import "./flow.css"
 
@@ -21,19 +21,19 @@ export function title(api:Actions,id:string){
 	return api.data.reading[id]?.title||api.data.claims.find(c=>c.id===id)?.title||id
 }
 
-type RecordInfo={id:string,title:string,text:string,needs:string[],previous:string[],edits:{line?:number,original?:string,revised?:string,before?:string,after?:string}[],reports:number,axioms:string[],paperAxioms:string[],sameDraftProof?:boolean}
+type RecordInfo={verification?:Verification,id:string,title:string,text:string,needs:string[],previous:string[],edits:{line?:number,original?:string,revised?:string,before?:string,after?:string}[],reports:number,axioms:string[],paperAxioms:string[],sameDraftProof?:boolean}
 type LakeInfo = {status:"configured",command:string,added:string[],targets:string[]}|{status:"manual",reason:string}
 type Detail = Envelope & {
 	token?:string,paths?:string[],diff?:{path:string,add:string,remove:string}[],records?:RecordInfo[],claims?:string[],
 	account?:{account:string,private:boolean},repository?:string,branch?:string,body?:string,base?:string,
 	source?:{repository?:string,commit?:string},sections?:string[],downstream?:string[],
-	reading?:{articles:number,lake?:LakeInfo,survey?:string[],totals?:{before:{articles:number,declarations:number},after:{articles:number,declarations:number}}},selection?:{legacyImports?:string[],required:string[],changes:{type:string,path?:string,missing?:string[]}[],imports:Record<string,string>},
+	reading?:{reported?:number,articles:number,lake?:LakeInfo,survey?:string[],totals?:{before:{articles:number,declarations:number},after:{articles:number,declarations:number}}},selection?:{legacyImports?:string[],required:string[],changes:{type:string,path?:string,missing?:string[]}[],imports:Record<string,string>},
 	checks?:{ok:boolean,issues:{category:string,message?:string,reason?:string,path?:string}[]},
 	legacyImports?:string[],attachment?:{url:string},pull?:{url:string,number:number},file?:string,directory?:string,
 	links?:{declaration:string,id?:string}[],offers?:{owner:string,declaration:string}[]
 }
 const confirmText:Partial<Record<Operation,string>>={publish:"推送并创建草稿 PR",share:"上传成果包",stage:"选择存放位置并生成分支",receive:"确认来源，接入本项目",register:"登记为新版本",borrow:"按此版本引入",part:"登记分项"}
-const labels:Record<Operation,string>={stage:"本地交付分支",publish:"创建草稿 PR",share:"回传正式成果",pack:"保存成果包",sources:"导出源码",receive:"接收成果",register:"登记独审封装",borrow:"跨项目复用",part:"登记可引用的引理",trace:"实际证明调用"}
+const labels:Record<Operation,string>={stage:"本地交付分支",publish:"创建草稿 PR",share:"分享成果包",pack:"保存成果包",sources:"导出源码",receive:"接收成果",register:"登记独审封装",borrow:"跨项目复用",part:"登记可引用的引理",trace:"实际证明调用"}
 const completed:Record<string,string>={applied:"已接入本项目",unchanged:"本项目已有同版成果",saved:"已导出",staged:"已生成本地分支",published:"草稿 PR 已创建",shared:"已生成固定版本链接"}
 
 function Scope({api,info:d}:{api:Actions,info:Detail}){
@@ -60,10 +60,11 @@ function Scope({api,info:d}:{api:Actions,info:Detail}){
 		</div>)}
 		{d.records?.map(r=><details key={r.id} className="flow-record" open={d.records?.length===1&&!r.edits.length}>
 			<summary>{r.title}</summary><Markdown text={r.text}/>
-			<div className="flow-caption">独立报告 {r.reports} 份 · {r.axioms.length?"本项依赖外引："+r.axioms.join("、"):"本项无外引数学公理"}
-				{r.paperAxioms.length>0&&<p>整稿外引公理：{r.paperAxioms.join("、")}</p>}</div>
+			{r.verification?<><div className="flow-caption">作者登记 · {r.verification.status} · Lean：{r.verification.compilation}</div>
+				<Markdown text={r.verification.scope}/></>:<div className="flow-caption">独立报告 {r.reports} 份 · {r.axioms.length?"本项依赖外引："+r.axioms.join("、"):"本项无外引数学公理"}
+				{r.paperAxioms.length>0&&<p>整稿外引公理：{r.paperAxioms.join("、")}</p>}</div>}
 			{!!r.needs.length&&<p>前提：{r.needs.map(i=>title(api,i)).join("、")}</p>}
-			{!!r.previous.length&&<p>保留原稿，另存审定版。</p>}
+			{!!r.previous.length&&<p>保留原稿，另存修订版。</p>}
 			{r.sameDraftProof&&<p>两版正文相同。仅接入审定版，保留原稿的版本记录。</p>}
 		</details>)}
 		{d.operation==="borrow"&&<p>锁定原命题与核验依据。本项目如何满足它的假设，仍须在新证明中说明。</p>}
@@ -76,7 +77,8 @@ function Scope({api,info:d}:{api:Actions,info:Detail}){
 		{d.checks&&(d.checks.ok?<p className="flow-ok"><CheckCircle2/>隔离候选通过交付检查 · 基线 {d.base?.slice(0,9)}</p>:
 			<div className="alert">{d.checks.issues.map((i,n)=><p key={n}>{i.message||i.reason||i.category} {i.path}</p>)}</div>)}
 		{d.reading&&<p>新增 {d.reading.articles} 篇正文 · {d.claims?.length} 项登记 · 沿用 {d.selection?.required.length||0} 项主线前提</p>}
-		{d.reading?.totals&&<p>复现表：{d.reading.totals.before.articles} → {d.reading.totals.after.articles} 篇，{d.reading.totals.before.declarations} → {d.reading.totals.after.declarations} 条不同声明</p>}
+		{!!d.reading?.reported&&<p>随稿核验说明 · {d.reading.reported} 篇</p>}
+		{d.reading?.totals&&<p>独立核验记录：{d.reading.totals.before.articles} → {d.reading.totals.after.articles} 篇，{d.reading.totals.before.declarations} → {d.reading.totals.after.declarations} 条不同声明</p>}
 		{lake&&(lake.status==="manual"?<p className="flow-caption"><strong>另行核对构建方式：</strong>{lake.reason}</p>:
 			<div className="flow-lake">
 				<strong>在项目根目录复现</strong>
@@ -94,7 +96,7 @@ function Scope({api,info:d}:{api:Actions,info:Detail}){
 			{d.paths.map(path=>{const row=d.diff?.find(i=>i.path===path)
 				return <div key={path}><span>{path}</span>{row&&<small>+{row.add}　−{row.remove}</small>}</div>})}</details>}
 		{d.body&&<details className="flow-record"><summary>草稿 PR 正文</summary><Markdown text={d.body}/></details>}
-		{d.operation==="receive"&&d.status==="preview"&&<p>已核对原件和独审记录。请向发送人确认来源后再接入，原有材料不会被覆盖。</p>}
+		{d.operation==="receive"&&d.status==="preview"&&<p>请确认来源、版本和核验范围后再接入。原有材料不会被覆盖。</p>}
 	</>
 }
 
@@ -140,7 +142,7 @@ export function Receive({api}:{api:Actions}){
 	const transfer=useTransfer(api)
 	return <>
 		<button className="outline" onClick={()=>show(true)}><PackageOpen/>接收成果</button>
-		{open&&<Modal title="接收审定成果" close={()=>show(false)}>
+		{open&&<Modal title="接收成果" close={()=>show(false)}>
 			<p>选择合作者发来的成果包，或粘贴指向固定提交的 GitHub 成果链接。先看差异，再决定是否接入。</p>
 			<button className="outline" onClick={()=>{show(false);transfer.run({operation:"receive"})}}><FileArchive/>选择本地 ZIP</button>
 			<form className="flow-link" onSubmit={e=>{e.preventDefault();show(false);transfer.run({operation:"receive",link:url.trim()})}}>

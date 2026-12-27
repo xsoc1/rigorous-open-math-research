@@ -18,6 +18,12 @@ import flow_materials as materials
 import flow_release as release
 import result_record as records
 import desk
+import agent_review as review
+import proof_delivery
+import research_check
+import verification_note
+import review_snapshot
+import merged_results
 
 
 class FlowTests(unittest.TestCase):
@@ -134,7 +140,9 @@ class FlowTests(unittest.TestCase):
 		Bound = dict(role="build",path="evidence/LEAN.json",sha256="1"*64)
 		Key["files"].append(Bound)
 		self.assertEqual(assets.parts(Key,{"Q":dict(files=[])}),[])
-		self.assertEqual(assets.parts(Key,{"Q":dict(files=[Bound])}),["Q"])
+		self.assertEqual(assets.parts(Key,{"Q":dict(files=[Bound])}),[])
+		Key["formal"] = dict(root="Lemma")
+		self.assertEqual(assets.parts(Key,{"Q":dict(files=[Bound],formal=dict(root="Theorem"))}),["Q"])
 
 	def test_interrupted_intake_preserves_existing_files(self):
 		View = flow.view(self.Root)
@@ -180,7 +188,7 @@ class FlowTests(unittest.TestCase):
 		self.assertEqual(records.paper_needs(Sheet,"A"),{})
 		self.assertFalse(records.drift(Main,{"P":P}))
 		self.assertTrue(records.drift(Main,{"P":dict(P,text="different")}))
-		View = SimpleNamespace(raw={"P":P},reason=lambda key:"",rows={"M":Main,"P":P})
+		View = SimpleNamespace(raw={"P":P},reason=lambda key,**options:"",rows={"M":Main,"P":P})
 		self.assertEqual(assets.Library.closure(View,["M"],False),["M","P"])
 		self.assertEqual(exchange.dependencies(View,{"M":Main}),{"M","P"})
 		with self.assertRaisesRegex(ValueError,"缺少随附前提"):
@@ -213,7 +221,7 @@ class FlowTests(unittest.TestCase):
 		(Folder/"replay.py").write_text('MODULES = ("Main/Entry","Draft/Share",)\nraise RuntimeError()')
 		self.git("add","--",Base+"replay.py")
 		self.git("commit","-qm","add reproduction list for unchanged receipt")
-		Row = dict(files=[dict(role="build",path=Base+"LEAN.json",sha256=Digest)])
+		Row = dict(formal=dict(root="Entry"),files=[dict(role="build",path=Base+"LEAN.json",sha256=Digest)])
 		Group = materials.Collection.__new__(materials.Collection)
 		Group.root,Group.keys,Group.commit,Group.pins = self.Root,["M"],self.git("rev-parse","HEAD"),{}
 		Group.view = SimpleNamespace(rows={"M":Row})
@@ -252,9 +260,9 @@ class FlowTests(unittest.TestCase):
 			external_axioms=[],expected_type="True",source_inputs={"Entry.lean":Entry["sha256"],"Base.lean":Base["sha256"]})})
 		Seal = dict(source("LEAN.json",json.dumps(Packet)),role="build")
 		Claim = dict(id="A",title="A",text="True",files=[Entry,Seal],formal=dict(root="A"))
-		Paper = dict(files=[Entry,Base,Other,Seal])
-		View = SimpleNamespace(root=self.Root,tree={},rows={"A":Claim,"paper":Paper},
-			raw={"A":Claim,"paper":Paper},closure=lambda Keys,Parts,*,SourcesOnly:["A","paper"] if SourcesOnly else [])
+		Paper = dict(formal=dict(root="A"),files=[Entry,Base,Other,Seal])
+		View = SimpleNamespace(root=self.Root,reported=set(),tree={},rows={"A":Claim,"paper":Paper},
+			raw={"A":Claim,"paper":Paper},closure=lambda Keys,Parts,*,SourcesOnly,Publish:["A","paper"] if SourcesOnly else [])
 		Info = materials.sources(View,["A"])
 		self.assertEqual(Info["paths"],["Base.lean","Entry.lean"])
 		self.assertEqual(Info["external"],["Mathlib"])
@@ -283,8 +291,8 @@ class FlowTests(unittest.TestCase):
 			A=dict(file="A.lean",source_inputs=Inputs,premises={})))
 		save("LEAN.json",json.dumps(Packet),"build")
 		Row = dict(id="A",formal=dict(root="A"),files=Files)
-		View = SimpleNamespace(root=self.Root,tree={},rows={"A":Row},raw={"A":Row},
-			before={},closure=lambda Keys,Parts,*,SourcesOnly:list(Keys))
+		View = SimpleNamespace(root=self.Root,reported=set(),tree={},rows={"A":Row},raw={"A":Row},
+			before={},closure=lambda Keys,Parts,*,SourcesOnly,Publish:list(Keys))
 		Bundle = materials.Collection(View,["A"])
 		self.assertEqual(set(Bundle.paths),{F["path"] for F in Files})
 		self.assertEqual(Bundle.imports,{"Base":"papers/Base.lean"})
@@ -418,8 +426,8 @@ class FlowTests(unittest.TestCase):
 				Proof = original("paper/LEAN.json",records.state.json_bytes(Consumer))
 				R = dict(id="A",formal=dict(root="A"),title="A",text="True",files=[A,Proof],needs=["P"])
 				Index = {"A":R,"P":Part}
-				View = SimpleNamespace(root=self.Root,tree={},rows=Index,raw=Index,before={},
-					closure=lambda Keys,Parts,*,SourcesOnly:["A","P"])
+				View = SimpleNamespace(root=self.Root,reported=set(),tree={},rows=Index,raw=Index,before={},
+					closure=lambda Keys,Parts,*,SourcesOnly,Publish:["A","P"])
 				self.assertEqual(materials.sources(View,["A"])["paths"],["A.lean","H.lean","P.lean"])
 				self.assertEqual(records.pinned_files(Index,["A"],lambda N:(self.Root/N).read_bytes()),
 					{F["path"]:F["sha256"] for F in (A,P,H)})
@@ -543,6 +551,10 @@ class FlowTests(unittest.TestCase):
 		View.rows["Draft"] = dict(files=[dict(role="proof",state="same")])
 		exchange.resolve_context(View,dict(P,context={}))
 		self.assertEqual(R,New)
+		Analytic = dict(R,links=[],history_links=[dict(id="Draft",type="corrects",sameProof=True,version=assets.version(Draft))])
+		Analytic.pop("formal")
+		exchange.resolve_context(View,dict(P,context={},records={"Result":Analytic}))
+		self.assertEqual(Analytic["links"],New["links"])
 		View.rows["Draft"]["files"][0]["state"] = "changed"
 		with self.assertRaises(ValueError):
 			exchange.resolve_context(View,deepcopy(Original))
@@ -624,6 +636,276 @@ class FlowTests(unittest.TestCase):
 		Result = self.apply("impact",base="HEAD",claims=["T1"])
 		self.assertEqual(Result["items"][0]["action"],"recheck")
 		self.assertEqual(self.git("diff","--cached","--name-only"),"")
+
+
+class NoteTest(unittest.TestCase):
+	def setUp(self):
+		Temp = TemporaryDirectory()
+		self.addCleanup(Temp.cleanup)
+		self.base = Path(Temp.name).resolve()
+		self.root = self.base/"paper"
+		self.folder = self.root/"research/results/Root"
+		self.folder.mkdir(parents=True)
+		(self.root/"research/modules.json").write_text('{"schema":"mathdesk/modules-v1"}',encoding="utf8")
+		self.git("init","-q")
+		self.git("add","research/modules.json")
+		self.git("commit","-q","-m","start")
+		self.dest = self.base/"received"
+		shutil.copytree(self.root,self.dest)
+
+	def git(self,*Args):
+		return subprocess.run(["git","-c","user.name=Local","-c","user.email=test@example.org",
+			"-c","core.autocrlf=false",*Args],cwd=self.root,capture_output=True,check=True).stdout.decode().strip()
+
+	def flow(self, Action, Root=None, Fields=None, **Options):
+		return flow.execute(Root or self.root,dict(schema=flow.SCHEMA,operation=Action,
+			claims=["Root"],**(Fields or {})) if Action!="receive" else dict(schema=flow.SCHEMA,
+				operation=Action),**Options)
+
+	def manuscript(self, Compile, Source=False, *, Link=False, Targets=False, Needs=(), Extra=()):
+		Text = "对所有实数 x，都有 x²≥0。"
+		(self.folder/"proof.md").write_text("# 实数的平方非负\n\n"+Text+"\n由实数的全序及乘法的保序性即得。\n",encoding="utf8")
+		Files = [dict(path="research/results/Root/proof.md",role="proof",locator="L3–4")]
+		if(Source):
+			(self.folder/"Proof.lean").write_text("import Mathlib\ntheorem square (x : ℝ) : 0 ≤ x^2 := by positivity\n",encoding="utf8")
+			Files.append(dict(path="research/results/Root/Proof.lean",role="lean",locator="L2"))
+		if(Link):
+			(self.folder/"Scratch.lean").write_text("-- personal scratch",encoding="utf8")
+			with (self.folder/"proof.md").open("a",encoding="utf8") as Paper:
+				Paper.write("[仅供本地阅读](Scratch.lean)\n")
+		Spec = dict(id="Root",kind="result",title="实数的平方非负",text=Text,needs=list(Needs),files=Files)
+		Files.extend(Extra)
+		if(Targets):
+			Spec["author_ids"] = ["Alice"]
+			Target = dict(id="Root",declaration="square",expected_type="∀ x : ℝ, 0 ≤ x^2",file="Proof.lean")
+			(self.folder/"targets.json").write_text(json.dumps(dict(targets=[Target])),encoding="utf8")
+			Files.append(dict(role="build",path="research/results/Root/targets.json",locator="Root"))
+		(self.folder/"claim.json").write_text(json.dumps(Spec),encoding="utf8")
+		if(Compile):
+			(self.folder/"verification.md").write_text(
+				"# 核验说明\n\n核验状态：未外部复核\n\n核验范围：仅作者自查，未作独立复审。\n\nLean 编译："+Compile+"\n",encoding="utf8")
+		return subprocess.run([sys.executable,"-I","-B","-X","utf8",str(SOURCE/"cli/mathdesk.py"),"result",str(self.root),
+			"--bind","Root"],capture_output=True,cwd=SOURCE)
+
+	def test_note_only_to_pr(self):
+		Bound = self.manuscript("无源码")
+		self.assertEqual(Bound.returncode,0,Bound.stderr)
+		State = records.evidence(self.root,records.catalog(self.root),"Root")["Root"]
+		self.assertEqual(State["code"],"reported")
+		self.assertEqual(State["verification"]["build"],"none")
+		self.assertEqual(State["tier"],"unreviewed")
+		Reuse = merged_results.reuse(self.root,"Root")
+		self.assertFalse(Reuse["blockers"])
+		self.assertIn("作者登记",Reuse["status"])
+		Report = research_check.check(self.root,"HEAD")
+		self.assertTrue(Report["ok"],Report["checks"])
+		Meta = self.flow("stage",Fields=dict(base="HEAD",branch="test/report"))
+		self.assertEqual(Meta["status"],"preview",Meta)
+		self.assertIn("核验说明",Meta["body"])
+		self.assertIn("verification.md"," ".join(Meta["paths"]))
+		self.assertEqual(self.flow("assets")["items"][0]["mode"],"reported")
+		Packet,_ = review.prepare(self.root,["Root"])
+		self.assertEqual(Packet["inputs"]["research/results/Root/verification.md"]["role"],"note")
+
+	def test_registration_is_checked_on_the_candidate_not_local_files(self):
+		Base = self.git("rev-parse","HEAD")
+		self.assertEqual(self.manuscript(None).returncode,0)
+		self.git("add","research")
+		self.git("commit","-qm","missing note")
+		Bad = self.git("rev-parse","HEAD")
+		self.assertEqual(self.manuscript("编译失败",True).returncode,0)
+		with self.assertRaisesRegex(ValueError,"核验说明"):
+			review_snapshot.check_registration(self.root,{},Base,Bad)
+		self.git("add","research")
+		self.git("commit","-qm","record failed build")
+		Head = self.git("rev-parse","HEAD")
+		(self.folder/"verification.md").unlink()
+		review_snapshot.check_registration(self.root,{},Base,Head)
+		(self.folder/"Proof.olean").write_bytes(b"compiled")
+		self.git("add","-f","research/results/Root/Proof.olean")
+		self.git("commit","-qm","local only")
+		with self.assertRaisesRegex(ValueError,"编译产物"):
+			review_snapshot.check_registration(self.root,{},Base,self.git("rev-parse","HEAD"))
+
+	def test_pinned_registration_preserves_old_versions(self):
+		from unittest.mock import patch
+		self.assertEqual(self.manuscript("无源码").returncode,0)
+		self.git("add","research")
+		self.git("commit","-qm","first registration")
+		Base = self.git("rev-parse","HEAD")
+		self.assertEqual(self.manuscript("编译通过",True).returncode,0)
+		self.git("add","research")
+		self.git("commit","-qm","overwrite registered proof")
+		with self.assertRaisesRegex(ValueError,"另立版本"):
+			review_snapshot.check_registration(self.root,{},Base,self.git("rev-parse","HEAD"))
+		(self.folder/"claim.json").unlink()
+		self.git("add","research")
+		self.git("commit","-qm","remove")
+		with self.assertRaisesRegex(ValueError,"原命题被移除"):
+			review_snapshot.check_registration(self.root,{},Base,self.git("rev-parse","HEAD"))
+		self.git("switch","--detach",Base)
+		with patch.object(proof_delivery.review_handoff,"returns",side_effect=AssertionError("must not read local returns")):
+			review_snapshot.check_registration(self.root,{},self.git("rev-parse","HEAD^"),Base)
+
+	def test_private_claim_never_travels_in_a_manifest(self):
+		self.assertEqual(self.manuscript("无源码").returncode,0)
+		research_check.delivery.protect(self.root,["research/results/Root/claim.json"])
+		Result = self.flow("pack",Output=self.base/"private.zip")
+		self.assertEqual(Result["status"],"blocked")
+		self.assertIn("claim.json",Result["error"])
+		with self.assertRaisesRegex(ValueError,"claim.json"):
+			review.prepare(self.root,["Root"])
+
+	def test_data_file_bytes_and_withdrawal_in_pinned_history(self):
+		Item = self.folder/"diagram.png"
+		Item.write_bytes(b"\x89PNG\r\n\x1a\n\0")
+		Base = self.git("rev-parse","HEAD")
+		self.assertEqual(self.manuscript("无源码",Extra=[dict(role="data",path="research/results/Root/diagram.png")]).returncode,0)
+		self.git("add","research")
+		self.git("commit","-qm","with data")
+		Head = self.git("rev-parse","HEAD")
+		review_snapshot.check_registration(self.root,{},Base,Head)
+		Claim = self.folder/"claim.json"
+		Row = json.loads(Claim.read_bytes())
+		Claim.write_text(json.dumps(dict(Row,kind="withdrawn")),encoding="utf8")
+		self.git("add","research")
+		self.git("commit","-qm","retire")
+		review_snapshot.check_registration(self.root,{},Head,self.git("rev-parse","HEAD"))
+		Item.unlink()
+		self.git("add","research")
+		self.git("commit","-qm","erase an attachment")
+		with self.assertRaisesRegex(ValueError,"保留原件"):
+			review_snapshot.check_registration(self.root,{},Head,self.git("rev-parse","HEAD"))
+		self.assertFalse(research_check.check(self.root,Head)["ok"])
+
+	def test_note_does_not_prevent_optional_lean_review(self):
+		from types import SimpleNamespace
+		self.assertEqual(self.manuscript("未编译",True,Targets=True).returncode,0)
+		Out = self.base/"optional"
+		Plan = proof_delivery.run(self.root,SimpleNamespace(base=None,claim="Root",prepare=Out,input=None))
+		self.assertEqual(Plan["items"][0]["state"],"recorded")
+		self.assertTrue(Plan["items"][0]["canPrepare"])
+		self.assertEqual(Plan["submission"]["facts"],["Root"])
+		self.assertIn("research/results/Root/verification.md",Plan["submission"]["files"])
+		self.assertEqual(Plan["submission"]["batches"],0)
+
+	def test_link_is_not_authority_to_send_or_receive_scratch_sources(self):
+		self.assertEqual(self.manuscript("无源码",Link=True).returncode,0)
+		Pack = self.base/"paper.zip"
+		self.assertEqual(self.flow("pack",Output=Pack)["status"],"saved")
+		with ZipFile(Pack) as Z:
+			Manifest = json.loads(Z.read("manifest.json"))
+			Blobs = {N:Z.read("files/"+N) for N in Manifest["files"]}
+		Name = "research/results/Root/Scratch.lean"
+		self.assertNotIn(Name,Blobs)
+		Blobs[Name] = b"-- extra"
+		with self.assertRaisesRegex(ValueError,"无关文件"):
+			exchange.check_inventory(Manifest,Blobs)
+		for Name in ("notes/annotations/verification.md","cache/Proof.olean.server","build/Proof.ir","proof/Example.ir.sig"):
+			with self.assertRaisesRegex(ValueError,"本机"):
+				review.attachment(Name)
+
+	def test_unchanged_registered_source_is_available_in_a_shared_workspace(self):
+		self.git("remote","add","origin","https://github.com/team/project.git")
+		self.assertEqual(self.manuscript("无源码").returncode,0)
+		Plan = self.flow("borrow",Root=self.dest,Source=self.root)
+		Added = self.flow("borrow",Root=self.dest,Source=self.root,Confirm=Plan["token"])
+		self.assertEqual(Added["status"],"applied")
+		(self.base/"workspace.json").write_text(json.dumps(dict(projects=[str(self.root),str(self.dest)])),encoding="utf8")
+		View = assets.Library(self.dest,Cache=self.base)
+		self.assertEqual(View.raw["Root"]["borrowed"]["repository"],"team/project")
+		self.assertIn("Root",View.shareable)
+		self.assertFalse(View.holds)
+		(self.folder/"proof.md").write_text("changed",encoding="utf8")
+		self.assertIn("Root",assets.Library(self.dest,Cache=self.base).holds)
+
+	def test_sources_only_and_opt_in_review(self):
+		self.assertEqual(self.manuscript("未编译",True).returncode,0)
+		Pack = self.base/"paper.zip"
+		(self.folder/"Proof.olean").write_bytes(b"local only")
+		Status = self.flow("pack",Output=Pack)
+		self.assertEqual(Status["status"],"saved",Status)
+		with ZipFile(Pack) as Bundle:
+			self.assertEqual({Path(P).name for P in Bundle.namelist()},{"manifest.json","verification.md","proof.md","Proof.lean"})
+		Plan = self.flow("receive",Root=self.dest,Source=Pack)
+		self.assertEqual(Plan["status"],"preview",Plan)
+		self.assertEqual(Plan["records"][0]["verification"]["build"],"unbuilt")
+		Done = self.flow("receive",Root=self.dest,Source=Pack,Confirm=Plan["token"])
+		self.assertEqual(Done["status"],"applied",Done)
+		Sources = self.flow("sources",Root=self.dest,Output=self.base/"code")
+		self.assertEqual(Sources["paths"],["Proof.lean"])
+		self.assertEqual(Sources["reported"],["Proof.lean"])
+		self.assertFalse((self.base/"code/Proof.olean").exists())
+		self.git("add","research")
+		self.assertEqual(research_check.check(self.root,"HEAD")["checks"]["public"]["state"],"fail")
+
+	def test_missing_or_ambiguous_record(self):
+		self.assertEqual(self.manuscript(None).returncode,0)
+		Data = research_check.check(self.root,"HEAD")
+		self.assertFalse(Data["ok"])
+		self.assertIn("核验说明",Data["checks"]["review"]["issues"][0]["reason"])
+		with self.assertRaises(ValueError):
+			verification_note.read([{"role":"note","locator":"核验说明","path":"a.md"}],lambda F:b"Verification status: TODO")
+
+	def test_new_submission_can_cite_unchanged_legacy_premise_without_regrading(self):
+		Pathname = "research/results/Old/proof.md"
+		Location = self.root/Pathname
+		Location.parent.mkdir()
+		Location.write_text("A historical proof.",encoding="utf8")
+		Old = dict(id="Old",title="既有命题",text="x²≥0",kind="lemma",needs=[],files=[
+			dict(role="proof",path=Pathname,locator="L1",sha256=records.state.file_hash(Location))])
+		records.bind(Old,{})
+		(Location.parent/"claim.json").write_text(json.dumps(Old),encoding="utf8")
+		self.git("add","research")
+		self.git("commit","-qm","earlier analytic result")
+		self.assertEqual(self.manuscript("无源码",Needs=["Old"]).returncode,0)
+		Meta = self.flow("stage",Fields=dict(base="HEAD",branch="test/use"))
+		self.assertEqual(Meta["status"],"preview",Meta)
+		self.assertEqual(Meta["selection"]["required"],["Old"],Meta)
+		self.assertTrue(Meta["checks"]["ok"])
+		self.assertNotIn(Pathname,Meta["paths"])
+		self.assertFalse(assets.Library(self.root,"HEAD").shareable.intersection({"Old"}))
+		Location.write_text("changed",encoding="utf8")
+		self.assertEqual(self.flow("stage",Fields=dict(base="HEAD",branch="test/use"))["status"],"blocked")
+
+	def test_local_only_is_respected_on_discovery_export_and_review(self):
+		Public = research_check.delivery
+		File = self.folder/"verification.md"
+		File.write_text("private",encoding="utf8")
+		Public.protect(self.root,[File.relative_to(self.root).as_posix()])
+		self.assertEqual(self.manuscript("无源码").returncode,0)
+		self.assertNotIn("verification",records.evidence(self.root,records.catalog(self.root),"Root")["Root"])
+		Public.protect(self.root,["research/results/Root/proof.md"])
+		with self.assertRaisesRegex(ValueError,"本机"):
+			review.prepare(self.root,["Root"])
+
+	def test_ordinary_build_file_does_not_select_a_seal_directory(self):
+		(self.folder/"LEAN.json").write_text("{}",encoding="utf8")
+		(self.folder/"README.md").write_text("private notes",encoding="utf8")
+		self.assertEqual(self.manuscript("无源码",Extra=[dict(role="build",path="research/results/Root/LEAN.json")]).returncode,0)
+		Pack = self.base/"packet.zip"
+		self.assertEqual(self.flow("pack",Output=Pack)["status"],"saved")
+		with ZipFile(Pack) as Bundle:
+			self.assertFalse(any(N.endswith("README.md") for N in Bundle.namelist()))
+		self.assertEqual(self.flow("receive",Root=self.dest,Source=Pack)["status"],"preview")
+
+	def test_wrong_source_role_is_not_a_no_source_submission(self):
+		(self.folder/"Draft.lean").write_text("-- draft",encoding="utf8")
+		Bound = self.manuscript("无源码",Extra=[dict(role="source",path="research/results/Root/Draft.lean")])
+		self.assertNotEqual(Bound.returncode,0)
+		self.assertIn("lean 角色",Bound.stderr.decode("utf8"))
+
+	def test_build_does_not_grant_a_seal(self):
+		self.assertEqual(self.manuscript("编译通过",True).returncode,0)
+		Row = records.checked_rows(self.root,records.catalog(self.root),"Root")[0]
+		self.assertFalse(proof_delivery.sealed(Row))
+		self.assertTrue(verification_note.recorded(Row))
+		(self.folder/"Proof.lean").write_text("-- later change\n",encoding="utf8")
+		Check = records.evidence(self.root,records.catalog(self.root),"Root")["Root"]
+		self.assertEqual(Check["code"],"stale")
+		self.assertTrue(any("Proof.lean" in S for S in Check["issues"]))
+		self.assertNotIn("verification",self.flow("assets")["items"][0])
+		self.assertEqual(self.flow("pack",Output=self.base/"copy.zip")["status"],"blocked")
 
 
 if __name__=="__main__":

@@ -85,6 +85,13 @@ class PortableReview(unittest.TestCase):
 		self.assertEqual(self.Index.read_bytes(),self.Before)
 
 	def test_witness_and_binding(self):
+		Data = wire.claims(self.Root)
+		Lemma = next(R for R in Data["claims"] if R["id"]=="L1")
+		(self.Root/"verification.md").write_text("核验状态：自查\n核验范围：引理\nLean 编译：无源码",encoding="utf8")
+		Lemma["files"][0]["locator"] = "L1"
+		Lemma["files"].append(dict(role="note",path="verification.md",locator="核验说明"))
+		self.Before = wire.state.json_bytes(Data)
+		self.Index.write_bytes(self.Before)
 		self.prepare()
 		task = self.op("preview",selected=["L1"],goal="research")
 		self.Task = task
@@ -100,7 +107,44 @@ class PortableReview(unittest.TestCase):
 		for F in R["files"]:
 			F["sha256"] = wire.state.file_hash(self.Root/F["path"])
 		wire.results.bind(R,{"L1":R})
-		self.assertEqual(wire.results.evidence(self.Root,Data,"L1")["L1"]["tier"],"natural")
+		Info = wire.results.evidence(self.Root,Data,"L1")["L1"]
+		self.assertEqual((Info["tier"],Info["code"]),("natural","reported"))
+		self.assertEqual(Info["verification"]["scope"],"引理")
+		Opinion = json.loads(Doc.read_bytes())
+		Opinion["attestation"]["packet_sha256"] = "d"*64
+		Doc.write_bytes(wire.state.json_bytes(Opinion))
+		R.pop("binding")
+		R["files"][-1]["sha256"] = wire.state.file_hash(Doc)
+		wire.results.bind(R,{"L1":R})
+		self.assertEqual(wire.results.evidence(self.Root,Data,"L1")["L1"]["tier"],"unreviewed")
+
+	def test_new_opinion_does_not_follow_a_changed_premise_before_binding(self):
+		Data = wire.claims(self.Root)
+		Row = next(R for R in Data["claims"] if R["id"]=="L1")
+		Row["files"][0]["locator"] = "L1"
+		for Key in ("First","Other"):
+			Source = self.Root/(Key+".md")
+			Source.write_text(Key,encoding="utf8")
+			Parent = dict(id=Key,title=Key,text=Key,kind="lemma",needs=[],author_ids=["writer"],
+				files=[dict(role="proof",path=Source.name,locator="L1",sha256=wire.state.file_hash(Source))])
+			wire.results.bind(Parent,{})
+			Data["claims"].append(Parent)
+		Row["needs"] = ["First"]
+		self.Index.write_bytes(wire.state.json_bytes(Data))
+		self.Task = self.op("preview",selected=["L1"],goal="research")
+		self.R.update(packet_sha256=self.Task["packet"],checked_paths=self.Task["inputs"])
+		self.R["claim_results"][0]["id"] = "L1"
+		Report = self.check()["natural"]["L1"]
+		Output = self.Root/"opinion.json"
+		Output.write_bytes(wire.state.json_bytes(Report))
+		Row["files"].append(dict(path=Output.name,role="review",locator="reason"))
+		for F in Row["files"]:
+			F["sha256"] = wire.state.file_hash(self.Root/F["path"])
+		for Key,Tier in (("First","natural"),("Other","unreviewed")):
+			Row["needs"] = [Key]
+			Row.pop("binding",None)
+			wire.results.bind(Row,{R["id"]:R for R in Data["claims"]})
+			self.assertEqual(wire.results.evidence(self.Root,Data,"L1")["L1"]["tier"],Tier)
 
 	def test_stale_parent_and_history(self):
 		self.check()

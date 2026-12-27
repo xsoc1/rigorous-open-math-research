@@ -44,7 +44,7 @@ def read(Root, Name, Limit=8_000_000, Expected=None):
 	return Body.decode("utf-16" if Body.startswith((b"\xff\xfe",b"\xfe\xff")) else "utf-8-sig")
 
 
-ROLE_GROUPS = {"proof":"证明","source":"文献","review":"复核","data":"实验数据","note":"笔记"}
+ROLE_GROUPS = {"proof":"证明","verification":"复核","source":"文献","review":"复核","data":"实验数据","note":"笔记"}
 
 
 def category(Name):
@@ -103,7 +103,7 @@ def documents(Files, Rows, Related=None):
 			continue
 		for File in Row["files"]:
 			if(File["role"] in ROLE_GROUPS):
-				Groups.setdefault(File["path"],set()).add(File["role"])
+				Groups.setdefault(File["path"],set()).add("verification" if results.verification_note.identifies(File) else File["role"])
 	for Name,(Stamp,Size) in Files.items():
 		Roles = Groups.get(Name,())
 		Labels = [Label for Role,Label in ROLE_GROUPS.items() if Role in Roles] or [category(Name)]
@@ -161,7 +161,7 @@ def priority(Root, Names=None):
 	return Files
 
 
-def inventory(Root):
+def inventory(Root, *, IncludeSources=False):
 	Files = priority(Root)
 	Errors = []
 	Queue = [(str(Root),"")]
@@ -187,7 +187,8 @@ def inventory(Root):
 				if(stat.S_ISDIR(Info.st_mode)):
 					if(Entry.name.casefold() not in SKIP):
 						Dirs.append((Entry.path,Name+"/"))
-				elif(stat.S_ISREG(Info.st_mode) and reader_file(Name)):
+				elif(stat.S_ISREG(Info.st_mode) and (reader_file(Name) or
+					IncludeSources and Name.endswith(".lean") and Entry.name!="lakefile.lean")):
 					Files[Name] = (str(Info.st_mtime_ns),Info.st_size)
 			except OSError as Error:
 				Errors.append(f"{Name}: {Error}")

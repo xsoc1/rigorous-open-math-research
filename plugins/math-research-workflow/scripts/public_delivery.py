@@ -13,7 +13,11 @@ PREVIEW = ".research-state/survey-github.md"
 MARK = "<!-- math-research:survey-v1 -->"
 PRIVATE = (".research-state/", ".lean-verify/", ".lake/", "research/work/local/")
 LOCAL_PROGRESS = "state/lean-progress.json"
-DEFAULTS = "".join("/"+P+"\n" for P in PRIVATE[:-1]) + "/research/work/\n/notes/annotations/\n/"+LOCAL_PROGRESS+"\n__pycache__/\n"
+LEAN_OUTPUT = (".olean",".ilean",".ir",".ir.sig",".trace",".c.o",".bc")
+BUILD_DIRS = {".lake",".lean-verify","mathdesk-evidence","lean-verification-runs"}
+DEFAULTS = ("".join("/"+P+"\n" for P in PRIVATE[:-1]) + "/research/work/\n/notes/annotations/\n/"+LOCAL_PROGRESS+
+	"\n__pycache__/\n.lake/\n.lean-verify/\nMathDesk-evidence/\nlean-verification-runs/\n*.olean.*\n"+
+	"".join("*"+Ext+"\n" for Ext in LEAN_OUTPUT))
 
 
 def git_paths(Root, *Args, Input=None):
@@ -33,10 +37,44 @@ def ignored(Root, Paths):
 	return git_paths(Root,"check-ignore","-z","--stdin",Input=b"".join(P.encode()+b"\0" for P in sorted(Paths)))
 
 
+def local_only(Root, Paths):
+	"""Respect exact local-only entries and Git's directory, global and exception rules."""
+	Names = set(Paths)
+	Hidden = {N for N in Names if private_path(N)}
+	if(Names-Hidden and (Root/".git").exists()):
+		Hidden.update(ignored(Root,Names-Hidden))
+	return Hidden
+
+
+def records_for(Root, Keys, Entries=()):
+	"""Find the original ledgers for shared claims, citations and copied survey terms."""
+	import project_modules as modules
+	if(not (Root/".git").exists()):
+		return
+	Keys = set(Keys)
+	Rows,Question = modules.unpack(modules.files(Root))
+	if(Question and "Q1" in Keys):
+		yield modules.MARKER
+	if(Keys-Rows.keys() and (Root/"state/claims.json").is_file()):
+		yield "state/claims.json"
+	for Key,Row in Rows.items():
+		Data = Row.get("research",{})
+		if(Key in Keys or any(Keys.intersection(S.get("depends",[])) for S in Data.get("sources",{}).values())
+			or any(Id in Data.get(Group,{}) for Group,Id in Entries)):
+			yield modules.RESULTS+Key+"/claim.json"
+
+
+def require_shared(Root, Paths):
+	Hidden = local_only(Root,Paths)
+	if(Hidden):
+		raise ValueError("此材料仅保留在本机："+min(Hidden))
+
+
 def private_path(Name):
 	P = Name.casefold()
 	Leaf = P.split("/")[-1]
 	return (P.startswith(PRIVATE+("notes/annotations/","research/work/")) or P==LOCAL_PROGRESS
+		or not BUILD_DIRS.isdisjoint(P.split("/")[:-1]) or Leaf.endswith(LEAN_OUTPUT) or ".olean." in Leaf
 		or Leaf in {".env",".netrc",".npmrc","id_rsa","id_ed25519","credentials.json"}
 		or Leaf.startswith(".env.") and Leaf not in {".env.example",".env.sample",".env.template"}
 		or Leaf.endswith((".pem",".key",".pfx",".p12")))

@@ -85,6 +85,16 @@ class StorageTests(unittest.TestCase):
 			with self.assertRaises(ValueError),lease(self.Workspace):
 				self.fail("a new reader used a moving batch")
 
+	def test_first_scan_shows_the_running_claim_without_a_finished_report(self):
+		self.Run.mkdir(parents=True)
+		catalog.track(self.Workspace,self.Project,self.Run,dict(run=self.Run.name,claim="Pending",status="checking"))
+		Result = self.request("scan")
+		[Item] = Result["items"]
+		self.assertEqual((Item["status"],Item["title"]),("protected","Pending"))
+		self.assertIn("尚未结束",Item["reason"])
+		self.assertNotIn("development-result.json",Item["reason"])
+		self.assertEqual(self.request("tidy",[Item["id"]])["status"],"blocked")
+
 	def test_active_project_and_failed_checks_remain_protected(self):
 		self.Run.mkdir(parents=True)
 		(self.Run/catalog.BATCH).write_text('{"status":"incomplete","targets":[{"id":"failed"}]}')

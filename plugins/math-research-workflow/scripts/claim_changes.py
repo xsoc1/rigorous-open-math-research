@@ -3,7 +3,7 @@ import re
 from collections import defaultdict
 
 import review_evidence
-from result_record import evidence_needs
+from result_record import evidence_needs, signature
 
 QUANTIFIER = re.compile(r"\\(?:forall|exists|nexists)(?![a-zA-Z])!?|[∀∃∄]!?|对任意|对于任意|对每个|存在唯一|存在")
 QUANTIFIERS = {r"\forall":"∀",r"\exists":"∃",r"\exists!":"∃!",r"\nexists":"∄",
@@ -50,7 +50,7 @@ def change_tags(A, B, Paths):
 	for Field,Label in (("inputs","假设"),("output","结论")):
 		if(A.get("interface",{}).get(Field)!=B.get("interface",{}).get(Field)):
 			Tags.append(Label)
-	for Field,Label in (("kind","类别"),("gap","缺口"),("formal","形式化范围"),("author_ids","署名")):
+	for Field,Label in (("kind","类别"),("aliasOf","别名"),("gap","缺口"),("formal","形式化范围"),("author_ids","署名")):
 		if(A.get(Field)!=B.get(Field)):
 			Tags.append(Label)
 	if(A.get("reduction")!=B.get("reduction") or A.get("route")!=B.get("route")):
@@ -66,17 +66,57 @@ def change_tags(A, B, Paths):
 	if(A.get("paper_needs")!=B.get("paper_needs")):
 		Tags.append("分项前提")
 	def groups(Row):
-		return {(F["role"],F["path"],F.get("locator",""),F.get("sha256","")) for F in Row["files"]}
+		from verification_note import identifies
+		return {("verification" if identifies(F) else F["role"],F["path"],F.get("locator",""),F.get("sha256","")) for F in Row["files"]}
 	Left,Right = groups(A),groups(B)
 	Roles = {R for R,Path,_,_ in Left|Right if Path in Paths}
 	Roles.update(F[0] for F in Left^Right)
 	for Group,Label in (({"proof"},"证明"),({"source","axioms"},"引用"),({"lean","build"},"Lean 依据"),
-		({"review","readback"},"独审记录"),({"data","note"},"原件")):
+		({"verification"},"核验说明"),({"review","readback"},"独审记录"),({"data","note"},"原件")):
 		if(Roles & Group):
 			Tags.append(Label)
 	if(not Tags and A.get("binding")!=B.get("binding")):
 		Tags.append("版本依据")
 	return Tags
+
+
+def history_issues(Old, New, Required, Paths):
+	"""The desk and the repository enforce the same append-only version history."""
+	for Key,Original in Old.items():
+		Current = New.get(Key)
+		if(not Current):
+			if(Original["kind"] in review_evidence.DELIVERABLE or Original.get("binding")):
+				yield Key,"原命题被移除，请保留旧稿并登记修订或撤回"
+			continue
+		Retired = Current["kind"]=="withdrawn"
+		if(not Original.get("binding") and not Retired):
+			continue
+		Compare = dict(Current,kind=Original["kind"]) if Retired else Current
+		if(Original.get("binding")!=Compare.get("binding") or signature(Original)!=signature(Compare)):
+			yield Key,"撤回时请保留原陈述和原件" if Retired else "已绑定的命题被改写，请另立版本并指向旧稿"
+		if(Retired and any(F["path"] in Paths for F in Original["files"])):
+			yield Key,"撤回时须保留原件，以便追溯原版"
+	for Key in sorted(Required):
+		if(New[Key].get("formal") and New[Key].get("binding",{}).get("version")!=2):
+			yield Key,"新稿不能继承旧格式的核验等级。请附作者核验说明，或提供本版声明与原件对应的记录"
+
+
+def submissions(Old, New, Paths):
+	"""Only a new or edited result needs a registration. Impact does not resubmit old work."""
+	Required,Invalid = set(),set()
+	for Key,Row in New.items():
+		if(not change_tags(Old.get(Key),Row,Paths)):
+			continue
+		Alias = Row.get("aliasOf")
+		if(Alias):
+			Original = New.get(Alias) if isinstance(Alias,str) else None
+			if(not Original or Original.get("aliasOf") or any(Row.get(K)!=Original.get(K)
+				for K in ("kind","text","needs","paper_needs","formal","gap","interface","route","challenges"))
+				or Row["files"] and Row["files"]!=Original["files"]):
+				Invalid.add(Key)
+		elif(Row["kind"] in review_evidence.DELIVERABLE):
+			Required.add(Key)
+	return Required,Invalid
 
 
 def lean_inputs(Index, *, Root=None, Load=None):

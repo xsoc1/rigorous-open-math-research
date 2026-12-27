@@ -127,7 +127,7 @@ export function Storage({root,close,claims,open}:{root:string,close:()=>void,cla
 				<button className="link" onClick={()=>preview(undefined)}><ArrowLeft/>返回选择</button>
 				<h3>{headings[plan.body.operation]}</h3>
 				{plan.body.operation==="policy"?<p>{plan.body.automatic?
-					"仅对新建的自管批次，在整篇通过独审并登记后自动压缩，逐件校验后释放原目录。旧目录仍须手动确认。":"关闭后保留新批次的原目录，随时可手动归档。"}
+					"仅在有可恢复的完整核验记录时，自动压缩新建的自管批次。仅凭核验说明不能释放原件。":"关闭后保留新批次的原目录，随时可手动归档。"}
 				</p>:<>
 					<p>{plan.items.length} 项，{plan.body.operation==="deduplicate"?"压缩副本 "+size(plan.items[0].stored||0):
 						plan.items.every(i=>i.allocated!==undefined)?"磁盘占用 "+size(plan.items.reduce((n,i)=>n+(i.allocated||0),0)):"原件 "+size(plan.total)}。{{

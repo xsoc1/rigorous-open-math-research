@@ -1,9 +1,9 @@
-# Submit a mathematical result
+# Review selected Lean declarations
 
-Use this only for formal submission. For ordinary work keep trial/save and
-drafts. If any claim, review or source is missing, explain the exact gap
-and keep the draft. A file build, a ticket or a self-declared approval is
-not a submission.
+Use this optional process only when independent verification is requested.
+For MathDesk submissions provide `verification.md` (status, scope and build
+outcome) and any `.lean` sources. No build outputs or independent reports
+are required. The procedure below attests only to the chosen declarations.
 
 ## 1. Check exactly what will be submitted
 

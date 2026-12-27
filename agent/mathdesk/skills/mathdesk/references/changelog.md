@@ -1,5 +1,9 @@
 # MathDesk
 
+## 0.9.9
+
+Save a short verification note with each new result. Report optional Lean builds without sharing build products. Review later by claim and version.
+
 ## 0.9.8
 
 Inspect storage from the project switcher. Recover whole verification runs, quarantine rebuildable indexes and share trusted, pinned dependencies. Archived evidence does not replace live verification.

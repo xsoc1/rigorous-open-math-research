@@ -20,8 +20,8 @@ type Past={task:Task,current:boolean,raw:string,reportId:string,changes:string[]
 type Verdict={reportId:string,trust:string,action:string,blocks:string[],natural:Record<string,unknown>,
 	report:{verdict:string,claim_results:{id:string,verdict:string,reason:string}[],limitations:string[],findings:string[],editorial?:string[]}}
 type Preview={account:string,pr:PR,writable:boolean,action:string,body:string}
-const tabs=[["send","准备送审",Send],["independent","整篇独审",PackageOpen],["receive","核对报告",Inbox],["history","审阅记录",History]] as const
-const goals:Record<string,string>={research:"研究稿",formal:"正式成果",strict:"严格核验"}
+const tabs=[["send","准备送审",Send],["independent","专项复审",PackageOpen],["receive","核对报告",Inbox],["history","审阅记录",History]] as const
+const goals:Record<string,string>={research:"数学复审",formal:"Lean 记录",strict:"严格核验"}
 const names:Record<string,string>={APPROVED:"通过",INCOMPLETE:"待补证",CHANGES_REQUIRED:"需修改",APPROVE:"批准",REQUEST_CHANGES:"请求修改",COMMENT:"仅评论"}
 function link(p:PR|null){return p?"https://github.com/"+p.repo+"/pull/"+p.number:""}
 
@@ -48,15 +48,15 @@ function Independent({api}:{api:Actions})
 		try{await navigator.clipboard.writeText(s);api.notify("已复制路径")}catch(e){fail(String(e))}
 	}
 	return <section className="panel co-frozen">
-		<div className="bar"><h3><PackageOpen/> {task?(blind?"类型盲读":"整篇比对"):"接入独审任务"}</h3>
+		<div className="bar"><h3><PackageOpen/> {task?(blind?"类型盲读":"声明比对"):"接入独审任务"}</h3>
 			<button className={task?"outline":"primary"} disabled={busy} onClick={()=>open("open")}><FileInput/>{task?"切换任务":"选择 packet.json"}</button></div>
 		{error&&<p role="alert" className="alert">{error}</p>}
-		{!task?<><p>选择协调者用 Lean 复核工具生成的任务文件。没有任务文件时，先到研究贡献里准备本版材料。</p>
+		{!task?<><p>有待核对的 Lean 声明时，在这里打开协调者交来的任务包。普通提交只需随稿登记核验说明。</p>
 			<dl><dt>类型盲读</dt><dd>新会话只从实际声明、定义和环境还原数学陈述，不接触作者原稿。</dd>
-				<dt>整篇比对</dt><dd>接收盲读结果后，由另一独立会话逐项核对正文、前提和引文。</dd></dl>
-			<div className="inline flow-end"><button className="action" onClick={()=>api.go("delivery")}>去交付核对登记封装或回传</button><Receive api={api}/></div></>:
+				<dt>声明比对</dt><dd>接收盲读结果后，由另一独立会话逐项核对正文、前提和引文。</dd></dl>
+			<div className="inline flow-end"><button className="action" onClick={()=>api.go("delivery")}>查看交付</button><Receive api={api}/></div></>:
 			<><p>{task.count} 项核对 · {task.inputs} 份原件 · <code>{task.packet.slice(0,12)}</code></p>
-				<p>{blind?"只交给未读过原稿的独立会话。不要附上 PR 讨论或结论。":"请交给不同于作者和盲读者的全新会话。核对整篇，不沿用已有裁决。"}</p>
+				<p>{blind?"只交给未读过原稿的独立会话。不要附上 PR 讨论或结论。":"请交给不同于作者和盲读者的全新会话。只核对所选声明与依据。"}</p>
 				<div className="co-actions"><button className="primary" disabled={busy} onClick={()=>open("export")}><Archive/>导出独审包</button>
 					<button className="outline" onClick={()=>copy(task.queue)}><Copy/>复制本机队列路径</button></div>
 				<div className="bar"><strong role="status">{returned?"已回传 · "+names[task.verdict!]:"等待报告"}</strong>
@@ -214,7 +214,7 @@ export function Collab({api,seed,revision,independent}:{api:Actions,seed?:Review
 			<div className="co-tabs">{tabs.map(([id,label,Icon])=>
 				<button key={id} aria-pressed={page===id} disabled={busy} onClick={()=>view(id)}><Icon/>{label}</button>)}</div>
 		</div>
-		<PurposeLine api={api} here="collab">{page==="independent"?"独审使用已冻结的任务包。一次只交给一位审阅人，按原版材料回传。":page==="send"?"选择证明，请合作者在 GitHub 复查，或导出材料交给独立审阅人。":page==="receive"?"导入审阅意见，核对版本与覆盖范围。报告先保存在本地，发布到 GitHub 需另行确认。":"按送审时的版本查看原件和历次意见。原稿有改动时，需要重新送审。"}</PurposeLine>
+		<PurposeLine api={api} here="collab">{page==="independent"?"独审使用已冻结的任务包。一次只交给一位审阅人，按原版材料回传。":page==="send"?"选择证明，请合作者在 GitHub 复查，或导出材料交给独立审阅人。":page==="receive"?"导入审阅意见，核对版本与所选命题。报告先保存在本地，发布到 GitHub 需另行确认。":"按送审时的版本查阅原件和历次意见。要复审改稿，请选择新版本。"}</PurposeLine>
 		{error&&<div role="alert" className="alert">{error}</div>}
 		{busy&&<div className="muted" role="status">正在核对…</div>}
 		{page==="independent"?<Independent api={api} key={root}/>:page==="history"?<div className="co-grid">
@@ -249,7 +249,7 @@ export function Collab({api,seed,revision,independent}:{api:Actions,seed?:Review
 					<Markdown text={c.text}/>{c.files.filter(f=>f.role==="proof").map(f=><button className="link" key={f.path} onClick={()=>api.open(f.path)}><FileText/>阅读证明 {f.locator}</button>)}</details>)}
 				<div className="co-label">通过审阅需要什么？</div>
 				<div className="co-goals">{Object.entries(goals).map(([k,v])=><button key={k} disabled={busy} onClick={()=>setGoal(k)} aria-pressed={k===goal}>{k===goal&&<Check/>}{v}</button>)}</div>
-				<small>{{research:"核对完整证明及引文。要进行 Lean 类型盲读，请转到「整篇独审」。",formal:"检查已有的整项 Lean 封装与外部公理依据。",strict:"检查已有的整项 Lean 封装，且不使用额外公理。"}[goal]}</small>
+				<small>{{research:"按需复查所选命题的证明与引文，不要求 Lean。",formal:"复查已有的 Lean 记录和外部前提。",strict:"复查已有的 Lean 记录，要求无额外公理。"}[goal]}</small>
 				<details className="co-pr"><summary><GitPullRequest/>关联 GitHub PR <small>可选</small></summary>
 					<div className="inline"><input aria-label="PR 链接" placeholder="https://github.com/…/pull/…" value={url} disabled={busy} onChange={e=>{setUrl(e.target.value.trim());setPr(null)}}/>
 						<button className="outline" disabled={busy||!url} onClick={()=>run(async()=>setPr(await call<PR>(root,"review-pin",{url})))}>读取版本</button></div>

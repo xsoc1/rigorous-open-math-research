@@ -57,7 +57,36 @@ work. A title edit is harmless. Mark withdrawn work `kind: withdrawn`;
 readers of dependent results must recheck it. A binding detects drift;
 it does not authorize a submission.
 
+## Verification note
+
+The only verification document required for a new submission is `verification.md`.
+Keep the statement, proof and direct premises in their usual record. For example:
+
+~~~text
+核验状态：作者自查，未外部复核
+核验范围：已检查递推式。两个参数例尚未复算。
+Lean 编译：未编译
+~~~
+
+Use the three fields once each. Write the status and scope in your own words.
+For the last line, use 无源码, 未编译, 已编译, 编译通过, 部分通过 or 编译失败.
+Without Lean, write 无源码. The English fields are `Verification status:`, `Scope:`
+and `Lean build:` (no source, not compiled, compiled, passed, partial, failed).
+References, assumptions, limitations and instructions can follow in Markdown.
+
+Bind a new record with `mathdesk result P --bind ID`. With one `proof.md`,
+the command includes its adjacent `verification.md` or `核验说明.md`. For a
+different path add a file with `"role":"note","locator":"Verification note"`. List each optional
+`.lean` source as `lean`; keep build products, logs and machine runs local.
+No targets, compiler receipts, whole-manuscript checks or independent reports
+are required for a note. Use `mathdesk result P --evidence ID` to read
+`verification`. `reported` records the author's account, never a machine
+attestation. Later reviews concern a selected claim and version.
+
 ## Review appendix
+
+The following evidence layers are optional. They describe existing independent
+records and additional checks, not requirements for submitting a new proof.
 
 For retained claims, collect evidence where it arises. No new ledger or
 check on scratch work. Never set a grade in the claim.

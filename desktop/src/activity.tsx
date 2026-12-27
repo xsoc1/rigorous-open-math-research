@@ -33,7 +33,7 @@ function Local({api}:{api:Actions})
 		{reply&&<button className="ac-entry" onClick={()=>{api.pick(reply.claim);api.go("delivery")}}><span>已退回</span><strong>{data.reading[reply.claim]?.title||reply.claim}</strong><ChevronRight/></button>}
 		{queue&&!reply&&<button className="ac-entry" onClick={()=>api.go("delivery")}><span>复核交接 · {queue.pending}</span>
 			<strong>{queue.next} · {data.reading[queue.claims[0]]?.title||queue.claims[0]}</strong><ChevronRight/></button>}
-		{changed.length>0&&<button className="ac-entry" onClick={()=>focus(changed[0].id)}><span>依据需重核</span>
+		{changed.length>0&&<button className="ac-entry" onClick={()=>focus(changed[0].id)}><span>登记材料有变化</span>
 			<strong>{data.reading[changed[0].id]?.title}{changed.length>1&&" 等 "+changed.length+" 项"}</strong><ChevronRight/></button>}
 		{latest&&<button className="ac-entry" onClick={()=>focus(latest.id)}><span>最近交接</span>
 			<strong>{data.reading[latest.id]?.title||latest.title}</strong><ChevronRight/></button>}

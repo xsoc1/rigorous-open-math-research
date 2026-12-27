@@ -18,10 +18,11 @@ import research_notes as notes
 import research_state as state
 import result_record as results
 import review_evidence as evidence
+import verification_note
 
 CLAIMS = "state/claims.json"
 MATERIALS = "state/materials.json"
-CHECKS = {"files":"交付材料","links":"前提与引文","lean":"Lean 版本与覆盖","review":"独立复核依据",
+CHECKS = {"files":"交付材料","links":"前提与引文","lean":"Lean 源码登记（不编译）","review":"核验说明",
 	"impact":"下游兼容性","survey":"综述与链接","public":"公开范围"}
 ERRORS = (OSError,ValueError,KeyError,IndexError,TypeError,AttributeError,RecursionError)
 
@@ -178,7 +179,7 @@ def inspect(Root, Base):
 					K = N.split("/")[2]
 					if(not any(F["path"]==N and F["role"]=="proof" for F in Rows.get(K,{}).get("files",[]))):
 						note("files","独立证明没有登记到同目录的命题",Name=N)
-		# A supplement can be the only changed file. It must have an explicit disposition.
+		# Unregistered additions to a legacy seal must not inherit its status.
 		for N in sorted(results.unlisted_targets(Rows.values(),Paths)):
 			if(reading.local(Root,N).is_file()):
 				note("files","目标清单未登记，请核对后绑定为核验材料或保留在本机",Name=N)
@@ -189,17 +190,15 @@ def inspect(Root, Base):
 			Name = reading.fields(Item,Keys)
 			if(not Base or Name in Paths or MATERIALS in Paths or Touched.intersection(Item["claims"])):
 				reading.check_file(Root,Name)
-		for K in sorted(Old.keys()-Rows.keys()):
-			if(Old[K]["kind"] in evidence.DELIVERABLE):
-				note("impact","原命题被移除，请保留旧稿并登记修订或撤回",Old[K])
+		Required,Invalid = delta.submissions(Old,Rows,Paths)
+		for K,Reason in delta.history_issues(Old,Rows,Required,Paths):
+			note("impact",Reason,Rows.get(K) or Old[K])
 		for K,R in Rows.items():
-			if(K in Touched and R.get("aliasOf") and (R["aliasOf"] not in Rows or R["aliasOf"]==K)):
-				note("links","别名缺少可核对的原项",R)
+			if(K in Invalid):
+				note("links","别名必须指向同一项原稿，不能改变陈述、前提或原件",R)
 			Needs = results.evidence_needs(R)
 			if(len(set(Needs))!=len(Needs) or set(Needs)-Rows.keys()):
 				note("links","直接前提或分项前提重复、缺失: "+", ".join(Needs),R)
-			if(K in Old and Old[K].get("binding") and R["kind"]!="withdrawn" and results.signature(Old[K])!=results.signature(R)):
-				note("impact","已绑定的命题被改写，请另立版本并指向旧稿",R)
 		from graphlib import TopologicalSorter, CycleError
 		try:
 			TopologicalSorter({K:results.evidence_needs(R) for K,R in Rows.items()}).prepare()
@@ -213,32 +212,41 @@ def inspect(Root, Base):
 			if(R["kind"] not in evidence.DELIVERABLE):
 				note("links","直接前提不是已交付的命题，待证条件应显式写入定理",R)
 				continue
-			passed("lean","review")
+			if(K in Required):
+				passed("review")
+				if(R.get("formal") or any(F["role"]=="lean" for F in R["files"])):
+					passed("lean")
 			Name,Loc = location(R)
-			if(not R["title"].strip() or not R["text"].strip() or not Name or not Loc.strip()):
+			if(K in Required and (not R["title"].strip() or not R["text"].strip() or not Name or not Loc.strip())):
 				note("files","请给出题名、完整陈述和证明原件位置",R)
 			for F in R["files"]:
-				if(F["state"]!="same"):
+				if(F["state"]!="same" and (K in Required or F["state"]!="unbound")):
 					note("files","原件缺失、未绑定或版本不符",R,F["path"],F["locator"])
 			Info = R["check"]
 			for Issue in R["issues"]:
 				note("impact" if K in Report["downstream"] else "links",Issue,R)
 			for Issue in Info["appendix"]["missing"]:
 				note("links",Issue,R)
-			if(Info["code"] not in ("strict","external") or not R.get("binding")):
-				note("lean","没有与整项陈述及前提对应的 Lean 复核: "+Info["label"],R)
+			Reported = verification_note.recorded(R)
+			if(K in Required and Reported):
+				Report.setdefault("registrations",[]).append(dict(id=K,title=R["title"],**Info["verification"]))
+			if(K in Required and not Reported and not R.get("formal")):
+				note("review","请登记核验说明：核验状态、范围和 Lean 编译情况。没有 Lean 可写无源码。",R)
+			if(R.get("formal") and not (K not in Required and Info["code"]=="partial") and
+				(Info["code"] not in ("strict","external") or not R.get("binding"))):
+				note("lean","所引用的原核验记录与本版不符："+Info["label"],R)
 			if("route" in R and not Info.get("routeReviewed")):
 				note("review","归约与本版目标、条件的对应关系尚未独审, 保留为拟议路线",R,Warn=True)
 			if("challenges" in R and not Info.get("challengesReviewed")):
 				note("review","反例与本版原陈述的对应关系尚未独审, 仅作线索",R,Warn=True)
-			if(Info["tier"]=="lean"):
+			if(K in Required and Info["tier"]=="lean"):
 				Receipt = next(F for F in R["files"] if F["role"]=="build" and F["path"].endswith("LEAN.json"))
 				Reviewers = json.loads(reading.local(Root,Receipt["path"]).read_bytes())["reviewers"]
 				Authors = {A.casefold().removeprefix("external:") for A in R.get("author_ids",[])}
 				if(not Authors or any(not evidence.independent(R,A) or A.casefold().removeprefix("external:") in Authors for A in Reviewers)):
 					note("review","缺少作者记录或审阅人与作者重合",R)
-			if(Info["tier"]!="lean" or len(Info["appendix"]["reports"])<2):
-				note("review","缺少有效的独立类型盲读和整篇比对记录",R)
+				if(len(Info["appendix"]["reports"])<2):
+					note("review","旧版独立复核记录不完整",R)
 			if(K in Old and K in Report["downstream"] and Info["code"] in ("strict","external")):
 				note("impact","受本次变更影响，请核对新前提是否足够",R,Warn=True)
 		for K in sorted(Touched & Rows.keys()):
@@ -278,7 +286,7 @@ def summarize(Report, Repo, Rev):
 		M = re.match(r"L([1-9]\d*)",Locator or "")
 		return "https://github.com/"+Repo+"/blob/"+Rev+"/"+quote(Name,safe="/")+("#L"+M[1] if M else "")
 	Labels = {"skip":"无对应改动","fail":"需修改","pass":"通过","warn":"需判断"}
-	Lines = ["## 数学交付核对","", "核对原件与已有记录。没有运行候选代码、重编译 Lean 或签发数学批准。","",
+	Lines = ["## 数学交付核对","", "检查随稿说明、文件与引用。核验状态由作者登记，按需另行复审。","",
 		"| 检查 | 结果 |","| --- | --- |"]
 	for C in Report["checks"].values():
 		Lines.append("| "+C["label"]+" | "+Labels[C["state"]]+" |")
@@ -290,6 +298,11 @@ def summarize(Report, Repo, Rev):
 			Lines.append("\n- "+C["label"]+" · "+Where+" "+clean(I["locator"])+"："+clean(I["reason"]))
 		if(len(C["issues"])>20):
 			Lines.append("\n仅列出前 20 项，共 "+str(len(C["issues"]))+" 项。")
+	if(Report.get("registrations")):
+		Lines += ["","### 随稿核验说明","","| 命题 | 作者登记 | 核验范围 | Lean 编译 |","| --- | --- | --- | --- |"]
+		for Item in Report["registrations"][:60]:
+			Link = "["+clean(Item["title"][:160])+"]("+target(Item["path"],"")+")"
+			Lines.append("| "+Link+" | "+clean(Item["status"][:160])+" | "+clean(Item["scope"][:160])+" | "+clean(Item["compilation"])+" |")
 	if(Report["changes"]):
 		Lines += ["","### 本次改动与需复看的下游",""]
 		for I in Report["changes"][:60]:

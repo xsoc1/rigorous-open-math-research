@@ -4,9 +4,9 @@
 
 [维护研究地图](skills/math-research-workflow/references/topic-pr.md#可核验的拆题). 有值得保留的路线时, 在命题上写一次目标、条件及检验. 反例指向被否定的原陈述. [交接时也能补关联](skills/math-research-workflow/references/harness.md#map). 用 `brief --claim ID` 从反例反查受影响的路线.
 
-[路线提案](skills/math-research-workflow/references/harness.md#proposal)可单独提交, 后续成果可登记思路来源. [证明组装](skills/math-research-workflow/references/harness.md#assemble)从已核验声明生成候选, 整篇仍需重新核验和独审.
+[路线提案](skills/math-research-workflow/references/harness.md#proposal)可单独提交, 后续成果可登记思路来源. [证明组装](skills/math-research-workflow/references/harness.md#assemble)从已核验声明生成候选, 可按实际状态登记，独立复审按需进行.
 
-**MathDesk 0.9.0** 内置本工作流 `2.31.0`. 认领议题后, 已接入的助手可通过 [brief 接手](skills/math-research-workflow/references/harness.md). 在“接入助手 → 语言标准”检查 math-writing 更新或导入个人规范. 送审前核对只登记网址的引文. 有退修时先看摘要中的具体位置和理由. 从“接入助手”复制当前项目的接入说明交给外部助手. [写作约定](skills/math-research-workflow/references/research-standards.md)仅供按需查阅. [协作时](skills/math-research-workflow/references/topic-pr.md)在本地做完再提交草稿 PR, 不直接推送默认分支. 用研究提案讨论共同选择, 用 `ci --project P --base origin/main` 核对变化及受影响的证明.
+**MathDesk 0.9.9** 内置本工作流 `2.39.0`. 认领议题后, 已接入的助手可通过 [brief 接手](skills/math-research-workflow/references/harness.md). 在“接入助手 → 语言标准”检查 math-writing 更新或导入个人规范. 送审前核对只登记网址的引文. 有退修时先看摘要中的具体位置和理由. 从“接入助手”复制当前项目的接入说明交给外部助手. [写作约定](skills/math-research-workflow/references/research-standards.md)仅供按需查阅. [协作时](skills/math-research-workflow/references/topic-pr.md)在本地做完再提交草稿 PR, 不直接推送默认分支. 用研究提案讨论共同选择, 用 `ci --project P --base origin/main` 核对变化及受影响的证明.
 
 长期项目以[研究综述和专题证明](skills/math-research-workflow/references/living-research.md)交付. 用 `research` 同步前沿与受影响的小节. [查找外部进展](skills/math-research-workflow/references/living-research.md#外部进展)时, 助手用 `intake` 从本地资料找线索. 单文件版附带数学日报公开副本, 仅在获准调研时用 `--refresh` 按需更新. 独立插件可用 `--feed` 指定资料. 候选不进入读者页面.
 
@@ -41,29 +41,22 @@
 
 [共享条件命题](skills/math-research-workflow/references/topic-pr.md#可核验的拆题)时, 把目标、全部必要输入和适用实例或待检问题随稿登记. 反例指向它真正否定的条件. 查看 `brief` 或研究地图, 不从子题数量推断是否解决母题.
 
-## 研究时就做 Lean 核验
+## 随稿登记，按需复审
 
-先补值得复用的旧前提. 每个要保留的结果按原陈述运行一次
-[精确目标核验](skills/math-research-workflow/references/harness.md#lean),
-失败先修, 中断后用 `brief` 接续. 受阻用 `--suspend` 留下原因与恢复条件, 允许独立探索,
-用 `--resume` 恢复原组. 直接用 Lean 也遵循同样规则.
+在 `proof.md` 旁写[核验说明](skills/math-research-workflow/references/result-record.md#verification-note)。写明核验状态、核验范围和 Lean 编译情况。提交无需 Lean 或独审；有 Lean 时只提交源文件，未编译也可登记。
 
-作者完成核验后, 用 [delivery](skills/math-research-workflow/references/harness.md#从作者核验到独审) 核对目标清单、等待的前提和可先独审的稿件.
-
-正文另有结论时, 保留原组, 只补核新增目标. [合并核对整篇](../lean-verify/skills/lean-verify/references/v2-submission.md#supplement-a-paper)时仍要核对原件并独立复审.
+用 `mathdesk result P --bind ID` 登记新版本，`mathdesk flow plan --project P` 查看交付项。需要复审时选定版本、命题和问题。若使用 [Lean 工具](skills/math-research-workflow/references/harness.md#lean)，只对实际检查过的声明报告结果。
 
 Git 项目保存研究索引时自动维护本机忽略规则和 [GitHub 版综述](skills/math-research-workflow/references/living-research.md#github). 只改一份正文, 不自动上传.
 
-需要协作时, 从[实际合入版本](skills/math-research-workflow/references/agent-review.md#integration)核对整合和复用范围. README 只作[仓库入口](skills/math-research-workflow/references/project-pages.md). 调研、试算和普通手记不加手续. CLI 配套 lean-verify 2.31.0, 无需 MCP 或后台服务.
+需要协作时, 从[实际合入版本](skills/math-research-workflow/references/agent-review.md#integration)核对整合和复用范围. README 只作[仓库入口](skills/math-research-workflow/references/project-pages.md). 调研、试算和普通手记不加手续. CLI 配套 lean-verify 2.39.0, 无需 MCP 或后台服务.
 
 命题绑定时自动显示[复核分级与附录](skills/math-research-workflow/references/result-record.md#review-appendix).
 用 `python scripts/result_record.py PROJECT --evidence ID` 查看外引原文、核验范围和公理, 不重新启动 Lean.
 
 ## 交给另一位研究者
 
-研究稿可以保留缺口. 正式提交数学成果时, 用 Lean 插件逐项核验并封装:
-每项结论对应一个定理, 地图单列引用公理, 分别派新代理盲读与核对成稿.
-只有外部已确认且无现成库证明可用的结果才可作公理.
+数学稿件附核验说明即可交付。需要专项复审时再提供原文位置、适用前提和已有报告。若选择 Lean 核验，只有外部已确认且无现成库证明的引用才可作具名公理。
 
 > 把本轮进展整理成中文交付包. 告诉我已经证明什么, 哪个环节仍有缺口, 哪些判断需要我参与. 保留可以复核的原始材料.
 

@@ -1,7 +1,7 @@
 {
   "name": "lean-verify",
-  "version": "2.38.0",
-  "description": "Develop Lean proofs, verify exact declarations and prepare reviewed submissions with explicit external premises and full claim coverage.",
+  "version": "2.39.0",
+  "description": "Develop Lean proofs, verify selected declarations and document the compiler result, premises and axiom closure. Independent review is optional.",
   "author": {
     "name": "xsoc1"
   },
@@ -17,7 +17,7 @@
   "interface": {
     "displayName": "Lean Verify",
     "shortDescription": "Proof development, precise targets and checked evidence",
-    "longDescription": "Develop Lean proofs, verify exact declarations and prepare reviewed submissions with explicit external premises and full claim coverage.",
+    "longDescription": "Develop Lean proofs, verify selected declarations and document the compiler result, premises and axiom closure. Independent review is optional.",
     "developerName": "xsoc1",
     "category": "Developer Tools",
     "capabilities": [],

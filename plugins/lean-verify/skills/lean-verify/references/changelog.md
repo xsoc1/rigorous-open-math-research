@@ -1,5 +1,9 @@
 # Release history
 
+## 2.39.0 · MathDesk 0.9.9 (2026-12-28)
+
+Submit a verification note with the proof. Lean is optional; share only source and state the build outcome. Review selected claims separately when needed. Earlier reviewed records retain their original scope.
+
 ## 2.38.0 · MathDesk 0.9.8 (2026-12-27)
 
 The companion workflow can register prebuilt environments and archive settled evidence. Verifier identity, recheck rules, and manifest formats are unchanged.

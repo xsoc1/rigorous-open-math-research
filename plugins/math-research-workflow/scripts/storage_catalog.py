@@ -362,8 +362,11 @@ def inspect_project(Root, Workspace, Only, Seals, Holds, Protected):
 		if(G.get("status")!="checked_targets" or Key in (View.returns if View else {})):
 			Holds[G["run"]] = "有未处理的退修或交接："+Key
 		Tip = review_handoff.token(Root,Key)
-		if(Tip.is_file() and document(Tip).get("phase") not in ("bind","sealed")):
-			Holds[G["run"]] = "审阅仍在进行或待登记："+Key
+		if(Tip.is_file()):
+			Phase = document(Tip).get("phase")
+			if(Phase not in ("bind","sealed")):
+				Reason = "仍保留退修稿" if Phase=="revise" else "仍有待处理的交接"
+				Holds[G["run"]] = f"{Root} · {Key} {Reason}，保护原核验批次"
 
 
 def managed_readers(Records):
@@ -421,7 +424,13 @@ def candidates(Workspace, Projects, Folders, Records, Readers, *, Fresh=False, E
 			if(Folder not in Folders):
 				continue
 			Row = Rows[Folder] = dict(id=Folder.name,path=str(Folder),kind="batch",status="protected",
-				title=Folder.parent.name,targets=[],count=0,claim="",project="",reason="尚未找到同版整篇封装及两份独立审阅")
+				title=Folder.parent.name,targets=[],count=0,claim="",project="",reason="仅有作者记录时保留原件，归档需可恢复的独立证据")
+			Record = Records.get(Folder.name)
+			if(Record and Path(Record["path"])==Folder):
+				Row.update(title=Record["claim"],claim=Record["claim"],project=Record["project"])
+				if(Record["status"]=="checking" and not (Folder/BATCH).exists()):
+					Row.update(reason="核验批次尚未结束，结果文件尚未生成")
+					continue
 			try:
 				Doc,Facts = summary(Folder)
 				Row.update(targets=list(Facts),title=next(iter(Facts)),count=len(Facts))
@@ -451,7 +460,7 @@ def candidates(Workspace, Projects, Folders, Records, Readers, *, Fresh=False, E
 			Index = {F["formal"]["root"]:F["title"] for F in Claim.get("_parts",[])}
 			Main = Packet["catalog_goal"]
 			Title = Claim["title"] if Main in Facts else next((Index[K] for K in Facts if K in Index),Claim["title"])
-			Label = "整篇核验" if len(Facts)==len(Roots) else "主命题" if Main in Facts else "同稿引理"
+			Label = "本批登记声明" if len(Facts)==len(Roots) else "主命题" if Main in Facts else "同稿引理"
 			Row.update(title=Title,section=Label,claim=Claim["id"],project=str(Project),seal=Pin,
 				uses=Claim["_users"][:20],owner=Claim["title"],usedBy=len(Claim["_users"]),
 				proof=next(F["path"] for F in Claim["files"] if F["role"]=="proof"))

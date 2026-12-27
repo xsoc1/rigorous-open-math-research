@@ -1,5 +1,7 @@
 # MathDesk Review v1 · 委托任意工具审稿
 
+提交只需[核验说明](result-record.md#verification-note)。下列操作仅用于主动发起的复审。
+
 **给审稿人**: 新开一个不含作者聊天记录的只读会话. 把审阅包交给它, 让它先读 `REVIEW.md`, 交回单个 UTF-8 `report.json`. 不支持附件的工具可用“复制送审内容”. 不用安装插件、Desk 或 MCP. 不在有写权限的环境运行来稿. 需要查询的原文、独立上下文或核验环境无法取得时, 给出已核范围和缺项.
 
 **给协调者**: 在 Desk → 委托审阅 → 准备送审中选择实际命题、标准, 先展开原件名单. 默认只在本机组包. 需要 PR 时先选对应提交的本地项目, 填 GitHub PR 完整地址并读取版本. 给审稿人的材料可能包含私有证明及未发表来源, 选择获准的宿主. 每个版本保存首次退修和后续意见. 无人负责执行时保持待审, 不自动接管正在运行的 Agent.
@@ -42,7 +44,7 @@ python scripts/agent_review.py check --packet task.zip --report reply.json --pro
 
 协调者先看本机 CLI 的 `brief.prepare_reviews`. 打开交接清单核对当前账号、PR 两端提交和授权, 在隔离副本中按[整稿准备](harness.md#从作者核验到独审)继续. 它是给协调者的资料, 不发给盲读者. 草稿的 GitHub 邀请只是在确认后给指定合作者留言, 不请求合并审批.
 
-用可信工具生成 `packet.json` 后, 在 Desk → 审阅与讨论 → 整篇独审 中选该文件. 每次只交给审阅人当前 ZIP 或当前队列, 不共享上层目录或作者对话. 先盲读, 原接收器核对后再从同版材料生成比对任务, 另请不同的独立会话. 用[外部会话凭据](../../../../manage-math-research-program/skills/manage-math-research-program/references/v2-review.md#external-session-adapter)时, 由协调者核对真实宿主记录, 不让审阅者自行见证.
+用可信工具生成 `packet.json` 后, 在 Desk → 审阅与讨论 → 专项复审 中选该文件. 每次只交给审阅人当前 ZIP 或当前队列, 不共享上层目录或作者对话. 先盲读, 原接收器核对后再从同版材料生成比对任务, 另请不同的独立会话. 用[外部会话凭据](../../../../manage-math-research-program/skills/manage-math-research-program/references/v2-review.md#external-session-adapter)时, 由协调者核对真实宿主记录, 不让审阅者自行见证.
 
 对 manage 或 Lean 已冻结的任务, 不重新从项目选题. 用
 `python scripts/agent_review.py export-frozen --packet PATH/packet.json --out blind.zip`.

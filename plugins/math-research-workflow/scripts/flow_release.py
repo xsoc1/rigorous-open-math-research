@@ -57,19 +57,21 @@ def plan(View, Repo="", Detailed=None):
 			continue
 		A = Actions[K]
 		Reason = ""
-		if(A["state"]=="sealed"):
+		if(A["state"] in ("sealed","recorded")):
 			try:
-				Batch = View.closure([K])
+				Batch = View.closure([K],Publish=bool(View.base))
 				Include = [N for N in Batch if not View.integrated(N)]
 				Present = sorted(set(Batch)-set(Include))
 				Details = {}
 				if(Detailed==K and View.base):
 					Details = Collection(View,[K],Publish=True,Repository=Repo).describe()
-				RootKeys = {proof_key(View.rows[N]) for N in Include}
+				RootKeys = {proof_key(View.rows[N]) or N for N in Include}
 				Entry = dict(id=K,title=Row["title"],state="candidate" if View.base else "portable",
 					claims=Include,required=Present,articles=len(RootKeys),parts=[P for P in View.pieces[K] if P in Include],
 					external=[N for N in Batch if paper_axioms(View.rows[N])],
 					declarations=A["listed"],details=Details)
+				if("verification" in A):
+					Entry["verification"] = A["verification"]
 				Groups.append(Entry)
 				Covered.update(Include)
 				continue
@@ -131,24 +133,25 @@ START = "<!-- mathdesk:verified-start -->"
 END = "<!-- mathdesk:verified-end -->"
 
 
-def append_index(Root, Page, NewLines, Protected):
+def append_index(Root, Page, NewLines, Protected, *, Reported=False):
 	"""Maintain only the labelled block. Never replace a human-authored section."""
 	ensure(Page not in Protected,"阅读页已绑定为原件，请先人工维护: "+Page)
 	Item = local(Root,Page)
 	Original = state.read_optional(Item)
 	Body = Original.decode("utf-8") if Original else ("# 复核与复现" if Page=="REPRODUCE.md" else "# 研究地图")
-	ensure(Body.count(START)==Body.count(END)<=1,"自动索引标记不完整："+Page)
-	if(START in Body):
-		Before,Rest = Body.split(START)
-		Current,After = Rest.split(END)
+	Begin,Stop = (START.replace("verified","reported"),END.replace("verified","reported")) if Reported else (START,END)
+	ensure(Body.count(Begin)==Body.count(Stop)<=1,"自动索引标记不完整："+Page)
+	if(Begin in Body):
+		Before,Rest = Body.split(Begin)
+		Current,After = Rest.split(Stop)
 	else:
 		Before,Current,After = Body.rstrip()+"\n\n","","\n"
 	BeforeLinks = set(re.findall(r"\]\(([^)]+)\)",Body))
 	Lines = [L for P,L in NewLines if P not in BeforeLinks]
 	if(not Lines):
 		return
-	Current = Current.rstrip() or "\n## 已核对的成果\n"
-	Text = Before+START+Current+"\n"+"\n".join(Lines)+"\n"+END+After
+	Current = Current.rstrip() or ("\n## 作者登记的成果\n" if Reported else "\n## 已核对的成果\n")
+	Text = Before+Begin+Current+"\n"+"\n".join(Lines)+"\n"+Stop+After
 	state.atomic_write(Item,Text.encode("utf8"),Original)
 
 
@@ -186,12 +189,24 @@ def update_readers(Root, Group):
 	Protected = {F["path"] for R in Index.values() for F in R.get("files",[])}
 	Changed = {}
 	Road,Table,Seen,Papers = [],[],set(),[]
+	Declared,Entries = [],[]
 	for Key in Group.selected:
 		R = Index[Key]
-		if(parts(R,Index) or proof_key(R) in Seen):
+		Record = proof_key(R) or Key
+		if(parts(R,Index) or Record in Seen):
 			continue
-		Seen.add(proof_key(R))
+		Seen.add(Record)
 		Paper = next(F["path"] for F in R["files"] if F["role"]=="proof")
+		if(Key in Group.view.reported):
+			Note = Group.view.rows[Key]["check"]["verification"]
+			Title = re.sub(r"[\[\]\n\r|]"," ",R["title"]).strip()
+			Status = re.sub(r"[<>\[\]\n\r|]"," ",Note["status"]).strip()
+			Link = quote(Paper,safe="/-_.")
+			Report = quote(Note["path"],safe="/-_.")
+			Lead = "- ["+Title+"]("+Link+")"
+			Entries.append((Report,Lead+" · [核验说明]("+Report+") · "+Status+" · Lean："+Note["compilation"]))
+			Declared.append((Link,Lead+" · [核验说明]("+Report+")"))
+			continue
 		Proof = seal_file(R)["path"]
 		Packet = review.parse(review.read(local(Root,Proof)))
 		Papers.append((R,Packet))
@@ -237,6 +252,10 @@ def update_readers(Root, Group):
 			START+"\n## 已核对的成果\n",START+"\n## 已核对的成果\n\n"+Sentence+"。\n",1)
 		if(New!=Text):
 			state.atomic_write(Page,New.encode(),Body)
+	if(Entries):
+		append_index(Root,"REPRODUCE.md",Entries,Protected,Reported=True)
+		append_index(Root,"research_map.md",Declared,Protected,Reported=True)
+		Changed["reported"] = len(Entries)
 	Changed["articles"] = len(Seen)
 	if(Group.chapters):
 		Data = notes.load(Root)[1]
@@ -264,12 +283,14 @@ def check_files(Root, Base):
 
 def assemble(View, Group, Folder, Branch):
 	checkout(Group,Folder,Branch)
+	public.protect(Folder)
 	with modules.snapshot():
 		Target = Library(Folder)
 		for Key in Group.inherited:
-			ensure(not Target.reason(Key) and same_version(View.rows[Key],Target.rows[Key]),"主线前提需复查："+Key)
-		Writes,Old,Added = proposal(Target,Group.records,Group.paths)
-		commit_additions(Target,Writes,Old)
+			ensure(not Target.reason(Key,Inherited=True) and same_version(View.rows[Key],Target.rows[Key]),"主线前提需复查："+Key)
+		Existing = set(Group.inherited)-Target.shareable
+		Writes,Old,Added = proposal(Target,Group.records,Group.paths,Inherited=Existing)
+		commit_additions(Target,Writes,Old,Inherited=Existing)
 	with modules.snapshot():
 		Pages = update_readers(Folder,Group)
 	Generated = list(Writes)+["research_map.md","REPRODUCE.md",public.PAGE,".gitignore"]
@@ -301,7 +322,10 @@ def assemble(View, Group, Folder, Branch):
 	Body += ["","**复核范围**", "",f"{len(Added)} 项登记。直接沿用主线前提 {len(Group.inherited)} 项。"]
 	for K in Group.selected:
 		R = View.rows[K]
-		if(not parts(R,View.rows)):
+		if(K in View.reported):
+			Note = R["check"]["verification"]
+			Body.append("- "+R["title"]+" · 核验说明（作者登记）："+Note["status"]+" · Lean："+Note["compilation"]+"。"+Note["scope"])
+		elif(not parts(R,View.rows)):
 			Body.append("- "+R["title"]+" · "+("整稿含外引公理" if paper_axioms(R) else R["check"]["label"]))
 	if(Lake:=Pages.get("lake")):
 		if(Lake["status"]=="configured"):
@@ -314,7 +338,7 @@ def assemble(View, Group, Folder, Branch):
 				Body.append("- [历史原件："+Change["id"]+"]("+Change["url"]+")")
 			else:
 				Body.append("- 原稿存于研究仓库："+Change["commit"]+" · "+Change["path"])
-	Body += ["","请按本次差异和各稿的独立复核附录核对适用条件。"]
+	Body += ["","如需复审，请指定命题和版本。"]
 	Stats = []
 	for Line in git(Folder,"diff","--cached","--numstat","--no-renames","-z",View.base).split("\0"):
 		if(Line):

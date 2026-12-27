@@ -24,6 +24,8 @@ def revision(Root, Name):
 
 
 def seal_file(Row):
+	if(not Row.get("formal")):
+		return None
 	return next((F for F in Row["files"] if F["role"]=="build" and F["path"].endswith("/LEAN.json")),None)
 
 
@@ -133,10 +135,16 @@ class Library:
 		self.eligible = {K for K,R in self.rows.items() if R["kind"] in review.review_evidence.DELIVERABLE
 			and not R.get("aliasOf") and delivery.sealed(R) and R["check"].get("piece")
 			and K not in self.returns and K not in self.disputed}
-		self.holds = workspace_holds(self,Cache) if CheckPins else {}
 		self.scope_checks = {}
-		self.eligible.difference_update(self.holds)
-		self.replaced = review_handoff.replacements(Rows,self.eligible)
+		# A declared result can travel. It is not an independent Lean receipt.
+		self.reported = {K for K,R in self.rows.items() if R["kind"] in review.review_evidence.DELIVERABLE
+			and not R.get("aliasOf") and delivery.recorded(R) and not R.get("formal")
+			and K not in self.returns and K not in self.disputed}
+		self.shareable = self.eligible | self.reported
+		self.holds = workspace_holds(self,Cache) if CheckPins else {}
+		for Group in (self.eligible,self.reported,self.shareable):
+			Group.difference_update(self.holds)
+		self.replaced = review_handoff.replacements(Rows,self.shareable)
 		self.modular = modules.enabled(Root)
 		self.tree = {}
 		if(self.base):
@@ -154,7 +162,7 @@ class Library:
 	def integrated(self, Key):
 		return Key in self.before and all(same_version(self.rows[K],self.before.get(K)) for K in self.rows[Key]["closure"])
 
-	def reason(self, Key):
+	def reason(self, Key, *, Inherited=False):
 		R = self.rows.get(Key)
 		if(not R):
 			return "找不到登记："+Key
@@ -168,10 +176,19 @@ class Library:
 			return "本版有退回意见"
 		if(R["issues"]):
 			return R["issues"][0]
-		if(Key not in self.eligible):
-			return "需按原版本核对整项证明、作者与两份独审依据"
+		if(Key not in self.shareable):
+			# Keep an unchanged, bound historical premise in place. It does not
+			# become a transferable result or acquire a review grade.
+			if(Inherited and not R.get("aliasOf") and R.get("binding")
+				and R["kind"] in review.review_evidence.DELIVERABLE and not R["check"]["appendix"]["missing"]
+				and R["check"]["code"] not in ("stale","withdrawn") and any(F["role"]=="proof" for F in R["files"])
+				and all(F["state"]=="same" for F in R["files"])):
+				return ""
+			return "请核对命题、证明和核验说明的登记"
 		if(Key in self.before and not self.integrated(Key)):
 			return "主线已有不同版本，保留两份原件并另立编号"
+		if(Key in self.reported):
+			return ""
 		if(Key not in self.scope_checks):
 			from flow_impact import require_scope
 			try:
@@ -205,14 +222,14 @@ class Library:
 		require_coverage(self.root,Row,Absent=Absent)
 		return True
 
-	def closure(self, Keys, WithParts=True, *, SourcesOnly=False):
+	def closure(self, Keys, WithParts=True, *, SourcesOnly=False, Publish=False):
 		"""A real proof edge is never removed to get a smaller PR."""
 		All,Pending = set(),list(Keys)
 		while(Pending):
 			Key = Pending.pop()
 			if(Key in All):
 				continue
-			Why = self.reason(Key)
+			Why = self.reason(Key,Inherited=Publish and Key not in Keys and self.integrated(Key))
 			ensure(not Why,Why if Why.startswith(Key+" · ") else Key+" · "+Why)
 			All.add(Key)
 			R = self.rows[Key]
@@ -254,13 +271,15 @@ class Library:
 					status=self.rows[M]["check"]["code"]) for M in Members],
 				parts=sorted(self.pieces[K]),parents=parts(Selected,self.rows),uses=sorted(self.users[Selected["id"]]),
 				pin=version(Selected),needs=Selected["needs"],blockers=Problems,
-				mode="reading" if Problems else "conditional" if any(paper_axioms(self.rows[I]) for I in Selected["closure"]) else "verified")
+				mode="reading" if Problems else "reported" if self.reported.intersection(Selected["closure"]) else "conditional" if any(paper_axioms(self.rows[I]) for I in Selected["closure"]) else "verified")
+			if(Selected["id"] in self.reported):
+				Item["verification"] = Selected["check"]["verification"]
 			if(Search):
 				Item["search"] = " ".join(str(self.raw[M].get(F,"")) for M in Members
 					for F in ("text","gap","purpose","next","proposed_route","route"))
 			if(Key):
 				Original = self.raw[Key]
-				Item.update(text=Selected["text"],scope=Selected.get("formal",{}).get("scope",""),
+				Item.update(text=Selected["text"],scope=Selected["check"].get("scope",""),
 					assumptions=Selected.get("formal",{}).get("assumptions",{}),
 					purpose=Original.get("purpose",""),borrowed=Original.get("borrowed"),
 					history=Original.get("history_links",[]),

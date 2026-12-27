@@ -7,10 +7,11 @@ from urllib.parse import unquote, urlsplit
 
 import lean_step
 import research_notes
+import verification_note
 
 LEVELS = {"unreviewed":"未外部复核","natural":"已自然语言复核","lean":"已 Lean 复核"}
 STANDARD = {"propext":"命题外延性","Classical.choice":"经典选择公理","Quot.sound":"商类型的相容性"}
-DELIVERABLE = {"lemma","result","counterexample","method"}
+DELIVERABLE = verification_note.DELIVERABLE
 LINK = re.compile(r"\[([^\]\n]+)\]\((https?://[^\s)]+)\)")
 
 
@@ -61,9 +62,11 @@ def citations(File, Text):
 
 
 def independent(Row, Reviewer):
-	Name = Reviewer.strip().casefold()
-	return bool(Name and Name not in {"self","author","作者","本人","自审","自查","self-review"}
-		and Name not in {A.strip().casefold() for A in Row.get("author_ids",[])})
+	def identity(Value):
+		return Value.strip().casefold().removeprefix("external:").strip()
+	Name = identity(Reviewer)
+	return bool(Name and not Name.startswith("external:") and Name not in {"self","author","作者","本人","自审","自查","self-review"}
+		and not any(Name==identity(A) for A in Row.get("author_ids",[])))
 
 
 def cited_sources(Index, Key):
@@ -72,6 +75,13 @@ def cited_sources(Index, Key):
 		usage=S.get("impact",""),path=S.get("path","")) for K,S in Index.items()
 		if Key in S.get("depends",[]) and S.get("status")=="used"
 		and all(S.get(F) for F in ("title","version","locator")) and (link(S.get("url","")) or S.get("path"))}
+
+
+def assessment_id(Opinion, Authors, Parents):
+	"""Bind a coordinator's exported finding to its actual review pair, not a reusable badge."""
+	import research_state
+	Data = {K:V for K,V in Opinion.items() if K!="assessment"}
+	return research_state.digest(research_state.json_bytes(dict(authors=Authors,parents=Parents,opinion=Data)))
 
 
 def natural(Row, File, Body, Proofs, Out, Sources):
@@ -110,8 +120,7 @@ def natural(Row, File, Body, Proofs, Out, Sources):
 			or Report["proofs"]!=Proofs or not Report["reason"].strip() or Report["coverage"] not in ("partial","full")):
 			raise ValueError("复核人、陈述、原件或覆盖范围不匹配")
 		if(Current or "inputs" in Report):
-			Inputs = [{K:F.get(K,"") for K in ("role","path","locator","sha256")} for F in Row["files"]
-				if F["role"] in ("proof","source")]
+			Inputs = [{K:F.get(K,"") for K in ("role","path","locator","sha256")} for F in verification_note.originals(Row["files"])]
 			if(Inputs!=Report["inputs"]):
 				raise ValueError("原文定位已变")
 		Refs = []
@@ -135,6 +144,15 @@ def natural(Row, File, Body, Proofs, Out, Sources):
 		Out["sources"].extend(Refs)
 		Title = "自然语言复核" if Report["coverage"]=="full" else "局部复核"
 		Out["reviews"].append(reference(Title+" · "+Report["reviewer"],Loc,Name,Detail=Report["reason"]))
+		if("assessment" in Report or any(verification_note.identifies(F) for F in Row["files"])):
+			Witness = Report.get("attestation") or {}
+			Parents = Row.get("binding",{}).get("parents",{}) | Row.get("paper_needs",{})
+			if(not isinstance(Witness,dict) or Witness.get("attested") is not True
+				or Witness.get("reviewer")!=Report["reviewer"] or not str(Witness.get("reference","")).strip()
+				or not all(re.fullmatch("[a-f0-9]{64}",str(Witness.get(K,""))) for K in ("packet_sha256","report_sha256"))
+				or Report.get("assessment")!=assessment_id(Report,Row.get("author_ids",[]),Parents)):
+				Out["limits"].append("随稿意见与独立会话见证未能对应，保留为作者提供的材料。")
+				return Matched
 		return set(Proofs) if Report["coverage"]=="full" else Matched
 	# Frozen analytic review packets: check report, selected verdicts and reviewed files together.
 	if("schema" in Report or Report.get("coverage","full")!="full" or not Loc
@@ -303,6 +321,12 @@ def annotate(Root, Rows, Read):
 		Out = Info["appendix"] = dict(reviews=[],limits=[],runs=[],standard={},axioms={},reports=[],sources=[],local=False,missing=Missing.copy())
 		Proofs = {F["path"]:F.get("sha256") for F in Row["files"] if F["role"]=="proof" and F["state"]=="same"}
 		Reviewed = set()
+		Notes = [F for F in Row["files"] if verification_note.identifies(F)]
+		if(Notes and all(F["state"]=="same" for F in Notes)):
+			try:
+				Info["verification"] = verification_note.read(Row["files"],Read)
+			except (ValueError,OSError,KeyError,TypeError) as Error:
+				Row["issues"].append(Row["id"]+" · "+str(Error))
 		for File in Row["files"]:
 			Role = File["role"]
 			if(File["state"]!="same" or Role not in ("review","build","proof","source","note")):
@@ -325,7 +349,7 @@ def annotate(Root, Rows, Read):
 							Out["sources"].append(C)
 			except (ValueError,KeyError,TypeError,AttributeError,StopIteration,OSError):
 				Out["missing"].append(File["path"])
-		if(not Row.get("formal") and not Out["runs"] and Code not in ("withdrawn","stale")):
+		if(not Row.get("formal") and not Info.get("verification") and not Out["runs"] and Code not in ("withdrawn","stale")):
 			try:
 				Run = Checks.get(Row["id"])
 				AuthorProofs = Proofs
@@ -351,6 +375,13 @@ def annotate(Root, Rows, Read):
 		Info["natural"] = Valid and Full
 		Info["tier"] = "lean" if Code in ("strict","external") else "natural" if Info["natural"] else "unreviewed"
 		Info["tierLabel"] = LEVELS[Info["tier"]]
+		if(Code=="stale"):
+			Info["tierLabel"] = "登记版本不符" if not Row["issues"] else "请核对原件"
+		if(verification_note.recorded(Row)):
+			Note = Info["verification"]
+			Info.update(code="reported",label=Note["compilation"],scope=Note["scope"])
+			if(not Info["natural"]):
+				Info["tierLabel"] = "作者登记 · "+Note["status"]
 		if(Sources.get("problems")):
 			Info["tierLabel"] = "源码待恢复" if Sources.get("missingOnly") else "源码需核对"
 			Out["missing"].extend(P["path"] for P in Sources["problems"])
@@ -361,6 +392,8 @@ def appendix(Info):
 		return []
 	A = Info["appendix"]
 	Lines = ["### 复核依据与公理 · "+Info["tierLabel"]]
+	if(Note:=Info.get("verification")):
+		Lines.extend(["[核验说明]("+Note["path"]+") · Lean："+Note["compilation"],Note["scope"]])
 	if(Inputs:=Info.get("localSources")):
 		if(Inputs.get("recorded")):
 			from result_record import LABELS

@@ -37,7 +37,7 @@ export function Feedback({api,note}:{api:Actions,note:ReviewNote})
 		{!!reasons.length&&<details className="review-reasons" open={!findings.length}>
 			<summary>逐项审阅意见 · {reasons.length}</summary>
 			{reasons.map(({claim,reason},i)=><div key={i}>
-				<strong>{claim==="coverage"?"整篇覆盖":claim.startsWith("premises:")?"直接前提":claim.startsWith("scope:")?"量词与条件":"命题核对"}</strong>
+				<strong>{claim==="coverage"?"原核验范围":claim.startsWith("premises:")?"直接前提":claim.startsWith("scope:")?"量词与条件":"命题核对"}</strong>
 				{claim!=="coverage"&&<small>　{claim.split(":").pop()}</small>}<p>{reason}</p>
 			</div>)}
 		</details>}

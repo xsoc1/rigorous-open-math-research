@@ -2,6 +2,6 @@
 
 **Sources, proof locations and direct premises**:
 
-**Checks run and review coverage**:
+**Verification note (link, scope and Lean build)**:
 
 **Downstream impact, open points and requested review**:

@@ -140,12 +140,12 @@ class HandoffTests(unittest.TestCase):
 		self.Paper.write_text("Right identity for addition.",encoding="utf-8")
 		return ["lean",*self.Project,"--claim","sum","--targets","roots.json","--proof","result.md"]
 
-	def test_author_cues_are_not_proof_or_an_automatic_review(self):
+	def test_lean_planning_does_not_scan_the_paper_for_assertions(self):
 		Args = self.lean_fixture()
 		self.Paper.write_text("证明。\n这是定理，但不保证逆向成立。\n~~~\n反例\n~~~\n若 $n=0$，则基的大小为 1。",encoding="utf8")
 		Plan = command(*Args)["lean"]
 		self.assertEqual(Plan["status"],"planned")
-		self.assertEqual([Step["line"] for Step in Plan["attention"]],[2,6])
+		self.assertNotIn("attention",Plan)
 		self.assertNotIn("declarations",Plan)
 
 	def test_resume_frozen_lean_result(self):

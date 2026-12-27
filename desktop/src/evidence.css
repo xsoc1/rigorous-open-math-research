@@ -1,6 +1,7 @@
 .tier{display:inline-flex;align-items:center;gap:7px;font-weight:550;color:#676c80;font-size:14px;white-space:nowrap;line-height:1.65}
 .tier::before{content:"";width:7px;height:7px;border:1.5px solid;border-radius:50%;flex-shrink:0}
 .tier.natural{color:#5245ae}
+.tier.reported{color:#38536d;overflow-wrap:anywhere;white-space:normal}
 .run-progress{display:flex;align-items:center;gap:12px;color:var(--muted);font-size:14px;margin-top:10px}
 .run-progress progress{height:8px;flex:1;min-width:50px;accent-color:var(--accent)}
 .tier.repair{color:#9b4315}

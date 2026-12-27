@@ -30,7 +30,11 @@ def material_path(Name):
 	"""One allow-list for collected files and received files, independent of host OS."""
 	review.attachment(Name)
 	Parts = PurePosixPath(Name)
-	ensure(len(Parts.parts)>1 and len(Name)<=520 and not public.private_path(Name),"本机材料不能交付: "+Name)
+	ensure(len(Name)<=520,"路径过长: "+Name)
+	if(len(Parts.parts)==1):
+		ensure(Parts.suffix.lower() in (".md",".lean",".tex") and not re.fullmatch(
+			r"(?:readme(?:[_.-].*)?|research_map|reproduce|research_hints|security|license|changelog)\.md",Name,re.I),
+			"请勿将项目入口作为交付原件: "+Name)
 	ensure(not set(s.casefold() for s in Parts.parts).intersection({"state","node_modules","__pycache__","secrets","work","dist","target"}),
 		"请将原件放在可分享的资料目录: "+Name)
 	ensure(Parts.suffix.lower() in TYPES or Parts.name=="lean-toolchain","不能交付这种原件: "+Name)
@@ -190,9 +194,9 @@ class Collection:
 		self.root = View.root
 		self.publish = Publish
 		self.keys = list(dict.fromkeys(Keys))
-		self.all = View.closure(self.keys,WithParts,SourcesOnly=SourcesOnly)
+		self.all = View.closure(self.keys,WithParts,SourcesOnly=SourcesOnly,Publish=Publish)
 		import proof_delivery
-		proof_delivery.require_lists(View.root,[View.rows[K] for K in self.all])
+		proof_delivery.require_lists(View.root,[View.rows[K] for K in self.all if View.rows[K].get("formal")])
 		self.inherited = [K for K in self.all if Publish and View.integrated(K)]
 		self.inherited_files = {F["path"] for K in self.inherited for F in View.rows[K]["files"] if F["role"]=="lean"}
 		self.selected = sorted(set(self.all)-set(self.inherited))
@@ -290,13 +294,21 @@ class Collection:
 		self.exact_overlay = SourcesOnly
 		self.legacy_imports = []
 		self.targets = {}
+		self.declared = set()
+		self.entries = set(self.keys)
+		for Key in self.all:
+			if(Key in self.view.reported):
+				self.entries.update(self.view.rows[Key]["needs"])
 		for Key in self.all:
 			Row = self.view.rows[Key]
 			for File in Row["files"]:
 				if(File["role"] in ("lean","source") and File["path"].endswith(".lean")):
 					Name = File["path"]
 					self.bound[PurePosixPath(Name).name][Name] = File["sha256"]
-			if(Key not in (self.keys if SourcesOnly else self.records)):
+			if(Key in self.view.reported):
+				self.declared.update(F["path"] for F in Row["files"] if F["path"].endswith(".lean"))
+				continue
+			if(Key not in (self.entries if SourcesOnly else self.records)):
 				continue
 			Seal = seal_file(Row)
 			self.add(Seal["path"],"build",Seal["sha256"])
@@ -347,6 +359,8 @@ class Collection:
 			self.historical = set()
 			for Key in self.keys:
 				Seal = seal_file(self.view.rows[Key])
+				if(not Seal):
+					continue
 				# A reproduction list may have been published after the original receipt.
 				Recipe = str(PurePosixPath(Seal["path"]).parent/"replay.py")
 				Rev = checks.git(self.root,"log","-1","--no-ext-diff","--no-textconv","--format=%H",self.commit,
@@ -411,7 +425,7 @@ class Collection:
 		return Chosen
 
 	def collect_imports(self):
-		Queue = sorted(p for p in self.paths if p.endswith(".lean"))
+		Queue = sorted(p for p in self.paths if p.endswith(".lean") and p not in self.declared)
 		Seen = set()
 		while(Queue):
 			Pathname = Queue.pop()
@@ -438,8 +452,9 @@ class Collection:
 				if(self.publish and Pathname in self.view.tree):
 					ensure(self.view.matches(Pathname,local(self.root,Pathname)),"基线引用的原件版本不同："+Pathname)
 					continue
-				if(Pathname.endswith(".lean") and local(self.root,Pathname).is_file()):
-					self.add(Pathname,"import")
+				# A prose link is not permission to collect a local source file.
+				if(Pathname.endswith(".lean")):
+					self.hints.append(dict(type="reference",path=Name,target=Pathname))
 					continue
 				if(self.publish and self.reasons[Name]=={"reading"}):
 					Url = self.pinned_link(Pathname)
@@ -505,6 +520,9 @@ class Collection:
 		self.collect_imports()
 		self.references()
 		self.collect_imports()
+		Entries = {(Group,Id) for R in self.records.values() for Group,Items in R.get("research",{}).items() for Id in Items}
+		Owners = public.records_for(self.root,self.records.keys()|self.context,Entries)
+		public.require_shared(self.root,[*self.paths,*Owners])
 		ensure(len(self.paths)==len({p.casefold() for p in self.paths}),"文件名大小写冲突")
 		if(self.publish):
 			for Name in list(self.paths):
@@ -533,11 +551,22 @@ def sources(View, Keys, Output=None):
 		ensure(Files.setdefault(Name,Data)==Data,"同一模块有不同源码："+Name)
 	for Key in Group.all:
 		Row = View.rows[Key]
+		if(Key in View.reported):
+			for F in Row["files"]:
+				if(F["role"]!="lean"):
+					continue
+				Original = F["path"]
+				Name = Original.removeprefix(modules.RESULTS+Key+"/").removeprefix("verification/").removeprefix("lean/")
+				Group.add(Original,"lean",F["sha256"])
+				add(Name,Original)
+				Inputs.append(dict(id=Key,title=Row["title"],version=version(Row),file=Name,
+					verification=Row["check"]["verification"],statement=Row["text"],declaration="",type="",axioms=[]))
+			continue
 		Tool = str(PurePosixPath(seal_file(Row)["path"]).parent/"lean-toolchain")
 		if(local(View.root,Tool).is_file()):
 			Group.add(Tool,"environment")
 			Tools.add(Group.paths[Tool].decode().strip())
-		if(Key not in Keys):
+		if(Key not in Group.entries):
 			continue
 		F = Group.targets[Key]
 		Source = next(E["path"] for E in Row["files"] if E["role"]=="lean" and E["sha256"]==F["source_sha256"]
@@ -547,17 +576,22 @@ def sources(View, Keys, Output=None):
 		Inputs.append(dict(id=Key,title=Row["title"],version=version(Row),file=F["file"],declaration=F["declaration"],
 			axioms=F["external_axioms"],statement=Row["text"],type=F["expected_type"]))
 	Group.collect_imports()
+	public.require_shared(View.root,Group.paths)
 	for Name,Pathname in Group.imports.items():
 		add(relative_module(Name),Pathname)
 	ensure(Group.pins.keys()<=Files.keys(),"导入清单缺少已核验模块："+", ".join(sorted(Group.pins.keys()-Files.keys())))
-	ensure(not Group.exact_overlay or Group.pins.keys()==Files.keys(),"导出了此声明核验范围之外的模块")
+	Declared = {I["file"] for I in Inputs if "verification" in I}
+	ensure(not Group.exact_overlay or Group.pins.keys()|Declared==Files.keys(),"导出了此声明核验范围之外的模块")
 	ensure(len(Files)==len({N.casefold() for N in Files}),"导入路径的大小写有冲突")
 	ensure(len(Tools)<=1,"上游工具链不一致，请按目标版本重新核对源码")
 	Result = dict(inputs=Inputs,paths=sorted(Files),toolchain=next(iter(Tools),None),external=sorted(Group.external),
 		imports=sorted({"import "+I["file"][:-5].replace("/",".") for I in Inputs}),advisory=True)
 	if(Group.legacy_imports):
 		Result["legacyImports"] = sorted(Group.legacy_imports)
+	if(Declared):
+		Result["reported"] = sorted(Declared)
 	if(Output):
+		ensure(Files,"所选结果未附 Lean 源码")
 		Out = Output.resolve()
 		ensure(not Out.exists() and Out.parent.is_dir() and not Out.is_relative_to(View.root),"请在项目外选择新目录")
 		with tempfile.TemporaryDirectory(dir=Out.parent) as Name:

@@ -13,6 +13,7 @@ import flow_catalogue
 import research_state as state
 import result_record as records
 import review_evidence
+import verification_note
 import proof_delivery
 import reading_materials as reading
 import research_notes as notes
@@ -83,7 +84,7 @@ def unpack(Raw):
 		raise ValueError("无法读取完整成果包: "+str(Error)[:120]) from Error
 
 
-def dependencies(View, Additions):
+def dependencies(View, Additions, Inherited=()):
 	Index = dict(View.raw,**Additions)
 	Used,Todo = set(),list(Additions)
 	while(Todo):
@@ -92,13 +93,14 @@ def dependencies(View, Additions):
 			continue
 		ensure(Key in Index,"找不到前提："+Key)
 		if(Key not in Additions):
-			ensure(not View.reason(Key),Key+" · "+View.reason(Key))
+			Reason = View.reason(Key,Inherited=Key in Inherited)
+			ensure(not Reason,Key+" · "+Reason)
 		Used.add(Key)
 		Todo.extend(records.evidence_needs(Index[Key]))
 	return Used
 
 
-def proposal(View, Records, Files):
+def proposal(View, Records, Files, *, Inherited=()):
 	"""Additive registry adapter for both layouts. No in-place rewriting of issued identifiers."""
 	Writes = {}
 	Root = View.root
@@ -110,8 +112,9 @@ def proposal(View, Records, Files):
 	for Key,Row in Records.items():
 		ensure(isinstance(Key,str) and re.fullmatch(r"[\w][\w.-]{0,71}",Key) and Key==Row["id"],"非法命题编号")
 		ensure("reading_refs" not in Row,"请从来源项目导出实际阅读材料")
-		ensure(Row["kind"] in review_evidence.DELIVERABLE and not Row.get("aliasOf") and Row.get("author_ids"),
-			"只可接入有署名、非别名的成果")
+		ensure(Row["kind"] in review_evidence.DELIVERABLE and not Row.get("aliasOf") and
+			(Row.get("author_ids") or any(verification_note.identifies(F) for F in Row["files"])),
+			"只可接入带核验说明的成果或已有署名的复核记录")
 		ensure(not any(K!=Key and K.casefold()==Key.casefold() for K in View.raw),"编号大小写冲突："+Key)
 		if(Key in View.raw):
 			Prior = View.raw[Key].get("borrowed")
@@ -139,7 +142,7 @@ def proposal(View, Records, Files):
 	Catalog = records.catalog(None,Central,Modules)
 	Rows = records.records(Catalog)
 	Index = {R["id"]:R for R in Rows}
-	Used = dependencies(View,Records)
+	Used = dependencies(View,Records,Inherited)
 	for K in Records:
 		Row = Records[K]
 		for Group,Entries in Row.get("research",{}).items():
@@ -187,15 +190,18 @@ def proposal(View, Records, Files):
 		IndexFile = local(Folder,notes.INDEX)
 		IndexFile.parent.mkdir(parents=True,exist_ok=True)
 		review.fresh_file(IndexFile,state.json_bytes(Book))
-		Checked = records.checked_rows(Folder,Catalog,list(Records))
+		Checked = [R for R in records.checked_rows(Folder,Catalog,list(Records)) if R["id"] not in Inherited]
 		for R in Checked:
-			ensure(proof_delivery.sealed(R) and R.get("binding",{}).get("version")==2,
-				R["id"]+" · 未能验证同版声明、证明、前提和两份独立报告")
+			ensure(R["id"] not in View.disputed and R["id"] not in View.returns,"先处理该版异议")
+			ensure(R.get("binding",{}).get("version")==2,R["id"]+" · 未登记本版原件")
+			if(not R.get("formal")):
+				ensure(proof_delivery.recorded(R),R["id"]+" · 请核对核验说明和随附原件")
+				continue
+			ensure(proof_delivery.sealed(R),R["id"]+" · 原独立核验记录与当前材料不符")
 			Packet = review.parse(review.read(local(Folder,seal_file(R)["path"])))
 			ensure(R["formal"]["root"]==Packet["catalog_goal"] or any(
 				Index[K].get("formal",{}).get("root")==Packet["catalog_goal"] for K in parts(Index[R["id"]],Index)),
 				"分项缺少同版整稿："+R["id"])
-			ensure(R["id"] not in View.disputed and R["id"] not in View.returns,"先处理该版异议")
 		require_scope(Folder,Checked)
 		# Existing, unlisted sibling lists in a receiving checkout are not in the ZIP.
 		_,Extras,_,_,_ = proof_delivery.inventory(Root,Checked)
@@ -232,7 +238,7 @@ def check_inventory(P, Blobs):
 			Name = F["path"]
 			ensure(Name in Blobs and state.digest(Blobs[Name])==F["sha256"],"缺少对应原件: "+Name)
 			Allowed.add(Name)
-			if(Name.endswith(".lean")):
+			if(R.get("formal") and Name.endswith(".lean")):
 				Inputs.add(Name)
 		for Item in R.get("materials",[]):
 			ensure(Item["path"] in Blobs,"缺少所列的阅读材料")
@@ -242,13 +248,12 @@ def check_inventory(P, Blobs):
 				if(Item.get("path")):
 					ensure(Item["path"] in Blobs,"缺少登记引用")
 					Allowed.add(Item["path"])
+		if(not seal_file(R)):
+			continue
 		Folder = PurePosixPath(seal_file(R)["path"]).parent
 		for Name in ("README.md","lean-toolchain","material/review/sources.json"):
 			Allowed.add(str(Folder/Name))
-	from flow_materials import lean_imports, local_references, relative_module
-	for Name in Allowed.intersection(Blobs):
-		if(Name.endswith(".md")):
-			Inputs.update(n for _,n in local_references(Blobs[Name].decode("utf8"),Name) if n.endswith(".lean") and n in Blobs)
+	from flow_materials import lean_imports, relative_module
 	Queue = list(Inputs)
 	while(Queue):
 		Name = Queue.pop()
@@ -314,7 +319,7 @@ def resolve_context(View, Manifest):
 			Source = View.raw[Key]
 			ensure(version(Source)==H.get("version") and same_draft(Source,R)
 				and all(F["state"]=="same" for F in View.rows[Key]["files"]),"本地原稿与同版记录不符："+Key)
-			ensure(R["formal"]["root"]==Key and not any(L["type"]=="corrects" for L in R.get("links",[])),
+			ensure((not R.get("formal") or R["formal"]["root"]==Key) and not any(L["type"]=="corrects" for L in R.get("links",[])),
 				"同版原稿指向不唯一："+Key)
 			R["history_links"].remove(H)
 			R.setdefault("links",[]).insert(0,dict(type="corrects",id=Key))
@@ -478,12 +483,12 @@ def registration(View, Pathname, Key, As=None):
 		return posixpath.relpath(Name,Base+"verification")
 	Reports = {F["role"]:link(F["path"]) for F in Files if F["role"] in ("readback","review")}
 	Readme = "# "+Row["title"]+"\n\n[正文]("+link(Proof)+") · [核验依据](LEAN.json) · [事实清单]("+link(Brief[0]["path"])+")\n\n"
-	Readme += "[独立类型盲读]("+Reports["readback"]+") · [独立全文比对]("+Reports["review"]+")\n"
+	Readme += "[独立类型盲读]("+Reports["readback"]+") · [独立声明比对]("+Reports["review"]+")\n"
 	Blobs[Base+"verification/README.md"] = Readme.encode()
 	return {New:Row},Blobs
 
 
-def commit_additions(View, Writes, Old):
+def commit_additions(View, Writes, Old, *, Inherited=()):
 	"""Write immutable originals first. Every central ledger participates in the same rollback."""
 	Root = View.root
 	if(not Writes):
@@ -511,7 +516,7 @@ def commit_additions(View, Writes, Old):
 				Added = sorted({R["id"] for R in Data["claims"]}-View.raw.keys())
 				if(Added):
 					Rows = records.checked_rows(Root,Data,Added)
-					require_scope(Root,Rows)
+					require_scope(Root,[R for R in Rows if R["id"] not in Inherited])
 		except Exception:
 			for Name in reversed(Saved):
 				File = local(Root,Name)
@@ -595,8 +600,6 @@ def preview(View, Operation, Entries, Writes, Added, Source):
 	Summary,Origins,Downstream = [],set(),set()
 	for K,R in Entries.items():
 		F = seal_file(R)
-		Raw = Writes.get(F["path"]) or review.read(local(View.root,F["path"]))
-		P = review.parse(Raw)
 		Prior = [L["id"] for L in R.get("links",[]) if L["type"]=="corrects"]
 		Origins.update(Prior)
 		Attached = any(H.get("type")=="corrects" and H.get("sameProof") is True
@@ -607,6 +610,14 @@ def preview(View, Operation, Entries, Writes, Added, Source):
 			Downstream.update(descendants(View.users,Old))
 			if(Old in View.raw):
 				Changes.extend(proof_changes(View,Old,R,Writes))
+		if(not F):
+			Note = verification_note.read(R["files"],lambda File: Writes.get(File["path"]) or review.read(local(View.root,File["path"])))
+			ensure(Note,K+" · 请补充核验说明")
+			Summary.append(dict(id=K,title=R["title"],text=R["text"],version=version(R),previous=Prior,
+				edits=Changes,sameDraftProof=Attached,needs=R.get("needs",[]),verification=Note,
+				count=0,reports=0,axioms=[],paperAxioms=[]))
+			continue
+		P = review.parse(Writes.get(F["path"]) or review.read(local(View.root,F["path"])))
 		Summary.append(dict(id=K,title=R["title"],text=R["text"],version=version(R),previous=Prior,edits=Changes,sameDraftProof=Attached,
 			needs=R.get("needs",[]),formal=R["formal"]["declaration"],count=len(P["roots"]),
 			reports=len(P["reviewers"]),axioms=P["roots"][R["formal"]["root"]]["external_axioms"],

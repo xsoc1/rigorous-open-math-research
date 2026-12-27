@@ -2,7 +2,7 @@
 
 [English](README_EN.md) | [使用与迁移](docs/v2.0-guide.md) | [实施与验证](docs/v2.0-implementation-status.md)
 
-**[下载 MathDesk 0.9.8 · Windows x64 单文件版](https://github.com/xsoc1/rigorous-open-math-research/releases/download/mathdesk-v0.9.8/MathDesk.exe)** · [纯命令行版](https://github.com/xsoc1/rigorous-open-math-research/releases/download/mathdesk-v0.9.8/MathDesk-CLI.zip) · [版本说明](https://github.com/xsoc1/rigorous-open-math-research/releases/tag/mathdesk-v0.9.8) · 仅供个人研究学习使用.
+**[下载 MathDesk 0.9.9 · Windows x64 单文件版](https://github.com/xsoc1/rigorous-open-math-research/releases/download/mathdesk-v0.9.9/MathDesk.exe)** · [纯命令行版](https://github.com/xsoc1/rigorous-open-math-research/releases/download/mathdesk-v0.9.9/MathDesk-CLI.zip) · [版本说明](https://github.com/xsoc1/rigorous-open-math-research/releases/tag/mathdesk-v0.9.9) · 仅供个人研究学习使用.
 
 研究者在工作台上读证明、判断路线和协作. 助手通过同一套内核建仓、调研、记录进展和核验. 关闭窗口或完全退出后, 助手仍能工作; Git 仓库保留可独立读取的原件.
 
@@ -16,11 +16,11 @@
 
 - **读一篇证明**: 双击 `MathDesk.exe`, 试读“环图的谱隙”, 或点“打开文件夹”选择已有项目. 从 0.8.5 或更早版本迁移, 须先退出托盘并替换一次 EXE. 此后可从左上角“检查更新 → 更新并重启”, 原工作区继续使用. [快速开始](desktop/README.md#开始阅读)
 - **还缺哪一步**: 点“研究地图 → 追踪主问题”, 切换不同问题, 悬停一条路线查看它需要的条件. 用“反例对照”核对原断言与反例. [把一条归约交给合作者](plugins/math-research-workflow/skills/math-research-workflow/references/topic-pr.md#可核验的拆题)
-- **只贡献思路**: 在[研究贡献 → 路线提案](desktop/README.md#路线提案与证明组装)写明目标、办法、条件和检验点. 有人接着证明时可回溯提出者. 条件齐备后可在交付核对准备组装稿, 再经 Lean 和独审验收.
-- **查一条结论的依据**: 打开“复核附录 → 核验对照”, 按数学陈述跳到本版证明. 对已核对嵌套量词的新稿, 展开“量词与条件”查看哪些假设限制哪条结论. 同稿引理可按已复核的实际前提单列. 多处论证可分段阅读.
-- **只提交已完成的一篇**: [交付核对 → 交付批次](desktop/README.md#按整稿交付). 选择主线, 查看本次新增的证明和沿用的前提, 在独立目录预检后决定是否创建草稿 PR. 其余研究留在原分支. 兼容的 Lake 工程会列出根目录构建命令, 可一键复制.
-- **复用一条引理**: 在“资产检索 → 命题与复用”选择引理. 先看复核附录. 已核验的引理缺少导入源码时, 工作台会列出缺件, 保留原版复核依据. 在复核附录展开“查看源码导入链”, 从同一版本恢复原件后刷新. 导出只取所选入口及其实际导入, 交付成果包仍保留整篇和两份独审. 同仓合作者可以直接接收随审定版提供的同版原稿, 不必检出对方工作分支. 跨项目可引入已核验原件, 或用[同一命令行接口](plugins/math-research-workflow/skills/math-research-workflow/references/result-flow.md)接收审定稿. 新证明仍需核对实际调用.
-- **接续独审**: 在[交付核对](desktop/README.md#按整稿交付)查看本版退修. 点击文件名与行号查看原文, 展开理由读完整意见. 已通过的 Lean 目标和整稿独审分别显示.
+- **只贡献思路**：在[路线提案](desktop/README.md#路线提案与证明组装)写清目标、思路、条件和检验点。合作者可以接着证明。
+- **提交一篇成果**：把 `verification.md` 放在 `proof.md` 旁，写三项：**核验状态、核验范围、Lean 编译**。例如“作者自查，未外部复核”“已检查边界情形”“无源码”。[登记示例](plugins/math-research-workflow/skills/math-research-workflow/references/topic-pr.md#记录这次核验)。
+- **没有 Lean 也能提交**。有 Lean 时只附 `.lean` 源码，写明编译与否。未编译、部分通过、编译失败均可如实登记。工作台按作者说明接收，不检查全文覆盖。
+- **查看与复审**：在[交付核对](desktop/README.md#按整稿交付)或 PR 查看这版的核验说明。在“审阅与讨论”按需复审所选命题。记录不会因时间失效；改稿后旧记录仍指向当时的版本。
+- **复用资料**：从“资产检索 → 命题与复用”查直接前提、说明和可用源码。用[同版 CLI](plugins/math-research-workflow/skills/math-research-workflow/references/result-flow.md)也可在项目间传递原件。
 - **协作**: [在本地完成, 通过草稿 PR 提议合入](plugins/math-research-workflow/skills/math-research-workflow/references/topic-pr.md). 在“协作动态”处理提案、退修和待审成果. 从变动的假设追到受影响的证明, 按需开启 GitHub 交付检查. 认领后把任务留给本机助手. 可通过 GitHub 邀请合作者审阅, 在 PR 上逐项核对外部复核等级和依据. 维护者可手动合并并快进本地主线. [比较与审阅](desktop/README.md#github)
 - **交给助手**: 点“接入助手 → 复制接入说明”, 或直接给出命令和任务. 在同一处更新 [math-writing](https://github.com/xsoc1/math-writing) 或导入个人标准. [数学日报](https://github.com/xsoc1/math-frontier-digest)只供助手找线索, 工作台展示经核对的文献.
 
@@ -54,7 +54,7 @@
 
 一段证明里的技巧, 先在原卡批注障碍、操作和位置. 后续研究可[按障碍找回](plugins/manage-math-research-program/skills/manage-math-research-program/references/task-context.md)至多三条线索, 核对原文后再单独建卡或选入交付简报. [示例](plugins/math-research-workflow/assets/handoff/brief.json)说明一种失败的截断方法何时值得再试.
 
-送审时展开原件清单, 可先核对随附的术语定义和所引原文. [整理可分享的附件](plugins/lean-verify/skills/lean-verify/references/v2-submission.md#carry-definitions-into-pr-review)后, 登记新命题即可一并绑定, 无需重复选取.
+独立审阅针对指定的版本和问题。较早版本的类型盲读、正式复核和公理附录仍可在“复核附录”阅读。作者登记、独立复核与仓库合并分开显示。
 
 **整理旧项目.** 点击项目名 → 存储管理 → 分析旧目录. 先预览可归档的批次和必须保留的材料. 恢复按原路径逐件核对, 不覆盖新文件. 新项目可[复用固定的 Lean 依赖](plugins/math-research-workflow/skills/math-research-workflow/references/storage.md), 不共用编译输出.
 

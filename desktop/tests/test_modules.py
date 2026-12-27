@@ -165,7 +165,7 @@ class ModuleTests(unittest.TestCase):
 		self.git("commit","-m","lemma")
 		Head,Base = self.git("rev-parse","HEAD"),self.git("rev-parse","HEAD^")
 		Pr = dict(head=Head,base=Base)
-		def fetch(Config,Qs,*,Limits=None):
+		def fetch(Config,Qs,*,Limits=None,Media=False):
 			return {(R,N):subprocess.check_output(["git","show",R+":"+N],cwd=self.Root) for R,N in Qs if N in Trees[R]}
 		Trees = {R:integration.tree(self.Root,None,R)[0] for R in (Head,Base)}
 		with patch.object(queue,"blobs",side_effect=fetch),patch.object(integration,"tree",side_effect=lambda _,C,R:(Trees[R],False)):
@@ -183,6 +183,46 @@ class ModuleTests(unittest.TestCase):
 		with patch.object(integration,"pins",return_value=dict(head=Head,merged=Head,before=Base,remote=Head,number=1)):
 			S = integration.Snapshot(self.Root,{},dict(number=1,op="board-versions"))
 			self.assertTrue(any(R["id"]=="A" and R["impact"]=="新增" for R in S.research()[0]))
+
+	def test_register_new_module_from_picker_uses_proof_directory(self):
+		import research_check
+		Pathname = modules.RESULTS+"Trial/"
+		self.put(Pathname+"proof.md","Proof")
+		self.put(Pathname+"verification.md","Verification status: draft\nScope: just the estimate\nLean build: not compiled")
+		self.put(Pathname+"Draft.lean","-- uncompiled source")
+		Paths = {F["path"]:F for F in self.op("catalogue")["files"]}
+		self.assertTrue(Paths[Pathname+"Draft.lean"]["hidden"])
+		self.assertFalse(Paths[Pathname+"Draft.lean"].get("external"))
+		Files = [dict(role=Role,path=Pathname+File,stamp=Paths[Pathname+File]["stamp"],locator="L1" if Role=="proof" else "")
+			for File,Role in (("proof.md","proof"),("verification.md","note"),("Draft.lean","lean"))]
+		Key = self.op("register",module=True,kind="lemma",title="上界",text="结论",needs=[],files=Files,base="")
+		self.assertEqual(Key,"Trial")
+		self.assertTrue((self.Root/Pathname/"claim.json").is_file())
+		Checks = research_check.check(self.Root,"HEAD")
+		self.assertTrue(Checks["ok"],Checks)
+		self.assertEqual(Checks["registrations"][0]["sources"],1)
+
+	def test_ignored_module_does_not_publish_names_or_metadata(self):
+		import zipfile
+		import public_delivery
+		import agent_review
+		self.contribute("T")
+		Name = modules.RESULTS+"Private/claim.json"
+		Item = dict(id="Private",title="Not for distribution",text="private",kind="open",
+			links=[dict(type="related",id="T")],files=[])
+		self.put(Name,Item)
+		public_delivery.protect(self.Root,[Name])
+		Rows = self.op("snapshot")["claims"]
+		Draft = self.Base/"draft.zip"
+		self.op("export",id="T",output=str(Draft),selection=[R for R in Rows if R["id"]=="T"])
+		with zipfile.ZipFile(Draft) as Z:
+			self.assertNotIn(b"Not for distribution",Z.read("README.md"))
+			self.assertNotIn(b"Private",Z.read("claims.json"))
+		Item["research"] = dict(sources=dict(X=dict(title="private",locator="p.1",version="v1",status="used",
+			url="https://example.org/",depends=["T"],claims=["T"],impact="estimate")))
+		self.put(Name,Item)
+		with self.assertRaisesRegex(ValueError,"Private/claim.json"):
+			agent_review.prepare(self.Root,["T"])
 
 	def test_mixed_and_invalid(self):
 		Before = state.json_bytes(dict(schema="mathdesk/claims-v1",claims=[dict(id="old",kind="question",text="旧题",title="旧题")]))

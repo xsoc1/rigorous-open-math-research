@@ -1,0 +1,110 @@
+"""An author's statement of checks, separate from any independent review receipt."""
+from pathlib import PurePosixPath
+import re
+
+DELIVERABLE = {"lemma","result","counterexample","method"}
+FILENAMES = ("verification.md","核验说明.md")
+REQUIRED = {"核验状态":"status","核验范围":"scope","Lean 编译":"compile"}
+FIELDS = {**REQUIRED,"Verification status":"status","Scope":"scope",
+	"Lean build":"compile","Lean 编译情况":"compile","Lean编译":"compile"}
+BUILDS = {
+	"none":("无源码","无","无 lean 源码","未提供源码","不适用","no source","none"),
+	"unbuilt":("未编译","未尝试","否","没有编译","not compiled","not run","no"),
+	"compiled":("已编译","编译过","是","compiled","yes"),
+	"passed":("编译通过","通过","已编译通过","passed"),
+	"partial":("部分通过","部分编译","仅部分通过","partial"),
+	"failed":("编译失败","失败","未通过","failed")
+}
+
+
+def identifies(File):
+	"""Use the existing note role so older readers can still open the project."""
+	return File.get("role")=="note" and File.get("locator") in ("核验说明","Verification note")
+
+
+def originals(Files):
+	"""The same selection is used to create and to read a natural-language review."""
+	return [F for F in Files if F["role"] in ("proof","source") or identifies(F)]
+
+
+def attach(Root, Row, Local, *, Discover=False):
+	"""Normalize selections before binding. Only the CLI discovers an adjacent note."""
+	if(Row.get("kind") not in DELIVERABLE or "binding" in Row or any(identifies(F) for F in Row["files"])):
+		return
+	for File in Row["files"]:
+		if(File["role"]=="note" and PurePosixPath(File["path"]).name in FILENAMES and not File.get("locator")):
+			File["locator"] = "核验说明"
+	if(not Discover or any(identifies(F) for F in Row["files"])):
+		return
+	Proofs = [PurePosixPath(F["path"]) for F in Row["files"] if F["role"]=="proof"]
+	if(len(Proofs)!=1 or Proofs[0].name!="proof.md"):
+		return
+	Names = [(Proofs[0].parent/N).as_posix() for N in FILENAMES]
+	Options = [N for N in Names if Local(Root,N).is_file()]
+	if(Options):
+		from public_delivery import local_only
+		Options = sorted(set(Options)-local_only(Root,Options))
+	if(len(Options)>1):
+		raise ValueError("有两份核验说明，请明确选择其中一份")
+	if(Options and not any(F["path"]==Options[0] for F in Row["files"])):
+		Row["files"].append(dict(role="note",path=Options[0],locator="核验说明"))
+
+
+def read(Files, Read):
+	Notes = [F for F in Files if identifies(F)]
+	if(not Notes):
+		return None
+	if(len(Notes)!=1 or not Notes[0]["path"].casefold().endswith(".md")):
+		raise ValueError("请为本项指定一份 Markdown 核验说明")
+	Note = Notes[0]
+	Fields = {}
+	Fence = ""
+	for Line in Read(Note).decode("utf-8-sig").splitlines():
+		Line = Line.strip()
+		if(Line.startswith(("~~~","```"))):
+			if(not Fence or Line.startswith(Fence)):
+				Fence = "" if Fence else Line[:3]
+			continue
+		if(Fence):
+			continue
+		Parts = re.split(r"[:：]",re.sub(r"^[-*]\s+","",Line),maxsplit=1)
+		if(len(Parts)!=2):
+			continue
+		Label,Value = Parts
+		Field = FIELDS.get(Label.strip(" *"))
+		if(not Field):
+			continue
+		if(Field in Fields):
+			raise ValueError("核验说明重复登记："+Label)
+		Value = Value.removeprefix("**").strip()
+		if(Value.casefold() in ("","待填写","待补","…","...","todo","tbd","?")):
+			raise ValueError("请填写核验说明："+Label)
+		Fields[Field] = Value
+	Missing = [K for K,V in REQUIRED.items() if V not in Fields]
+	if(Missing):
+		raise ValueError("核验说明缺少："+"、".join(Missing))
+	BuildLabel = re.split(r"[;,，；：（(。]",Fields["compile"],maxsplit=1)[0].strip().casefold()
+	Build = next((K for K,V in BUILDS.items() if BuildLabel in V),None)
+	if(not Build):
+		raise ValueError("Lean 编译请写：无源码、未编译、已编译、编译通过、部分通过或编译失败")
+	if(any(F["path"].casefold().endswith(".lean") and F["role"]!="lean" for F in Files)):
+		raise ValueError("请把随附的 .lean 源文件登记为 lean 角色")
+	Sources = [F for F in Files if F["role"]=="lean"]
+	if(any(not F["path"].endswith(".lean") for F in Sources)):
+		raise ValueError("Lean 只交 .lean 源码，编译产物留在本机")
+	if(Sources and Build=="none"):
+		raise ValueError("已附 Lean 源码，请写明是否编译")
+	if(not Sources and Build not in ("none","unbuilt")):
+		raise ValueError("登记了 Lean 编译结果，请在 files 中列出对应 .lean 源码")
+	return dict(path=Note["path"],status=Fields["status"],scope=Fields["scope"],build=Build,
+		compilation=BUILDS[Build][0],sources=len(Sources))
+
+
+def recorded(Row):
+	"""Ready to share as reported; never grants a kernel grade or signs a review."""
+	Info = Row["check"]
+	return bool(Info.get("verification") and not Row.get("formal") and Row.get("binding") and not Row["issues"]
+		and Info.get("code") not in ("stale","withdrawn") and not Info["appendix"]["missing"]
+		and Row["text"].strip() and Row["title"].strip()
+		and any(F["role"]=="proof" and F["locator"].strip() for F in Row["files"])
+		and all(F["state"]=="same" for F in Row["files"]))

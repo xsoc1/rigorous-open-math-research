@@ -115,7 +115,7 @@ def send_package(Raw, Info, Branch):
 		git(Folder,"init","--quiet","--template=","--initial-branch=mathdesk-transfer")
 		(Folder/FILE).write_bytes(Raw)
 		git(Folder,"add","--",FILE)
-		Head = push(Folder,Info,Branch,"MathDesk · 审定成果交接")
+		Head = push(Folder,Info,Branch,"MathDesk · 成果交接")
 		Url = "https://github.com/"+Info["repository"]+"/blob/"+Head+"/"+FILE
 		ensure(download(Url)==Raw,"GitHub 附件未能完整回读，请核对后再发送")
 		return dict(head=Head,url=Url)

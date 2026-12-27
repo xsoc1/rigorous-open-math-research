@@ -7,7 +7,7 @@ export type Stage=keyof typeof steps
 export const stages=Object.keys(steps) as Stage[]
 export const labels:Record<ReviewPath,string>={source:"阅读版",original:"原稿",audit:"审核记录",paper:"修订稿",report:"覆盖说明"}
 export const levels:Record<string,string>={
-	strict:"严格核验",external:"依赖外引",partial:"部分核验",local:"局部步骤",pending:"待核验",none:"未附核验",stale:"需重核"
+	strict:"严格核验",external:"依赖外引",partial:"部分核验",local:"局部步骤",pending:"待核验",none:"未附核验",reported:"作者登记",stale:"版本或原件不符"
 }
 
 export function stage(row:ReviewItem,filter:Stage)

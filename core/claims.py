@@ -10,6 +10,8 @@ import result_record as results
 from result_record import ROLES, artifact, links, unit
 
 import library
+import public_delivery
+import verification_note
 import review_evidence as provenance
 import math_harness as harness
 import research_state
@@ -24,7 +26,15 @@ def explicit(Root):
 def register(Root, Request):
 	"""Add a draft declaration with version-bound materials. Never alter existing rows."""
 	Target = library.checked(Root, "state/claims.json")
-	Key = Request.get("id","").strip() or "p-"+uuid.uuid4().hex[:12]
+	Key = Request.get("id","").strip()
+	Modular = Request.get("module") is True
+	if(Modular and not Key):
+		Owners = {M[1] for F in Request["files"] if F["role"]=="proof" and F["path"].endswith("/proof.md")
+			and (M:=modules.CLAIM.fullmatch(F["path"].removesuffix("proof.md")+"claim.json"))}
+		if(len(Owners)>1):
+			raise ValueError("每项成果只登记一个目录中的主证明")
+		Key = next(iter(Owners),"")
+	Key = Key or "p-"+uuid.uuid4().hex[:12]
 	if(not re.fullmatch(r"[\w.-]{1,72}", Key)):
 		raise ValueError("编号只能包含字母、数字、汉字或 . - _")
 	Row = dict(id=Key,title=harness.require_text(Request["title"],"标题",140),
@@ -43,7 +53,6 @@ def register(Root, Request):
 			raise ValueError("其他人已修改清单, 请先刷新并核对")
 		Old = Target.read_bytes() if Exists else None
 		Data = json.loads(Old) if Old else dict(schema="mathdesk/claims-v1",claims=[])
-		Modular = Request.get("module") is True
 		Files = modules.files(Root)
 		All = results.catalog(Root,Data,Files)
 		Keys = {N["id"] for N in results.records(All)}
@@ -73,6 +82,9 @@ def register(Root, Request):
 			Row["files"].append(dict(path=Name,role=Role,locator=str(Ref.get("locator","")),sha256=research_state.file_hash(Item)))
 		if(not Row["files"]):
 			raise ValueError("至少绑定一份原件")
+		verification_note.attach(Root,Row,library.checked)
+		if(Row["kind"] in verification_note.DELIVERABLE):
+			verification_note.read(Row["files"],lambda F: library.checked(Root,F["path"]).read_bytes())
 		results.bind(Row,{R["id"]:R for R in All["claims"]})
 		Data["claims"].append(Row)
 		Body = research_state.json_bytes(Row if Modular else Data)
@@ -268,14 +280,23 @@ def export(Root, Data, Key, Output):
 	Selected = next((R for R in Data["claims"] if R["id"]==Key), None)
 	if(not Selected):
 		raise ValueError("所选条目已经变化")
-	Nodes = [R for R in Data["claims"] if R["id"] in Selected["closure"]]
+	Nodes = [dict(R) for R in Data["claims"] if R["id"] in Selected["closure"]]
+	# A reverse reading link must not export a private neighbour's title or ID.
+	Linked = {L["id"] for R in Nodes for L in R["context"]}
+	Hidden = public_delivery.local_only(Root,public_delivery.records_for(Root,Linked)) if Linked else set()
+	if(Hidden):
+		Private = {M[1] for Name in Hidden if (M:=modules.CLAIM.fullmatch(Name))}
+		for R in Nodes:
+			R["context"] = [L for L in R["context"] if L["id"] not in Private]
+			if("links" in R):
+				R["links"] = [L for L in R["links"] if L["id"] not in Private]
 	Index = Data["reading"]
 	Report = ["# " + Index[Key]["title"], "研究稿, 未经正式验收. 只收录所选命题及其登记依赖.",
-		*Data["warnings"], *Index[Key]["alerts"]]
+		*Index[Key]["alerts"]]
 	Files = {}
-	for Node in [Selected, *(N for N in Nodes if N!=Selected)]:
+	for Node in sorted(Nodes,key=lambda R:R["id"]!=Key):
 		Relation = "原图上游: " if Data["mode"]=="legacy" else "直接前提: "
-		Report.append("## "+("所选命题" if Node==Selected else Index[Node["id"]]["title"]))
+		Report.append("## "+("所选命题" if Node["id"]==Key else Index[Node["id"]]["title"]))
 		if(Node.get("purpose")):
 			Report.append("用途: "+Node["purpose"])
 		if(Node["text"]):
@@ -291,6 +312,8 @@ def export(Root, Data, Key, Output):
 			if(F["role"] not in results.TECHNICAL and not library.technical(Name)):
 				Report.append(f"{ROLES[F['role']]} · {Name} · {F['locator']} · {F['state']}")
 			if(F["state"] in ("unbound","same")):
+				if(public_delivery.private_path(Name)):
+					raise ValueError("此材料仅保留在本机："+Name)
 				Body = Files[Name] if Name in Files else library.checked(Root, Name).read_bytes()
 				if("sha256" in F and research_state.digest(Body)!=F["sha256"]):
 					raise ValueError("原件在导出期间已变化, 请刷新")
@@ -309,6 +332,7 @@ def export(Root, Data, Key, Output):
 			if(Name in Files):
 				if(research_state.digest(Files[Name]) != Entry["bindings"][Name]):
 					raise ValueError("交接原件已变动, 请刷新")
+	public_delivery.require_shared(Root,[*Files,*public_delivery.records_for(Root,Selected["closure"])])
 	with zipfile.ZipFile(Target, "x", compression=zipfile.ZIP_DEFLATED) as Zip:
 		Zip.writestr("README.md", "\n\n".join(Report))
 		Zip.writestr("claims.json",json.dumps(Nodes,ensure_ascii=False,indent=2))

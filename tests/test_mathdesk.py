@@ -55,6 +55,11 @@ class IndependentClient(unittest.TestCase):
 		self.assertEqual(Result["review_host"]["adapter"],"mathdesk.external/v1")
 		self.assertEqual(list(Root.iterdir()),[Root/"AGENTS.md"])
 
+	def test_develop_can_start_with_the_verifier_binding_enabled(self):
+		P = subprocess.run([*PYTHON,self.Script,"develop","--help"],cwd=self.Base,env=self.Env,
+			capture_output=True,check=True,timeout=50)
+		self.assertIn(b"--project",P.stdout)
+
 	def test_portable_flow_request_and_flags_agree_without_a_window(self):
 		Root = self.Base/"Flow example"
 		shutil.copytree(BASE/"desktop/example",Root)

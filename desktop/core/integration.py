@@ -109,12 +109,13 @@ class Snapshot:
 				if(Oid not in self.blobs):
 					(Here if Rev in self.here else Remote)[Oid] = (Rev,Name)
 		Ids = list(Here)
+		Media = {Oid for Oid,(_,N) in Here.items() if Evidence and review_queue.media(N)}
 		Limit = review_queue.EVIDENCE if Evidence else (2_000_000,48_000_000)
 		Batch = Limit[1]//Limit[0]
 		for Start in range(0,len(Ids),Batch):
-			self.blobs.update(Originals.batch(self.root,Ids[Start:Start+Batch],Limit))
+			self.blobs.update(Originals.batch(self.root,Ids[Start:Start+Batch],Limit,Media=Media))
 		Queries = [K for Oid,K in Remote.items() if Oid not in self.blobs]
-		Blobs = review_queue.blobs(self.config,Queries,Limits=review_queue.EVIDENCE if Evidence else review_queue.PREVIEW)
+		Blobs = review_queue.blobs(self.config,Queries,Limits=review_queue.EVIDENCE if Evidence else review_queue.PREVIEW,Media=Evidence)
 		ensure(len(Blobs)==len(Queries),"GitHub 原件读取不全")
 		self.blobs.update({Refs[K]:Body for K,Body in Blobs.items()})
 		self.cache.update({K:self.blobs[Oid] for K,Oid in Refs.items()})

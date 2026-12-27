@@ -72,7 +72,8 @@ class CollaborationTests(unittest.TestCase):
 		self.assertEqual(Index["A"]["downstream"],["B","C"])
 		self.assertEqual(Report["review"],["A","B","C"])
 		self.assertEqual(set(Report["checked"]),{"A","B","C"})
-		self.assertEqual(Report["checks"]["lean"]["state"],"fail")
+		self.assertEqual(Report["checks"]["review"]["state"],"fail")
+		self.assertTrue(any("核验说明" in P["reason"] for P in Report["checks"]["review"]["issues"]))
 		self.assertFalse(Report["ok"])
 
 	def test_interface_is_anchored_and_survives_review(self):
@@ -107,6 +108,16 @@ class CollaborationTests(unittest.TestCase):
 		self.assertTrue(D["changes"][0]["removed"])
 		self.assertEqual(D["review"],["B","C"])
 
+	def test_retiring_even_an_old_unbound_claim_keeps_its_originals(self):
+		self.example()
+		self.Rows[-1]["kind"] = "withdrawn"
+		self.save()
+		self.assertTrue(ci.check(self.Root,"HEAD")["ok"])
+		self.Rows[-1].update(text="",files=[])
+		self.save()
+		(self.Root/"D.md").unlink()
+		self.assertEqual(ci.check(self.Root,"HEAD")["checks"]["impact"]["state"],"fail")
+
 	def test_revision_is_not_implicit_withdrawal(self):
 		self.example()
 		self.Rows.append(dict(self.Rows[-1],id="E",links=[dict(type="corrects",id="A")]))
@@ -114,6 +125,35 @@ class CollaborationTests(unittest.TestCase):
 		D = ci.check(self.Root,"HEAD")
 		self.assertEqual(set(D["review"]),set("ABCE"))
 		self.assertEqual(self.Rows[0]["kind"],"lemma")
+
+	def test_only_new_material_needs_registration(self):
+		self.example()
+		self.write("E.md","A correction.")
+		self.write("verification.md","Verification status: author only\nScope: endpoints\nLean build: none")
+		E = dict(self.Rows[-1],id="E",links=[dict(type="corrects",id="A")],files=[
+			dict(role="proof",path="E.md",locator="L1"),dict(role="note",path="verification.md",locator="核验说明")])
+		for F in E["files"]:
+			F["sha256"] = records.state.file_hash(self.Root/F["path"])
+		records.bind(E,{})
+		self.Rows.append(E)
+		self.save()
+		D = ci.check(self.Root,"HEAD")
+		self.assertTrue(D["ok"],D["checks"])
+		self.assertEqual(set(D["downstream"]),set("ABC"))
+		self.assertEqual([I["id"] for I in D["registrations"]],["E"])
+		self.assertEqual(D["checks"]["lean"]["state"],"skip")
+		self.assertIn("endpoints",ci.summarize(D,"owner/project","a"*40))
+
+	def test_new_alias_is_not_an_escape_hatch(self):
+		self.example()
+		Alias = dict(self.Rows[0],id="E",aliasOf="A")
+		self.Rows.append(Alias)
+		self.save()
+		self.assertTrue(ci.check(self.Root,"HEAD")["ok"])
+		for Change in (dict(text="New result"),dict(aliasOf="E"),dict(files=self.Rows[-2]["files"]),dict(needs=["B"])):
+			self.Rows[-1] = dict(Alias,**Change)
+			self.save()
+			self.assertIn("别名",ci.check(self.Root,"HEAD")["checks"]["links"]["issues"][0]["reason"])
 
 	def test_only_impacted_cone_and_declared_sources(self):
 		self.example()

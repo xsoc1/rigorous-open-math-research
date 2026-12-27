@@ -1,23 +1,23 @@
 # 从一份证明交付独立成果
 
-研究分支可以继续积累草稿. 一次交付只选能单独核对的完整成果. 下面的 `mathdesk` 也可以换成 `MathDesk.exe --cli` 或可信安装目录下的 `python -I -B -X utf8 cli/mathdesk.py`. 只用本地命令时不需要 GitHub、模型服务或图形窗口.
+在 [命题记录](result-record.md#verification-note) 旁写 `verification.md`，登记核验状态、范围和 Lean 编译情况。没有源码也可提交。用 `mathdesk result P --bind ID` 绑定新版本，再选择提交或分享。只交实际列出的 `.lean` 源码。以下命令也可用 `MathDesk.exe --cli` 或可信安装的 `python -I -B -X utf8 cli/mathdesk.py`。
 
 ## 先看实际缺口
 
 ```sh
 mathdesk flow plan --project P --base origin/main
-mathdesk flow coverage --project P --claim T
+mathdesk result P --evidence T
 mathdesk flow impact --project P --base origin/main
 ```
 
 - `P` 是研究目录. `origin/main` 应换成已获取的目标主线或提交. 不给 `--base` 时按本机全部登记列出, 不推断哪些成果已合入.
-- `changed` 只计已登记成果的变动, `handoffs` 另列与基线相比新增的在研交接. 从 `groups` 选一篇. `candidate` 仅表示可准备交付, `portable` 表示本机有整稿依据. `claims` 列本批登记, `required` 列沿用主线的同版前提. `--claim T` 可展开这篇的文件范围. 其余组按 `reason` 处理, 例如补登记、核对前提或等待独审. `delivery --project P --claim T` 仍是逐项准备独审的入口.
-- `coverage` 将正文位置、目标清单和独审范围配对. `returnNote.findings` 保留逐条退修原文. `location` 只在文件与送审依据唯一对应时提供; 打开前复核 `digest`, 不随报告中的路径直接读取. 缺少证据要补, `questions` 由独审人判断是否影响推理, `editorial` 只提编辑建议. 不凭“可能”这样的词判断正文多了一条定理. 若已有[组装计划](harness.md#assemble), 先固定全称主结论, 再核验生成的证明.
-- `impact` 比较前后两个版本中的直接前提、来源、假设和受影响的下游. `display` 仅涉及显示, `compare` 需重做全文比对, `recheck` 需重核受影响目标, `hold` 暂停复用, `inspect` 需核对变更范围. 变更提示不是数学裁决.
+- `candidate` 表示可从基线分出交付稿，`portable` 表示可本地分享。`claims` 列出本批登记，`required` 列出主线已有的同版前提。`verification` 是随稿说明，不产生独审结论。`delivery` 将登记齐全的新稿列作 `recorded`。
+- 如需查询旧记录，用 `flow coverage` 读取已登记的声明、报告和定位；它不扫描正文寻找额外断言。`returnNote.findings` 保留逐条意见。先核对受影响的文件与版本。
+- `impact` 比较前后两个版本中的直接前提、来源、假设和受影响的下游. `display` 仅涉及显示, `compare` 提示对照改稿与旧版, `recheck` 需重核受影响目标, `hold` 暂停复用, `inspect` 需核对变更范围. 变更提示不是数学裁决.
 
 ## 从封装到接收
 
-按[两阶段独审](harness.md#从作者核验到独审)取得 `submission seal --desk` 的输出后, 在有相同作者原稿的检出中准备新版本:
+普通稿件可直接使用以下 `pack`、`receive`。只有要接入旧式独审包时，才需要先用 `register`。接收时核对来源、原件和前提。作者登记保持为作者登记。
 
 ```sh
 mathdesk flow register --project P --claim T --from sealed/registration.json --as TChecked

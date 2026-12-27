@@ -2,21 +2,21 @@ import {useEffect,useState} from "react"
 import {CheckCircle2,ChevronDown,ClipboardList,FileArchive,GitBranch,GitCompare,GitPullRequest,PackageCheck,Send,Upload} from "lucide-react"
 import type {Config} from "./board"
 import {flow,Receive,title,useTransfer} from "./flow"
-import {Actions,call,ReviewNote} from "./model"
+import {Actions,call,ReviewNote,Verification} from "./model"
 import {Feedback} from "./feedback"
 import {Proposition} from "./links"
 import {Markdown} from "./read"
 
-type Group={id:string,title:string,state:string,claims?:string[],required?:string[],declarations:number,parts?:string[],
+type Group={verification?:Verification,id:string,title:string,state:string,claims?:string[],required?:string[],declarations:number,parts?:string[],
 	external?:string[],reason?:string,blocked?:string[],local?:number,listed?:number,missing?:string[],successor?:string,
 	migrations?:Record<string,string>,return?:ReviewNote,owner?:string[]}
 type Plan={base:string,handoffs?:{count?:number,topic?:string,actor?:string,warning?:string},groups:Group[],changed:number,registered:number,unlisted:string[],invalid:string[],conflicts:string[]}
 type Fact={root:string,id?:string,statement:string,declaration:string,needs:string[],premisesChecked?:boolean,status:string,occupied:boolean,locators:Record<string,string>}
-type Coverage={returnNote?:ReviewNote,entries:Fact[],offers:Fact[],main:string,blockers:string[],editorial:string[],questions:{question:string,path:string,line:number}[]}
+type Coverage={returnNote?:ReviewNote,entries:Fact[],offers:Fact[],main:string,blockers:string[],editorial:string[]}
 type Change={id:string,title:string,tags:string[],action:string,downstream:string[],causes:string[],before?:string,after?:string}
 
-const suggestions:Record<string,string>={display:"仅展示变化",compare:"复用须核对同版机器输入，重新比对全文",hold:"暂停复用，先核对异议或撤回",recheck:"重核受影响的目标和前提",inspect:"核对本次交付范围"}
-const marks:Record<string,string>={listed:"已列目标",missing:"尚未登记",conflict:"目标清单冲突",covered:"整篇覆盖",check:"需核对覆盖"}
+const suggestions:Record<string,string>={display:"仅展示变化",compare:"对照修订前后的证明，按需复审",hold:"暂停复用，先核对异议或撤回",recheck:"重核受影响的目标和前提",inspect:"核对本次交付范围"}
+const marks:Record<string,string>={listed:"已列目标",missing:"尚未登记",conflict:"目标清单冲突",covered:"有独立记录",check:"请核对版本"}
 function Names({api,ids}:{api:Actions,ids:string[]}){
 	return <>{ids.map((id,i)=><span key={id}>{i>0?"、":""}<Proposition id={id}>{title(api,id)}</Proposition></span>)}</>
 }
@@ -34,7 +34,7 @@ function Part({api,paper,fact}:{api:Actions,paper:string,fact:Fact}){
 	</details>
 }
 
-function CoveragePanel({api,id}:{api:Actions,id:string}){
+function PriorReview({api,id}:{api:Actions,id:string}){
 	const [report,show]=useState<Coverage>(),[error,fail]=useState("")
 	useEffect(()=>{
 		let live=true
@@ -42,25 +42,23 @@ function CoveragePanel({api,id}:{api:Actions,id:string}){
 		return ()=>{live=false}
 	},[api.root,id,api.data])
 	if(error)return <p className="alert">{error}</p>
-	if(!report)return <p role="status">正在核对正文与已登记的声明…</p>
+	if(!report)return <p role="status">正在读取原有复核记录…</p>
 	const rows=report.entries
 	const issues=report.blockers.filter(b=>!report.returnNote||b!=="当前版本有独立退回记录")
 	return <div className="flow-coverage">
 		{report.returnNote&&<Feedback api={api} note={report.returnNote}/>}
 		{issues.length>0&&<p className="alert">{issues.join("；")}</p>}
-		{rows.length>0&&<details open={rows.length<=2}><summary>{report.returnNote?"送审范围 · "+rows.length+" 条声明，尚未封装":"整篇范围 · "+rows.filter(r=>r.status==="covered").length+" / "+rows.length+" 条有独审依据"}</summary>
+		{rows.length>0&&<details open={rows.length<=2}><summary>{report.returnNote?"送审范围 · "+rows.length+" 条声明，尚未封装":"原记录 · "+rows.filter(r=>r.status==="covered").length+" / "+rows.length+" 条有独审依据"}</summary>
 			{rows.map(r=><div key={r.root} className="flow-fact">
 				<div className="bar"><strong>{r.root===report.main?"主结论":r.id?title(api,r.id):"分项"}</strong><small>{marks[r.status]}</small></div>
 				{r.statement?<Markdown text={r.statement}/>:<code>{r.declaration}</code>}
 				{Object.values(r.locators).map((s,i)=><small key={i}>证明位置：{s}</small>)}
-				{r.status==="covered"&&!r.id&&!r.premisesChecked&&<p className="flow-caption">旧稿未单独核对这条声明的前提。可引用整篇；如需单列，请重新送审封装。</p>}
+				{r.status==="covered"&&!r.id&&!r.premisesChecked&&<p className="flow-caption">旧版只记录了整稿的前提，引用这条声明时请对照原文。</p>}
 				{r.status==="covered"&&r.id&&r.premisesChecked&&!!r.needs.length&&<p>直接前提：<Names api={api} ids={r.needs}/></p>}
 				{report.offers.some(o=>o.root===r.root)&&<Part api={api} paper={id} fact={r}/>}
 			</div>)}</details>}
 		{report.editorial.length>0&&<details><summary>编辑建议 · 不影响交付</summary>
 			{report.editorial.map((s,i)=><p key={i}>{s}</p>)}</details>}
-		{report.questions.length>0&&<details><summary>供审阅人判断 · {report.questions.length} 处，不自动退回</summary>
-			{report.questions.map((q,i)=><p key={i}><button className="link" onClick={()=>api.open(q.path)}>第 {q.line} 行</button>　{q.question}</p>)}</details>}
 	</div>
 }
 function Branch({api,row,config,base}:{api:Actions,row:Group,config?:Config,base:string}){
@@ -89,22 +87,25 @@ function Inspect({api,row,config,base}:{api:Actions,row:Group,config?:Config,bas
 	const stand=api.data.claims.find(r=>r.id===row.id)
 	return <div className="flow-inspect">
 		{stand?.text&&<Markdown text={stand.text}/>}
+		{row.verification&&<><Markdown text={row.verification.scope}/>
+			<button className="link" onClick={()=>api.open(row.verification!.path)}>查看核验说明</button></>}
 		{!!row.claims?.length&&row.claims.length>1&&<p>随本批交付：<Names api={api} ids={row.claims.filter(k=>k!==row.id)}/></p>}
 		{!!row.required?.length&&<p>沿用主线同版前提：<Names api={api} ids={row.required}/></p>}
 		{!!row.blocked?.length&&<p>待核对前提：<Names api={api} ids={row.blocked}/></p>}
 		{!!row.external?.length&&<p>有外引公理：<Names api={api} ids={row.external}/></p>}
 		{!!row.missing?.length&&<p className="alert">补齐目标：{row.missing.join("、")}</p>}
-		{row.return&&<CoveragePanel api={api} id={row.id}/>}
+		{row.return&&<PriorReview api={api} id={row.id}/>}
 		{(row.successor||alternatives.length>0)&&<p>核对后继版本：<Names api={api} ids={row.successor?[row.successor]:alternatives}/></p>}
-		{row.claims?<Branch api={api} row={row} config={config} base={base}/>:<div className="flow-branch">
-			<button className="outline" onClick={()=>{api.pick(row.id);api.go("collab")}}><Send/>前往审阅</button>
+		{row.claims?<Branch api={api} row={row} config={config} base={base}/>:null}
+		{(!row.claims||row.verification)&&<div className="flow-branch">
+			<button className="outline" onClick={()=>{api.pick(row.id);api.go("collab")}}><Send/>按需复审</button>
 			{stand&&!stand.origin&&stand.files.some(f=>f.role==="proof")&&row.state!=="history"&&<details open={row.state==="bind"}>
-				<summary>已有独审封装？登记正式版</summary>
+				<summary>接入已有的独立复核记录</summary>
 				<div className="flow-link"><input aria-label="新版本编号" value={newId} onChange={e=>change(e.target.value)}/>
 					<button className="outline" disabled={t.busy||!newId.trim()} onClick={()=>t.run({operation:"register",claims:[row.id],as:newId.trim()})}><Upload/>选择 registration.json</button></div>
 			</details>}
 		</div>}
-		{!row.return&&<CoveragePanel api={api} id={row.id}/>}
+		{!row.return&&stand?.check?.tier==="lean"&&<PriorReview api={api} id={row.id}/>}
 		{t.dialog}
 	</div>
 }
@@ -154,12 +155,13 @@ export function Batches({api}:{api:Actions}){
 		return items.map(row=><div key={row.id} className={"flow-row"+(chosen===row.id?" selected":"")}>
 			<div className="flow-summary">
 				<div><Proposition id={row.id}>{row.title}</Proposition>
-					<small>{row.claims?[row.claims.length+" 项登记",row.declarations+" 条核验声明",row.external?.length?"含外引公理":"已整篇独审"].join(" · "):
+					<small>{row.verification?["作者登记",row.verification.status,"Lean · "+row.verification.compilation].join(" · "):
+						row.claims?[row.claims.length+" 项登记",row.declarations+" 条声明",row.external?.length?"含外引公理":"已有独审记录"].join(" · "):
 						[row.local!==undefined?"Lean 已核对 "+row.local+"/"+row.listed:row.listed?row.listed+" 条目标":"",
-							row.return&&(row.state==="revise"||row.state==="supply")?(row.return.verdict==="INCOMPLETE"?"待补材料":"整篇退修")+(row.return.count?" "+row.return.count+" 处":""):row.reason,
-							row.return&&"未封装"].filter(Boolean).join(" · ")}</small></div>
+							row.return&&(row.state==="revise"||row.state==="supply")?(row.return.verdict==="INCOMPLETE"?"待补材料":"退修")+(row.return.count?" "+row.return.count+" 处":""):row.reason,
+							row.return&&"有审阅意见"].filter(Boolean).join(" · ")}</small></div>
 				<button className={row.claims?"outline":"action"} aria-expanded={row.id===chosen} onClick={()=>select(chosen===row.id?"":row.id)}>
-					{row.id===chosen?"收起":row.claims?"核对范围":"查看详情"}<ChevronDown/></button>
+					{row.id===chosen?"收起":row.claims?"查看交付":"查看详情"}<ChevronDown/></button>
 			</div>
 			{row.id===chosen&&<Inspect api={api} row={row} config={config} base={branch}/>}
 		</div>)
@@ -176,7 +178,7 @@ export function Batches({api}:{api:Actions}){
 		{chooser&&api.data.git&&<form className="flow-link" onSubmit={e=>{e.preventDefault();clear(edit.trim())}}>
 			<input aria-label="本地主线版本" value={edit} onChange={e=>setEdit(e.target.value)} placeholder="本地已有的目标分支或提交，如 origin/main"/>
 			<button className="primary" disabled={!edit.trim()}>比较</button><button type="button" className="outline" onClick={()=>clear("")}>查看本地全部</button></form>}
-		{err?<p className="alert" role="alert">{err}</p>:!plan?<p role="status">正在核对原件、前提和独审记录…</p>:
+		{err?<p className="alert" role="alert">{err}</p>:!plan?<p role="status">正在读取本版登记和前提…</p>:
 		diff?<Impact api={api} base={branch}/>:<>
 			{plan.handoffs?.warning&&<p className="alert">{plan.handoffs.warning}</p>}
 			{!!plan.handoffs?.count&&<p className="flow-caption">在研交接 · 新增 {plan.handoffs.count} 条　最近：{plan.handoffs.topic}
@@ -184,10 +186,10 @@ export function Batches({api}:{api:Actions}){
 			{plan.groups.length>6&&<input className="flow-filter" placeholder="按题名筛选" aria-label="筛选稿件" value={filter} onChange={e=>find(e.target.value)}/>}
 			{(plan.unlisted.length>0||plan.invalid.length>0||plan.conflicts.length>0)&&<p className="alert">请核对目标清单：{[...plan.unlisted,...plan.invalid,...plan.conflicts].join("、")}</p>}
 			{!plan.groups.length&&<div className="flow-empty"><PackageCheck/>{branch?"当前工作树没有待交付的新命题。":"还没有已登记的研究稿。"}
-				{branch&&<button className="link" onClick={()=>clear("")}>查看全部并回传已核验成果</button>}</div>}
+				{branch&&<button className="link" onClick={()=>clear("")}>查看全部成果</button>}</div>}
 			{!groups.length&&!!plan.groups.length&&<p>没有找到这份稿件。</p>}
-			{!!completed.length&&<><h3><CheckCircle2/>{branch?"待预检的交付批次":"可回传的整稿"} <small>{completed.length}</small></h3>{list(completed)}</>}
-			{!!pending.length&&<><h3>待补齐 <small>{pending.length}</small></h3>{list(pending)}</>}
+			{!!completed.length&&<><h3><CheckCircle2/>{branch?"可提交":"可分享"} <small>{completed.length}</small></h3>{list(completed)}</>}
+			{!!pending.length&&<><h3>待补齐 <small>{pending.length}</small></h3><p className="flow-caption">随稿附核验说明，写清核验状态、范围和 Lean 编译情况。未编译也可以提交。</p>{list(pending)}</>}
 			{!!history.length&&<details className="flow-history"><summary>历史稿件 · {history.length}</summary>{list(history)}</details>}
 		</>}
 		{t.dialog}
