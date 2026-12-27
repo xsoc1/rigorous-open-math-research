@@ -24,7 +24,7 @@ def confirm_external(Packet, Files):
 			Cite["citation"].strip() and Cite["locator"].strip(),"缺少整篇中所用公理的确认原件："+A)
 
 
-def proof_scope(Root, Row):
+def proof_scope(Root, Row, *, Absent=()):
 	"""Derive the scope from the same proof sheet that backs the reader's appendix."""
 	def load(File):
 		Raw = review.read(local(Root,File["path"]))
@@ -44,7 +44,7 @@ def proof_scope(Root, Row):
 		Reports[Role] = Doc
 	records.check_proof_index(P,Reports["review"])
 	confirm_external(P,Row["files"])
-	Sheet = review_evidence.proof_sheet(Row,P,Reports,WithKeys=True)
+	Sheet = review_evidence.proof_sheet(Row,P,Reports,WithKeys=True,Absent=Absent)
 	Anchored = defaultdict(set)
 	for Entry in Sheet:
 		Anchored[Entry["root"]].add((Entry["digest"],Entry["locator"]))
@@ -59,7 +59,8 @@ def proof_scope(Root, Row):
 
 
 def matches_target(Fact, Target):
-	return all(Target.get(N)==Fact.get(N) for N in ("declaration","expected_type","file"))
+	return all(Target.get(N)==Fact.get(N) for N in ("declaration","expected_type")) and (
+		records.source_name(Target["file"])==records.source_name(Fact["file"]))
 
 
 def require_scope(Root, Rows):
@@ -67,12 +68,22 @@ def require_scope(Root, Rows):
 	proof_delivery.require_lists(Root,Rows)
 	for R in Rows:
 		review.ensure(proof_delivery.sealed(R) and R["check"].get("piece"),R["id"]+" · 缺少本版独审或精确声明")
-		Packet,Approved,_ = proof_scope(Root,R)
-		Id = R["formal"]["root"]
-		Ids = set(Packet["roots"]) if Packet["catalog_goal"]==Id else {Id}
-		_,_,_,Targets,_ = proof_delivery.inventory(Root,[R])
-		review.ensure(Ids<=Approved and all(K in Targets and matches_target(Packet["roots"][K],Targets[K]) for K in Ids)
-			and Targets.keys()<=Packet["roots"].keys(),"先核对目标、证明位置和两份独审的完整覆盖："+R["id"])
+		require_coverage(Root,R)
+
+
+def require_coverage(Root, Row, *, Absent=()):
+	"""Recheck votes and targets even when a single-source export omits absent siblings."""
+	Packet,Approved,_ = proof_scope(Root,Row,Absent=Absent)
+	Id = Row["formal"]["root"]
+	Whole = Packet["catalog_goal"]==Id
+	if(Absent):
+		review.ensure(Whole and Packet.get("review_index")==3 and all(
+			review_evidence.independent(Row,A) and review_evidence.independent(Row,A.removeprefix("external:"))
+			for A in Packet["reviewers"]),"缺少独立的整稿复核")
+	Ids = set(Packet["roots"]) if Whole else {Id}
+	_,_,_,Targets,_ = proof_delivery.inventory(Root,[Row])
+	review.ensure(Ids<=Approved and all(K in Targets and matches_target(Packet["roots"][K],Targets[K]) for K in Ids)
+		and Targets.keys()<=Packet["roots"].keys(),"先核对目标、证明位置和两份独审的完整覆盖："+Row["id"])
 
 
 def coverage(View, Key):
@@ -132,7 +143,9 @@ def impact(View, Key=None):
 	Files = git(View.root,"diff","--no-ext-diff","--no-textconv","--no-renames","--name-only","-z",View.base,"--")
 	Paths.update(filter(None,Files.decode("utf8").split("\0")))
 	Changed = claim_changes.source_changes(View.registry["sources"],load(View.root)[1]["sources"],Paths)
-	Rows = claim_changes.compare(View.before,View.rows,Paths,Changed)
+	Paths.update(P["path"] for R in View.rows.values() for P in R["check"].get("localSources",{}).get("problems",[]))
+	Rows = claim_changes.compare(View.before,View.rows,Paths,Changed,
+		Lean=claim_changes.lean_changes(View.rows,Paths,Root=View.root))
 	Items = []
 	for R in Rows:
 		K = R["id"]

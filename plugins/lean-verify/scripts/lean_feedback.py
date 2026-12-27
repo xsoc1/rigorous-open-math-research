@@ -26,6 +26,7 @@ IMPORT_METADATA_BATCH_SIZE = 128
 DEVELOPMENT_METADATA_SESSION_REQUEST_LIMIT = 16
 
 from lean_runtime import DevelopmentMetadataTransport as _CanonicalDevelopmentMetadataTransport
+from lean_runtime import IR_PARTS_LEAN, ir_signature, validate_artifact_paths
 from lean_runtime import require_bound_python_sources
 require_bound_python_sources()
 
@@ -49,6 +50,15 @@ def import_name_expression(Value):
 def import_name_key(Value):
 	import_name_expression(Value)
 	return hash_json(Value)
+
+
+def module_parts(Module):
+	for Suffix, Part in zip(("", ".server", ".private"), Module["parts"]):
+		yield Suffix, Part
+	if(Module.get("ir_sig") is not None):
+		yield ".ir.sig", Module["ir_sig"]
+	if(Module["ir"] is not None):
+		yield ".ir", Module["ir"]
 
 
 def validate_metadata_graph(Modules, Roots):
@@ -478,7 +488,7 @@ run_cmd do
     let File ← findOLean Name
     let mut Artifacts : Array Json := #[]
     for Path in #[File, System.FilePath.mk (File.toString ++ ".server"),
-        System.FilePath.mk (File.toString ++ ".private"), File.withExtension "ir"] do
+        System.FilePath.mk (File.toString ++ ".private"), File.withExtension "ir", File.withExtension "ir.sig"] do
       let Exists ← Path.pathExists
       Artifacts := Artifacts.push (Json.mkObj [("path", toJson Path.toString), ("exists", toJson Exists)])
     Modules := Modules.push (Json.mkObj [("module", toJson Name.toString),
@@ -488,13 +498,10 @@ run_cmd do
 '''
 		Rows, Result = self.metadata_probe(Directory, Code, Names, CheckDeadline)
 		for Row in Rows:
-			Olean, Artifacts = Row.get("olean"), Row.get("artifacts")
-			if(not isinstance(Olean, str) or not isinstance(Artifacts, list) or len(Artifacts) != 4):
-				raise ProtocolFailure("invalid current import provider artifact metadata")
-			Expected = [Olean, Olean + ".server", Olean + ".private", str(Path(Olean).with_suffix(".ir"))]
-			for Artifact, PathValue in zip(Artifacts, Expected):
-				if(not isinstance(Artifact, dict) or Artifact.get("path") != PathValue or type(Artifact.get("exists")) is not bool):
-					raise ProtocolFailure("current import provider artifact identity mismatch")
+			try:
+				validate_artifact_paths(Row.get("olean"), Row.get("artifacts"))
+			except ValueError as Failure:
+				raise ProtocolFailure(str(Failure)) from Failure
 		return Rows, Result
 
 	def metadata_artifact_binding(self, Resolution, CheckDeadline):
@@ -604,7 +611,8 @@ run_cmd do
 			if(Artifacts[2]["exists"]):
 				Parts.append(Artifacts[2]["path"])
 		ExpectedIr = Artifacts[3]["path"] if Artifacts[3]["exists"] else None
-		if(Module.get("parts") != Parts or Module.get("ir") != ExpectedIr):
+		if(Module.get("parts") != Parts or Module.get("ir") != ExpectedIr
+			or Module.get("ir_sig") != ir_signature(Artifacts)):
 			raise ProtocolFailure("compiled import consumed paths disagree with current presence")
 
 	def producer_binding_epoch(self, Roots, Context, Directory, CheckDeadline):
@@ -765,7 +773,8 @@ run_cmd do
 		for Module, (Resolution, Binding) in zip(Modules, ObservedBindings):
 			CheckDeadline()
 			Key = import_name_key(Module["name"])
-			if(Key in Seen or Module["name"] != Resolution.get("name") or len(Binding) != 4):
+			if(Key in Seen or Module["name"] != Resolution.get("name")
+				or len(Binding) not in (4, 5) or len(Binding) != len(Resolution["artifacts"])):
 				raise ProtocolFailure("invalid final forest aligned Name/provider bindings")
 			Seen.add(Key)
 			self.validate_resolved_metadata(Module, Resolution)
@@ -776,17 +785,12 @@ run_cmd do
 			Projected.append(Copied)
 			Bindings.append(json.loads(json.dumps((Resolution, Binding), ensure_ascii=False)))
 			Prefix = "metadata-producer:" if Key not in CandidateKeys else ""
-			for Index, Part in enumerate(Copied["parts"]):
+			for Suffix, Part in module_parts(Copied):
 				CheckDeadline()
-				ArtifactKey = Prefix + Copied["module"] + ("", ".server", ".private")[Index]
+				ArtifactKey = Prefix + Copied["module"] + Suffix
 				if(ArtifactKey in Paths and Paths[ArtifactKey] != str(host_path(Part))):
 					raise ProtocolFailure("ambiguous final forest projection artifact key")
 				Paths[ArtifactKey] = str(host_path(Part))
-				if(Copied["ir"] is not None):
-					IrKey = Prefix + Copied["module"] + ".ir"
-					if(IrKey in Paths and Paths[IrKey] != str(host_path(Copied["ir"]))):
-						raise ProtocolFailure("ambiguous final forest projection interpreter key")
-					Paths[IrKey] = str(host_path(Copied["ir"]))
 		validate_metadata_graph(Projected, CandidateRoots + ProducerRoots)
 		if({import_name_key(Module["name"]) for Module in Projected} != Keys):
 			raise ProtocolFailure("inexact final forest source closure projection")
@@ -1222,18 +1226,12 @@ run_cmd do
     let some (Data, _) := Loaded[MainIndex]? | throwError "missing data file for module {Name}"
     for (_, Region) in Loaded do
       Regions := Regions.push Region
-    let Interpreter := File.withExtension "ir"
-    let HasInterpreter ← Interpreter.pathExists
-    if HasInterpreter then
-      let (_, Region) ← readModuleData Interpreter
-      Regions := Regions.push Region
-    else if Data.isModule then
-      throwError "missing IR data file for module {Name}"
-    let Imports := Data.imports.map fun Dependency => lean_verify_import_name_json Dependency.module
+''' + IR_PARTS_LEAN + '''    let Imports := Data.imports.map fun Dependency => lean_verify_import_name_json Dependency.module
     Modules := Modules.push (Json.mkObj [("module", toJson Name.toString),
       ("olean", toJson File.toString), ("imports", Json.arr Imports),
       ("parts", toJson (Parts.map fun Part => Part.toString)),
       ("is_module", toJson PublicData.isModule), ("ir_required", toJson Data.isModule),
+      ("ir_sig", if HasSignature then toJson Signature.toString else Json.null),
       ("ir", if HasInterpreter then toJson Interpreter.toString else Json.null)])
   IO.FS.writeFile OUTPUT_FILE (Json.arr Modules |>.compress)
   IO.println ("LEAN_IMPORT_METADATA_BATCH_REGIONS " ++ toString Regions.size)
@@ -1296,9 +1294,14 @@ run_cmd do
 					raise ProtocolFailure("invalid compiled import artifact metadata")
 				Parts = Module["parts"]
 				ExpectedParts = [Module["olean"] + Suffix for Suffix in ("", ".server", ".private")]
+				Ir = str(Path(Module["olean"]).with_suffix(".ir"))
 				if(not Parts or Parts != ExpectedParts[:len(Parts)] or len(Parts) > 3
+					or Module["ir"] not in (None, Ir)
+					or (Module.get("ir_sig") is not None and (Module["ir"] is None or Module["ir_sig"] != Ir + ".sig"))
 					or (Module["is_module"] and len(Parts) != 3) or (Module["ir_required"] and Module["ir"] is None)):
 					raise ProtocolFailure("incomplete consumed import artifact metadata")
+				if(not Development and host_path(Ir + ".sig").exists() != (Module.get("ir_sig") is not None)):
+					raise ProtocolFailure("imported IR signature presence changed")
 				if(Development):
 					self.validate_resolved_metadata(Module, Resolved[Index])
 					After = AfterBindings[Index]
@@ -1311,6 +1314,8 @@ run_cmd do
 				Keys = ("module", "olean", "parts", "is_module", "ir_required", "ir", "name", "imports", "import_kinds") if Development else ("module", "olean", "parts", "is_module", "ir_required", "ir")
 				try:
 					Modules.append({Key: Module[Key] for Key in Keys})
+					if(Module.get("ir_sig") is not None):
+						Modules[-1]["ir_sig"] = Module["ir_sig"]
 				except KeyError as Failure:
 					raise ProtocolFailure("incomplete compiled import Name/kind metadata") from Failure
 		if(Development):
@@ -1336,27 +1341,18 @@ run_cmd do
 		Inventory = {}
 		for Module in Modules:
 			Prefix = "metadata-producer:" if Development and "candidate" not in Module["provider_scopes"] else ""
-			for Index, Part in enumerate(Module["parts"]):
+			for Suffix, Part in module_parts(Module):
 				check_deadline()
 				FilePath = host_path(Part)
 				if(not FilePath.is_file()):
 					raise ProtocolFailure("imported artifact is missing: " + str(FilePath))
 				check_deadline()
-				ArtifactKey = Prefix + Module["module"] + ("", ".server", ".private")[Index]
+				if(not Development and Suffix in (".ir", ".ir.sig")):
+					continue
+				ArtifactKey = Prefix + Module["module"] + Suffix
 				if(Development and ArtifactKey in Inventory and Inventory[ArtifactKey] != str(FilePath)):
 					raise ProtocolFailure("ambiguous compiled import artifact inventory key")
 				Inventory[ArtifactKey] = str(FilePath)
-			if(Module["ir"] is not None):
-				check_deadline()
-				Interpreter = host_path(Module["ir"])
-				if(not Interpreter.is_file()):
-					raise ProtocolFailure("imported artifact is missing: " + str(Interpreter))
-				check_deadline()
-				if(Development):
-					ArtifactKey = Prefix + Module["module"] + ".ir"
-					if(ArtifactKey in Inventory and Inventory[ArtifactKey] != str(Interpreter)):
-						raise ProtocolFailure("ambiguous compiled import artifact inventory key")
-					Inventory[ArtifactKey] = str(Interpreter)
 		if(Development and ManyHeaders is not None):
 			CheckSources(check_deadline)
 			BatchManifestHash = sha256_file(PendingOutput)
@@ -1501,10 +1497,21 @@ run_cmd do
 	def dependency_key(self, FilePath, Text):
 		Header = self.import_header(Text)
 		if(Header != self.ImportHeader):
-			self.ImportInventory.update(self.inventory(Header))
+			Inventory = self.inventory(Header)
+			self.ImportInventory.update(Inventory)
+
 			self.ImportHeader = Header
 		Digest = sha256_file if getattr(self, "DevelopmentMetadataCache", None) is not None else self.HashCache.digest
 		Imports = {Name: Digest(File) if Path(File).is_file() else None for Name, File in self.ImportInventory.items()}
+		# Track even absent IR siblings in a warm session. Do not add synthetic
+		# module names to the public inventory used by development trials.
+		Known = set(self.ImportInventory.values())
+		for File in Known:
+			if(Path(File).suffix == ".olean"):
+				for Suffix in (".ir", ".ir.sig"):
+					Part = Path(File).with_suffix(Suffix)
+					if(str(Part) not in Known and Part.is_file()):
+						Imports[str(Part)] = Digest(Part)
 		Inputs = source_snapshot(self.Runtime.Root, [self.Runtime.LogDir])
 		self.OpenFiles.add(str(FilePath.relative_to(self.Runtime.Root)))
 		Dependencies = {Name: Digest for Name, Digest in Inputs.items() if Name != str(FilePath.relative_to(self.Runtime.Root))}

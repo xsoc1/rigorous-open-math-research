@@ -11,7 +11,29 @@ type Details={api:Actions,row:Evidence,revision?:{repo:string,head:string}}
 
 export function Tier({row}:{row:Evidence}){
 	const info=row.check
-	return info?.tier?<span className={"tier "+info.tier}>{info.tierLabel}</span>:null
+	return info?.tier?<span className={"tier "+(info.localSources?.problems.length?"repair":info.tier)}>{info.tierLabel}</span>:null
+}
+
+export function SourceStatus({row,remote=false,full=false}:{row:Evidence,remote?:boolean,full?:boolean}){
+	const inputs=row.check?.localSources
+	if(!inputs)return null
+	const {recorded,problems,total}=inputs
+	if(!problems.length)return full?<p className="source-complete">已核对 {total} 份项目源码，均与复核时一致。</p>:null
+	const level=recorded==="external"?"依赖外部公理":recorded==="partial"?"部分核验":"严格核验"
+	return <div className="source-warning">
+		<p>{recorded&&("原版 Lean · "+level+"。")}{remote?"这次提交":"当前工作区"}有 {problems.length} 份源码需要恢复，暂不能复用。</p>
+		{problems.slice(0,full?problems.length:1).map(p=><section key={p.path}>
+			<div>
+				<strong>{p.state==="changed"?"版本不同":p.state==="empty"?"文件为空":p.state==="missing"?"缺少原件":"无法读取"}</strong>
+				<span title={p.path}>{full?p.path:p.file}</span>
+			</div>
+			{p.chain&&<details>
+				<summary>查看源码导入链</summary>
+				<span>{p.chain.join(" → ")}</span>
+			</details>}
+		</section>)}
+		{full&&<p>请从同一版本取回原件后刷新。若要使用改稿，请另行核验。</p>}
+	</div>
 }
 
 function Origin({item}:{item:Citation}){
@@ -101,7 +123,8 @@ function Appendix({row,api,revision}:Details){
 	return <article className="proof-appendix">
 		<h3>{revision?row.title:api.data.reading[row.id]?.title||row.title}</h3>
 		<div className="review-line"><Tier row={row}/>{info.natural&&info.tier==="lean"&&<span>已自然语言复核</span>}</div>
-		{expired&&<p className="bad">原件、前提或复核依据需要重新核对，不能沿用旧结论。</p>}
+		<SourceStatus row={row} remote={!!revision} full/>
+		{expired&&!info.localSources?.problems.length&&<p className="bad">原件、前提或复核依据需要重新核对，不能沿用旧结论。</p>}
 		{info.scope&&<Markdown text={info.scope}/>}
 		<ProofList row={row} api={api} revision={revision}/>
 		<h4>复核依据</h4>
@@ -136,7 +159,7 @@ function Appendix({row,api,revision}:Details){
 				<button className="link" key={name} onClick={()=>call(api.root,"source-url",{
 					url:"https://github.com/"+revision.repo+"/blob/"+revision.head+"/"+name.split("/").map(encodeURIComponent).join("/")
 				}).catch(e=>api.notify(String(e)))}>{name}<ArrowUpRight/></button>)}</details>}
-		{a.missing.map(name=><p className="bad" key={name}>未能读取依据：{name}</p>)}
+		{a.missing.filter(name=>!info.localSources?.problems.some(p=>p.path===name)).map(name=><p className="bad" key={name}>未能读取依据：{name}</p>)}
 	</article>
 }
 

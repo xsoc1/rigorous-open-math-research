@@ -10,7 +10,7 @@ import sys
 import uuid
 from pathlib import Path
 
-from lean_runtime import CONFIGURATION_NAMES, HEADER_PROBE, RUNTIME_BINARY_NAMES, LeanRuntime, bound_input_changes, hash_bytes, hash_json, host_path, named_hashes, sha256_file, snapshot_exclusions, source_snapshot, tool_path
+from lean_runtime import CONFIGURATION_NAMES, HEADER_PROBE, RUNTIME_BINARY_NAMES, LeanRuntime, artifact_files, bound_input_changes, hash_bytes, hash_json, host_path, named_hashes, sha256_file, snapshot_exclusions, source_snapshot, tool_path
 
 TOOL_NAMES = ("verify_lean_project.py", "lean_runtime.py", "lean_evidence.py", "LeanVerifyProbe.lean.template", "lake_build_guard.py", "run_manifest.schema.json")
 
@@ -20,9 +20,15 @@ def require(Condition, Message):
 		raise ValueError(Message)
 
 
-def artifact_files(Olean):
-	Base = Path(Olean)
-	return (Base, Path(str(Base) + ".server"), Path(str(Base) + ".private"), Base.with_suffix(".ir"))
+def run_index(RunDir, Digest):
+	"""An isolated target has one run. Bind its exact bytes without a second expression graph."""
+	return {"schema": "lean-isolated-run/v1", "run_id": RunDir.name, "manifest_sha256": Digest}
+
+
+def check_run_index(RunDir, Digest):
+	File = RunDir.parents[1] / "run-index.json"
+	require(File.resolve() == File and json.loads(File.read_bytes()) == run_index(RunDir, Digest),
+		"isolated run index mismatch")
 
 
 def compiled_artifacts(Commands):
@@ -168,12 +174,10 @@ def recheck_manifest(ManifestPath, *, Capture=None):
 					Reasons.append("extraction_binding:" + Key)
 			# Drop the compared graph and loop aliases before later full-manifest reads.
 			Extraction = Value = ExpectedValue = None
-		from verify_lean_project import PROBE_TEMPLATE, dependency_paths, derive_target, inspection_source, module_artifacts, root_result, source_imports
+		from verify_lean_project import PROBE_TEMPLATE, changed_imports, dependency_paths, derive_target, inspection_source, root_result, source_imports
 		ModuleName = ".".join(Path(Target["file"]).with_suffix("").parts)
 		require(Target["module"] == ModuleName, "target module binding mismatch")
-		Imports, Missing = module_artifacts(Target["imported_modules"], (ModuleName, "LeanVerifyProbe"))
-		ImportBindings = lambda Items: {Name: (Item["path"], Item["sha256"]) for Name, Item in Items.items()}
-		if(Missing or ImportBindings(Imports) != ImportBindings(Target["import_artifacts"])):
+		if(changed_imports(Target)):
 			Reasons.append("import_artifacts")
 		DerivedTarget = derive_target(Target, Environment, Contract)
 		for Key, Value in DerivedTarget.items():
@@ -248,12 +252,19 @@ def recheck_manifest(ManifestPath, *, Capture=None):
 		require(Derived == Manifest["root_closure"], "root closure binding mismatch")
 		if(not Derived["exact_root_passed"] or Manifest.get("exact_root_passed") is not True):
 			Reasons.append("root_not_closed")
-		require((RunDir / "run-manifest.json").read_bytes() == Raw, "immutable run manifest mismatch")
+		Archive = RunDir / "run-manifest.json"
+		Digest = hash_bytes(Raw)
+		if(Evidence.get("isolated_run") is True):
+			require(Archive == ManifestPath, "expected the isolated run's immutable manifest")
+			check_run_index(RunDir, Digest)
+		else:
+			require(Archive.read_bytes() == Raw, "immutable run manifest mismatch")
 		if(not Reasons):
 			Reasons.extend(current_module_resolution(Root, RunDir, Environment, Target["imported_modules"]))
 		Current = not Reasons
-		Digest = hash_bytes(Raw)
 		require(sha256_file(ManifestPath) == Digest, "manifest changed during recheck")
+		if(Evidence.get("isolated_run") is True):
+			check_run_index(RunDir, Digest)
 		if(Capture is not None):
 			Capture.update(Manifest)
 		return {"status": "current" if Current else "stale", "snapshot_current": Current, "exact_root_passed": Current, "declaration": Target["declaration"], "semantic_sha256": Target["semantic_sha256"], "manifest_sha256": Digest, "reasons": Reasons, "scope": "saved evidence and current Lean module resolution checked; no new kernel proof replay"}

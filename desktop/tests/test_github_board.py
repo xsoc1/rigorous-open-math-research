@@ -205,6 +205,85 @@ class BoardTests(unittest.TestCase):
 		queue.dispatch(self.Root,self.Store,self.Config,"cancel",dict(number=4))
 		self.assertEqual(wire.work(File,[])["state"],"IDLE")
 
+	def test_unchanged_does_not_authorize_a_pending_or_returned_review(self):
+		File = self.Store/"queue/4"
+		First = self.run_watch(File)
+		P,_ = wire.unpack(Path(First["path"]).read_bytes())
+		Out = Path(First["path"]).parent/"report.json"
+		self.Item["headRefOid"] = "c"*40
+		self.Data["claims"][0]["title"] = "Title edit"
+		Current = self.refresh()
+		self.assertTrue(Current["unchanged"])
+		def check():
+			with patch.object(queue,"blobs",side_effect=self.get):
+				queue.require_approved(File,self.Config,Current)
+		with self.assertRaises(ValueError):
+			check()
+		def send(Verdict):
+			Out.write_bytes(wire.state.json_bytes(dict(packet_sha256=First["packet"],checked_paths=list(P["inputs"]),
+				verdict=Verdict,limitations=[],findings=[] if Verdict=="APPROVED" else ["fixture issue"],
+				claim_results=[dict(id=K,verdict=Verdict,reason="test fixture") for K in P["selected"]])))
+		send("CHANGES_REQUIRED")
+		with self.assertRaises(ValueError):
+			check()
+		send("APPROVED")
+		check()
+		self.Files["state/research.json"] = wire.state.json_bytes(dict(schema="mathdesk/research-v1",
+			revision=1,main=[],frontier=[],topics={},symbols={},sources=dict(
+				objection=dict(status="disputed",depends=["P"],title="Disputed input",
+					version="first edition",locator="Lemma 1",impact="premise",url="https://example.org/input"))))
+		with self.assertRaisesRegex(ValueError,"争议来源"):
+			check()
+		del self.Files["state/research.json"]
+		self.Files["p.md"] = b"changed"
+		with self.assertRaises(ValueError):
+			check()
+
+	def test_automatic_packet_checks_actual_helpers_and_supplemental_premises(self):
+		A = self.Data["claims"][0]
+		A.update(formal=dict(root="A"),needs=[],paper_needs={"P":"a"*64})
+		Entry,Helper = b"import Helper",b"def h := 2"
+		Digest = wire.state.digest
+		Inputs = {"A.lean":Digest(Entry),"Helper.lean":Digest(Helper)}
+		Seal = wire.state.json_bytes(dict(review_index=3,catalog_goal="G",files=Inputs,
+			roots=dict(A=dict(file="A.lean",source_inputs=Inputs))))
+		for Name,Role,Raw in [("A.lean","lean",Entry),("LEAN.json","build",Seal)]:
+			A["files"].append(dict(path=Name,role=Role,locator="entry",sha256=Digest(Raw)))
+			self.Files[Name] = Raw
+		self.Files["Helper.lean"] = Helper
+		with patch.object(queue,"blobs",side_effect=self.get):
+			Pr = queue.pull(self.Config,self.Item)
+			def packet(Previous=None):
+				return queue.packet(self.Config,Pr,["A"],"research",Previous)
+			P,_,Versions = packet()
+			self.assertIn("Helper.lean",P["inputs"])
+			self.assertIn("p.md",P["inputs"])
+			self.Files["p.md"] = b"other premise"
+			self.assertNotEqual(Versions,packet(Versions)[2])
+			self.Files["Helper.lean"] = b"new contents"
+			with self.assertRaises(ValueError):
+				packet(Versions)
+			del self.Files["Helper.lean"]
+			with self.assertRaises(ValueError):
+				packet(Versions)
+			self.Files["Helper.lean"] = b"changed and rebound"
+			A["files"].append(dict(path="Helper.lean",role="lean",locator="helper",
+				sha256=Digest(self.Files["Helper.lean"])))
+			with self.assertRaisesRegex(ValueError,"封装"):
+				packet(Versions)
+			A["files"].pop()
+		File = self.Store/"queue/4"
+		self.Files["Helper.lean"] = Helper
+		First = self.run_watch(File)
+		self.Item["headRefOid"] = "c"*40
+		del self.Files["Helper.lean"]
+		self.assertIn("problem",self.refresh())
+		self.Item["headRefOid"] = "d"*40
+		self.Files["Helper.lean"] = Helper
+		Recovered = self.refresh()
+		self.assertTrue(Recovered["unchanged"])
+		self.assertEqual(Recovered["prior"],{"A":First["packet"],"B":First["packet"]})
+
 	def test_live_target_replaces_stale_base_on_unchanged_head(self):
 		File = self.Store/"queue/4"
 		First = self.run_watch(File)

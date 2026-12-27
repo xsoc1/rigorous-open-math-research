@@ -118,11 +118,11 @@ def changes(Before, After, Paths):
 	return Seeds
 
 
-def catalog(Local, Remote, Different, Incoming=None, Drift=(), Concern=()):
-	Seeds = changes(Local,Remote,Different)
+def catalog(Local, Remote, Different, Incoming=None, Drift=(), Concern=(), *, Lean=()):
+	Seeds = changes(Local,Remote,Different)|set(Lean)
 	Concern = set(Concern)|challenged(Local)|challenged(Remote)
 	Dirty = Seeds|Concern|set(Drift)
-	Affected = set(notes.downstream(Local,Dirty))|set(notes.downstream(Remote,Dirty))
+	Affected = set(notes.downstream(Local,Dirty,Evidence=True))|set(notes.downstream(Remote,Dirty,Evidence=True))
 	Rows = []
 	for K in dict.fromkeys([*Remote,*Local,*((Incoming or {}).keys())]):
 		L,R = Local.get(K),Remote.get(K)
@@ -150,11 +150,11 @@ def reuse(Root, Key):
 		if(K in Parents or K not in Rows):
 			continue
 		Parents.add(K)
-		Todo.extend(Rows[K]["needs"])
-	Subset = [R for K,R in Rows.items() if K in Parents]
+		Todo.extend(results.evidence_needs(Rows[K]))
+	Subset = [dict(R) for K,R in Rows.items() if K in Parents]
 	for R in Subset:
 		R.pop("links",None)
-	results.resolve(Root,Subset,materials.local)
+	results.resolve(Root,Subset,materials.local,Rows.values())
 	Reasons = [K+" · 已有更正或反驳，请先核对修订" for K in sorted(challenged(Rows)&Parents)]
 	Chain = []
 	for R in Subset:

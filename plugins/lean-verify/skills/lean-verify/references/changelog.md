@@ -1,5 +1,9 @@
 # Release history
 
+## 2.37.0 · MathDesk 0.9.7 (2026-12-27)
+
+Read split IR in dependency order and bind its signature as a separate input. New isolated targets keep a single immutable manifest plus a small versioned index. Each declaration and the final batch are still verified separately.
+
 ## 2.36.0 · MathDesk 0.9.6 (2026-12-26)
 
 Index the verified proof paths and actual local imports for each catalog target. Require independent comparison of the premises each declaration uses. Prior plans keep their existing packet identity.

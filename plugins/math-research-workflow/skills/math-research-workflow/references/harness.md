@@ -68,6 +68,8 @@ python scripts/math_harness.py init --project P --lang zh --title "二次多项�
 
 ## 在数学发生变化时交接
 
+接续时先看 `assignments.current`. 若有 `truncated`, 结合 `assignments.file` 与 `current.full` 读取本机原文, 或按议题链接核对当前版本. 本机选择的问题仅用于定位, 明确的 `--claim` 优先. `brief` 会在最近 50 条旧交接内比对最新稿直接导入的已登记 Lean 文件, 匹配不唯一时保留提示. 这项检查不替代编译.
+
 假设首位作者已写好 `P/notes/witness.md`, 且 `brief` 返回版本 0.
 将以下示例存为项目外的 `note.json`, 或通过 UTF-8 标准输入发送.
 每次记录只说明这个判断的依据、适用边界和接手动作.
@@ -256,6 +258,8 @@ MathDesk.exe --cli delivery --project P --claim T --prepare review-T
 接着按[冻结包交接](agent-review.md#正式盲读与比对)由两位非作者依次盲读、比对, 再封装. 每次修订保留旧目录.
 
 ## Lean
+
+核验期间, `brief` 的 `lean.current.progress` 提供最近的阶段和已处理数. 计数到达目标总数不表示通过, 仍须等完整批次和独立复核.
 
 **一个结果一组目标.** 先按原题写全主结论的预期类型, 不从已完成的证明倒抄.
 引理通过后接回使用它的主结论, 缺库先查声明和实际导入. 只有具体障碍才换篇;

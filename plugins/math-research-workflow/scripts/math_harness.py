@@ -211,6 +211,41 @@ def record(Root, Note):
 		return Response
 
 
+def prior_imports(Root, Tickets, Documents, Inputs):
+	"""One hop into the recent handoff ledger. This is not a proof dependency."""
+	from flow_materials import lean_imports, relative_module
+	Wanted = {}
+	for Name,Body in Documents.items():
+		if(Name.endswith(".lean")):
+			for Module in lean_imports(Body.decode("utf-8-sig")):
+				Pathname = relative_module(Module)
+				Wanted.setdefault(Pathname.rpartition("/")[2],set()).add(Pathname)
+	if(not Wanted):
+		return [],False
+	Matches = {}
+	# Same-name drafts in different directories do not establish a version.
+	for Item in reversed(Tickets[-50:]):
+		Old = load_entry(Item)
+		for Name,Binding in Old["inputs"].items():
+			if(Name in Inputs or not Name.endswith(".lean")):
+				continue
+			for Module in Wanted.get(Name.rpartition("/")[2],()):
+				if(("/"+Name).endswith("/"+Module)):
+					Matches.setdefault(Module,{}).setdefault(Name,(Old["note"]["base"]+1,Binding["sha256"]))
+	Related = []
+	for Module,Choices in sorted(Matches.items()):
+		if(len(Choices)!=1):
+			Related.append(dict(module=Module,state="ambiguous"))
+			continue
+		Name,(Revision,Digest) = next(iter(Choices.items()))
+		try:
+			State = "same" if state.file_hash(material(Root,Name))==Digest else "changed"
+		except (OSError,ValueError):
+			State = "unavailable"
+		Related.append(dict(module=Module,path=Name,revision=Revision,state=State))
+	return Related,len(Tickets)>50
+
+
 def history(Root, Limit=10, Before=None, Capture=None):
 	if(type(Limit) is not int or not 1 <= Limit <= 50 or
 			(Before is not None and (type(Before) is not int or Before < 1))):
@@ -223,17 +258,29 @@ def history(Root, Limit=10, Before=None, Capture=None):
 		Data = load_entry(Item)
 		Note = Data["note"]
 		Checks = {}
+		Recent = {}
 		for Name, Original in Data["inputs"].items():
 			try:
 				if(Name not in Current):
 					Body = material(Root, Name).read_bytes()
 					Current[Name] = state.digest(Body)
+					if(not Rows and End==len(Files) and Name.endswith(".lean") and Current[Name]==Original["sha256"]):
+						Recent[Name] = Body
 					if(Capture is not None and len(Capture) < 24):
 						Capture[Name] = Body
 				Checks[Name] = "same" if Current[Name] == Original["sha256"] else "changed"
 			except (OSError, ValueError):
 				Checks[Name] = "unavailable"
 		Entry = dict(revision=Note["base"] + 1, at=Data["at"], note=Note, files=Checks, verdict="draft")
+		if(Recent and End>1):
+			try:
+				Related,Limited = prior_imports(Root,Files[:-1],Recent,Data["inputs"])
+				if(Related):
+					Entry["imports"] = Related
+				if(Limited):
+					Entry["import_window"] = 50
+			except (OSError,ValueError,KeyError,TypeError) as Error:
+				Entry["import_issue"] = str(Error)[:160]
 		# Keep only the cursor. Conditions, refutations and grades come from the live catalogue.
 		if(isinstance(Data.get("map"),dict) and isinstance(Data["map"].get("claim"),str)):
 			Entry["map_claim"] = Data["map"]["claim"]
@@ -241,9 +288,23 @@ def history(Root, Limit=10, Before=None, Capture=None):
 	return result(revision=len(Files), entries=Rows, before=Start + 1 if Start else None)
 
 
+def import_warnings(Entry):
+	if(Entry.get("import_issue")):
+		yield "暂时无法核对交接引用: "+Entry["import_issue"]
+	for I in Entry.get("imports",[]):
+		if(I["state"]=="ambiguous"):
+			yield "多份交接含同名源码，请选择原件: "+I["module"]
+		elif(I["state"]!="same"):
+			Why = "版本已变" if I["state"]=="changed" else "缺失或不可读"
+			yield f'本次交接引用 {I["path"]}，第 {I["revision"]} 次交接的原件{Why}'
+
+
 def brief(Root, Count=1, Capture=None, *, Claim=None, Cache=None):
 	Report = history(Root, Count, Capture=Capture)
 	Pages, Warnings = {}, []
+	Focus = Claim
+	if(Report["entries"]):
+		Warnings.extend(import_warnings(Report["entries"][0]))
 	try:
 		Tasks = issue_assignments.brief(Root)
 		if(Tasks):
@@ -253,11 +314,16 @@ def brief(Root, Count=1, Capture=None, *, Claim=None, Cache=None):
 	Rows = None
 	try:
 		Rows = reading_materials.manifest_rows(Root,"state/claims.json",1_000_000,"mathdesk/claims-v1","claims")
+		Link = ((Report.get("assignments") or {}).get("current") or {}).get("focus")
+		if(not Focus and Link):
+			if(any(R["id"]==Link and R["kind"] in ("question","open") for R in Rows)):
+				Focus = Link
+			else:
+				Warnings.append("本地交接关联的问题已变化，请重新选择")
 		if(any("assembly" in R or "proposed_route" in R or "route" in R or R.get("kind")=="counterexample" for R in Rows) or any(local(Root,K).is_file()
 			for K in ("state/research.json","docs/living-survey.md",".research-state/intake.json","research/modules.json"))):
 			import research_notes, intake
 			Data = research_notes.load(Root)[1]
-			Focus = Claim
 			if(not Focus and Report["entries"]):
 				Key = Report["entries"][0].get("map_claim")
 				if(Key and any(R["id"]==Key and R.get("kind")!="withdrawn" for R in Rows)):
@@ -276,7 +342,7 @@ def brief(Root, Count=1, Capture=None, *, Claim=None, Cache=None):
 	except (OSError,ValueError,TypeError,AttributeError,KeyError) as Error:
 		Warnings.append("Could not inspect review batch: "+str(Error))
 	try:
-		Lean = lean_step.brief(Root,Report["entries"],Claim=Claim,Rows=Rows,Main=Report.get("research",{}).get("main",[]),Cache=Cache)
+		Lean = lean_step.brief(Root,Report["entries"],Claim=Claim,Suggested=Focus,Rows=Rows,Main=Report.get("research",{}).get("main",[]),Cache=Cache)
 		if(Lean):
 			Report["lean"] = Lean
 	except (OSError,ValueError,TypeError,AttributeError,KeyError) as Error:
@@ -625,6 +691,10 @@ def compact(Report):
 	Report["entry_points"] = list(Report.pop("pages"))
 	Report.pop("hint_topics",None)
 	for Entry in Report["entries"]:
+		if("imports" in Entry):
+			Entry["imports"] = [I for I in Entry["imports"] if I["state"]!="same"]
+			if(not Entry["imports"]):
+				del Entry["imports"]
 		Entry["note"] = {K:V for K,V in Entry["note"].items() if K in ("id","topic","kind","actor","finding","gap","next")}
 	if(Feedback:=Report.get("lean",{}).get("review_return")):
 		Feedback.pop("findings",None)

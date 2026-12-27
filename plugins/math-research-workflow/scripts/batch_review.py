@@ -110,15 +110,14 @@ def registration(Root, Item, Index):
 		raise ValueError("registered proof does not match this revision")
 	if(Item.get("decision")=="covered"):
 		if(Row.get("formal")):
-			# Reuse the reader's sealed-packet checks, not the word "full".
-			for F in Row["files"]:
-				Path = local(Root,F["path"])
-				if(not F.get("sha256") or state.file_hash(Path)!=F["sha256"]):
-					raise ValueError("registered material has changed")
-				F["state"] = "same"
-			Code = result_record.receipt(Row,lambda F:json.loads(local(Root,F["path"]).read_bytes()))
+			# Use the same transitive source and prerequisite checks as the reader.
+			Data = dict(schema="mathdesk/claims-v1",claims=list(Index.values()))
+			Checked = result_record.checked_rows(Root,Data,Key)
+			Code = next(R["check"]["code"] for R in Checked if R["id"]==Key)
 			if(Code=="partial"):
 				raise ValueError("partial coverage; record the remaining gap")
+			if(Code not in ("strict","external")):
+				raise ValueError("registered material has changed")
 			return
 		Progress = lean_step.progress(Root)[2]
 		Check = Progress["checked"].get(Key,{})

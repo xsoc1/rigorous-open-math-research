@@ -1,5 +1,9 @@
 # MathDesk
 
+## 0.9.7
+
+Distinguish reviewed statements from the Lean sources available now. Preserve the end of a long assignment, flag missing handoff imports, and show batch progress. Existing projects need no conversion.
+
 ## 0.9.6
 
 Check each lemma’s own premises, open returned findings at verified lines, and export only the selected Lean modules and their imports. Existing papers retain their original evidence.

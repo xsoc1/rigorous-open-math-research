@@ -84,6 +84,7 @@ def bind_files(Root, Rows, Selected, Goal, Pull=None):
 	Files, Inputs, Items, Active, Visited = {}, {}, [], set(), set()
 	import research_notes
 	Sources = research_notes.load(Root)[1]["sources"]
+	Disputed = {K for S in Sources.values() if S.get("status")=="disputed" for K in S.get("depends",[])}
 	def visit(Key):
 		ensure(Key in Index and Key not in Active,"前提缺失或成环: "+Key)
 		if(Key in Visited):
@@ -100,6 +101,10 @@ def bind_files(Root, Rows, Selected, Goal, Pull=None):
 		Refs = review_evidence.cited_sources(Sources,Key)
 		Attached = [dict(path=S["path"],role="source",locator=S["locator"]) for S in Refs.values()
 			if S["path"] and not any(F["path"]==S["path"] for F in R["files"])]
+		Pinned = results.pinned_files(Index,[Key],lambda N:read(local(Root,attachment(N))))
+		Existing = {F["path"] for F in R["files"] if F["role"]=="lean"}
+		Attached.extend(dict(path=N,role="lean",locator=N,sha256=Digest)
+			for N,Digest in Pinned.items() if N not in Existing)
 		for F in R["files"]+Attached:
 			Role = F["role"]
 			if(Role not in GROUP or (Role=="note" and R["kind"] in review_evidence.DELIVERABLE)):
@@ -112,11 +117,17 @@ def bind_files(Root, Rows, Selected, Goal, Pull=None):
 				Files[Entry] = Raw
 				Inputs[Name] = dict(snapshot=Entry,sha256=state.digest(Raw),role=Role)
 			ensure(F.get("sha256",Inputs[Name]["sha256"])==Inputs[Name]["sha256"],"原件已变化: "+Name)
+			if(Name in Pinned):
+				ensure(Pinned[Name]==Inputs[Name]["sha256"],"导入源码与封装不符："+Name)
 			Anchors.append(dict(path=Name,role=Role,locator=F["locator"]))
 		Items.append(dict(id=Key,title=R["title"],statement=R["text"],needs=R["needs"],gap=R["gap"],
 			verification="analytic" if Goal=="research" else "formal",context=Key not in Selected,
 			anchors=Anchors,references=Refs,
 			version=results.signature(R),scope=R.get("formal",{}).get("scope","")))
+		if(Key in Disputed):
+			Items[-1]["disputed"] = True
+		if(R.get("paper_needs")):
+			Items[-1]["paper_needs"] = R["paper_needs"]
 		if("interface" in R):
 			Items[-1]["interface"] = R["interface"]
 		if("challenges" in R):
@@ -390,7 +401,8 @@ def remember_return(Store, P, Result):
 	for K in Same:
 		Pending.pop(K)
 	if(Result["report"]["verdict"]!="APPROVED"):
-		Pending[Id] = dict(selected=P["selected"],goal=P["goal"],pr=P["pr"],report=Result["reportId"])
+		Pending[Id] = dict(selected=P["selected"],goal=P["goal"],pr=P["pr"],report=Result["reportId"],
+			versions={R["id"]:R["version"] for R in P["claims"] if R["id"] in P["selected"]})
 	elif(not Same):
 		return
 	state.atomic_write(Item,state.json_bytes(Pending),Before)

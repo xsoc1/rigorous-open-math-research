@@ -108,6 +108,7 @@ def snapshot(Root, Summary=False):
 			Report["entries"].extend(Batch["entries"])
 			Report["before"] = Batch["before"]
 		if(Report["entries"]):
+			Warnings.extend(harness.import_warnings(Report["entries"][0]))
 			Paths = harness.ledger(Root)
 			for Entry in Report["entries"]:
 				Row = harness.load_entry(Paths[Entry["note"]["id"]])

@@ -58,3 +58,5 @@
 .gb-handoff{display:flex;flex-wrap:wrap;gap:4px 12px;align-items:center;background:var(--paper);padding:12px 14px;border-radius:8px;margin-block:10px}
 .gb-handoff small{font-size:14px;color:var(--muted)}
 .gb-handoff .link{margin-left:auto}
+.gb-handoff .gb-focus{display:flex;align-items:center;gap:10px;min-width:0;width:100%;margin:6px 0 0;font-size:14px}
+.gb-handoff .gb-focus select{min-width:0;flex:1;margin:0;text-overflow:ellipsis}

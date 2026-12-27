@@ -62,8 +62,8 @@ def inspect(Config, Number, Form, Store):
 	Verdict = None
 	if(Job and not Job.get("paused")):
 		ensure(Job.get("pr")==Pr and not Job.get("problem"),"委托版本已变或报告不可用，请先刷新并核对审阅任务")
-		Verdict = (Job.get("report") or {}).get("verdict")
-		ensure(Verdict=="APPROVED" or Job.get("unchanged"),"审阅任务尚未通过，请先处理待审或退修内容")
+		review_queue.require_approved(Store/"queue"/str(Number),Config,Job)
+		Verdict = "APPROVED"
 	return dict(Plan,method=Method,methods=Methods,check=CI,review=Verdict,decision=Decision)
 
 

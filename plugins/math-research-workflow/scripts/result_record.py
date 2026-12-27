@@ -206,23 +206,29 @@ def check_proof_index(Packet, Review):
 	check(".lean-verify/checks/"+state.digest(Raw)[:24]+".json" in Review["checked_paths"])
 	Votes = {C["id"] for C in Review["claim_results"] if C["verdict"]=="APPROVED"}
 	for Key,Fact in Packet["roots"].items():
-		Parents,Inputs = Fact["premises"],Fact["source_inputs"]
-		check(isinstance(Parents,dict) and isinstance(Inputs,dict) and Inputs.get(Fact["file"])==Fact["source_sha256"])
+		Parents,Inputs = Fact["premises"],module_inputs(Fact)
+		check(isinstance(Parents,dict) and Inputs.get(source_name(Fact["file"]))==Fact["source_sha256"])
 		check("fact:"+Key in Votes and ("premises:"+Key in Votes)==bool(Parents))
 		for Digest in Inputs.values():
 			state.require_hash(Digest)
 		for Link in Parents.values():
 			Chain = Link["proof_use"]
 			check(isinstance(Chain,list) and len(Chain)>1 and Chain[0]==Fact["declaration"]
-				and Chain[-1]==Link["declaration"] and Inputs[Link["source"]]==Link["source_sha256"])
+				and Chain[-1]==Link["declaration"] and Inputs[source_name(Link["source"])]==Link["source_sha256"])
 
 
 def receipt(Row, Read):
 	"""Check an already sealed lean-submission/v1 packet, not a local build log."""
+	check(all(F["state"]=="same" for F in Row["files"]))
+	return recorded_scope(Row,Read)[0]
+
+
+def recorded_scope(Row, Read):
+	"""Read what the two reviewers saw. Source availability is checked separately."""
 	Spec = Row["formal"]
 	Files = Row["files"]
 	check(any(F["role"]=="proof" for F in Files) and Row["text"].strip())
-	check(all(F["state"]=="same" for F in Files))
+	check(all(F.get("sha256") and (F["state"]=="same" or F["role"]=="lean") for F in Files))
 	[Build] = [F for F in Files if F["role"]=="build" and F["path"].endswith("LEAN.json")]
 	Packet = Read(Build)
 	for _,_,Digest in review_sources(Packet):
@@ -260,9 +266,9 @@ def receipt(Row, Read):
 	for Field in ("semantic_sha256","environment_sha256"):
 		state.require_hash(Root[Field])
 		check(Root[Field]==Decl[Field])
-	File = Root["file"]
-	check(any(F["role"]=="lean" and F["sha256"]==Packet["files"][File]
-		and Path(F["path"]).name==Path(File).name for F in Files))
+	File = source_name(Root["file"])
+	Original = source_files(Packet)[File]
+	check(any(F["role"]=="lean" and F["sha256"]==Original and Path(F["path"]).name==Path(File).name for F in Files))
 	check(Packet["review"]!=Packet["readback"] and len(set(Packet["reviewers"]))==2)
 	Reviewers,Reports = set(),{}
 	for Role in ("readback","review"):
@@ -281,6 +287,10 @@ def receipt(Row, Read):
 		else:
 			check(Report["readback"].strip())
 	check_quantifiers(Packet["declarations"],Reports)
+	if(Packet.get("review_index")==3):
+		# Short statements have no quantifier marks but still require their own vote.
+		Blind = {V["id"] for V in Reports["readback"]["claim_results"]}
+		check(all(str(N) in Blind for N in range(1,len(Packet["declarations"])+1)))
 	check_proof_index(Packet,Reports["review"])
 	check(paper_needs(Packet,Key)==Row.get("paper_needs",{}))
 	Expected = {("ext-"+state.digest(A.casefold().encode("utf8")) if A.startswith("external:") else
@@ -295,31 +305,233 @@ def receipt(Row, Read):
 		check(Cite["declaration"]==A and Cite["citation"].strip() and Cite["locator"].strip()
 			and Spec["assumptions"][A].strip() and any(F["role"]=="axioms" for F in Files))
 	check(Spec["coverage"] in ("partial","full") and Spec["scope"].strip())
-	return "partial" if Spec["coverage"]=="partial" else "external" if External else "strict"
+	Code = "partial" if Spec["coverage"]=="partial" else "external" if External else "strict"
+	return Code,Packet
 
 
-def assess(Rows, Read):
+def source_name(Name):
+	"""Normalize v3 module paths only after checking the original review sheet."""
+	check(isinstance(Name,str) and Name.endswith(".lean"))
+	Name = Name.replace("\\","/")
+	check(all(S not in ("",".","..") and ":" not in S and "\0" not in S for S in Name.split("/")))
+	return Name
+
+
+def source_files(Packet):
+	return portable_inputs({N:D for N,D in Packet["files"].items() if N.endswith(".lean")})
+
+
+def module_inputs(Fact):
+	return portable_inputs(Fact["source_inputs"])
+
+
+def portable_inputs(Inputs):
+	Files = {source_name(N):D for N,D in Inputs.items()}
+	check(len(Files)==len(Inputs) and len({N.casefold() for N in Files})==len(Files))
+	return Files
+
+
+def inherited_sources(Packet, Index, Name, Digest):
+	"""Only the bound premise graph may supply a cross-paper helper module."""
+	Todo = [(K,L["version"]) for F in Packet["roots"].values() for K,L in F.get("premises",{}).items()]
+	Paths,Seen = set(),set()
+	while(Todo):
+		Key,Version = Todo.pop()
+		if((Key,Version) in Seen or Key not in Index):
+			continue
+		Seen.add((Key,Version))
+		Parent = Index[Key]
+		if(signature(Parent)!=Version):
+			continue
+		Paths.update(F["path"] for F in Parent["files"] if F["role"]=="lean"
+			and F.get("sha256")==Digest and ("/"+F["path"]).endswith("/"+Name))
+		Todo.extend(Parent.get("binding",{}).get("parents",{}).items())
+		Todo.extend(Parent.get("paper_needs",{}).items())
+	return Paths
+
+
+def load_source_sheet(F, Read):
+	Raw = Read(F["path"])
+	check(Raw and state.digest(Raw)==F["sha256"])
+	return json.loads(Raw)
+
+
+def source_locations(Row, Packet, Index, *, Selected=False, Sheet=None, Trail=(), Legacy=None):
+	"""Resolve only the paper's own modules and frozen, versioned premise anchors."""
+	Key = Row["formal"]["root"]
+	Fact = Packet["roots"][Key]
+	Whole = Key==Packet["catalog_goal"] and not Selected
+	Items = list(Packet["roots"].values()) if Whole else [Fact]
+	Inputs,Owners = {},{}
+	for Item in Items:
+		for Name,Digest in module_inputs(Item).items():
+			check(Inputs.setdefault(Name,Digest)==Digest)
+	Local = source_files(Packet)
+	# A prebuilt module was not recompiled here. Recover its own proof root's
+	# source inputs, not the rest of its manuscript. For a local build the
+	# consuming run already fixes the input set; only resolve provenance.
+	Parents = {K:L for Item in Items for K,L in Item.get("premises",{}).items()}
+	for K,Link in Parents.items():
+		Prebuilt = Link.get("origin")=="sealed-build"
+		if(not Sheet or (not Prebuilt and not Inputs.keys()-Local.keys())):
+			continue
+		check(K not in Trail)
+		Parent = Index[K]
+		check(signature(Parent)==Link["version"])
+		[Seal] = [F for F in Parent["files"] if F["role"]=="build" and F["path"].endswith("LEAN.json")]
+		check(Seal["sha256"]==Link["receipt_sha256"])
+		Previous = Sheet(Seal)
+		if(Previous.get("review_index")==3):
+			Imports = source_locations(Parent,Previous,Index,Selected=True,Sheet=Sheet,Trail=(*Trail,K),Legacy=Legacy)
+		elif(Prebuilt and Legacy):
+			Imports = Legacy(Parent,Previous,Link)
+		else:
+			continue
+		for Name,Pathname,Digest in Imports:
+			if(Prebuilt):
+				check(Inputs.setdefault(Name,Digest)==Digest)
+			if(Name not in Local and Inputs.get(Name)==Digest):
+				Owners.setdefault(Name,set()).add(Pathname)
+	check(len({N.casefold() for N in Inputs})==len(Inputs))
+	Entry = source_name(Fact["file"])
+	Roots = {F["path"][:-len(Entry)] for F in Row["files"]
+		if F["role"]=="lean" and F["sha256"]==Inputs[Entry] and ("/"+F["path"]).endswith("/"+Entry)}
+	check(len(Roots)==1)
+	Base = Roots.pop()
+	for Name,Digest in sorted(Inputs.items()):
+		Pathname = Base+Name
+		if(Name in Local):
+			check(Local[Name]==Digest)
+		else:
+			# A module used by a sibling can be an actual build input without
+			# being a direct proof premise of this statement.
+			Anchors = Owners.get(Name,set())
+			for Item in Packet["roots"].values():
+				for K,Link in Item.get("premises",{}).items():
+					if(source_name(Link["source"])!=Name):
+						continue
+					Parent = Index[K]
+					check(Link["source_sha256"]==Digest and signature(Parent)==Link["version"])
+					Found = {A["path"] for A in Link["anchors"] if A["role"]=="lean"
+						and A["sha256"]==Digest and ("/"+A["path"]).endswith("/"+Name)}
+					check(len(Found)==1 and any(F["path"] in Found and F["role"]=="lean"
+						and F["sha256"]==Digest for F in Parent["files"]))
+					Anchors.update(Found)
+			if(not Anchors):
+				Anchors = inherited_sources(Packet,Index,Name,Digest)
+			check(len(Anchors)<=1)
+			if(Anchors):
+				Pathname = Anchors.pop()
+		yield Name,Pathname,Digest
+
+
+def pinned_files(Index, Keys, Read):
+	"""Return the additional originals needed to stage a partial, commit-pinned view."""
+	Files = {}
+	for Key in Keys:
+		Row = Index[Key]
+		if(not Row.get("formal")):
+			continue
+		for F in Row["files"]:
+			if(F["role"]!="build" or not F["path"].endswith("LEAN.json")):
+				continue
+			Packet = load_source_sheet(F,Read)
+			if(Packet.get("review_index")==3):
+				for _,Name,Digest in source_locations(Row,Packet,Index,Sheet=lambda S:load_source_sheet(S,Read)):
+					check(Files.setdefault(Name,Digest)==Digest)
+	return Files
+
+
+def source_chains(Facts, Current, Problems, Bound):
+	"""Explain a missing input from unchanged local import headers, never infer a grade."""
+	from flow_materials import lean_imports, relative_module
+	Queue = list(dict.fromkeys(source_name(F["file"]) for F in Facts))
+	Previous = dict.fromkeys(Queue)
+	Needed = {P["file"] for P in Problems}
+	for Name in Queue:
+		if(Name not in Current):
+			continue
+		try:
+			Body = Bound[Current[Name]][1].decode("utf-8-sig")
+			Imports = [relative_module(I) for I in lean_imports(Body)]
+		except ValueError:
+			continue  # An unfamiliar header cannot support a displayed import edge.
+		for Child in Imports:
+			if(Child not in Previous and (Child in Current or Child in Needed)):
+				Previous[Child] = Name
+				Queue.append(Child)
+	for Problem in Problems:
+		Chain = [Problem["file"]]
+		while(Parent:=Previous.get(Chain[-1])):
+			Chain.append(Parent)
+		if(len(Chain)>1):
+			Problem["chain"] = Chain[::-1]
+
+
+def checked_sources(Row, Packet, Registered, FileState, Bound=None, Sheet=None):
+	Problems,Current = [],{}
+	for Name,Pathname,Digest in source_locations(Row,Packet,Registered,Sheet=Sheet):
+		Status = FileState(Pathname,Digest)
+		if(Status=="same"):
+			Current[Name] = Pathname
+		else:
+			Problems.append(dict(file=Name,path=Pathname,state=Status))
+	if(Problems and Bound is not None):
+		Key = Row["formal"]["root"]
+		Facts = Packet["roots"].values() if Key==Packet["catalog_goal"] else [Packet["roots"][Key]]
+		source_chains(Facts,Current,Problems,Bound)
+	return dict(total=len(Current)+len(Problems),problems=Problems)
+
+
+def assess(Rows, Read, Registered, FileState, Bound):
 	Index = {R["id"]:R for R in Rows}
 	Bad = set()
 	for Row in Rows:
 		Files = Row["files"]
 		Key = Row["id"]
 		Code = "pending" if any(F["role"] in ("lean","build","readback") for F in Files) else "none"
-		if(drift(Row,Index) or Row["kind"]=="withdrawn" or
-			any(F["state"] in ("changed","empty","unavailable") for F in Files)):
+		Info = Row["check"] = dict(code=Code)
+		if(any(F["state"] in ("changed","empty","unavailable") for F in Files)):
+			Bad.add(Key)
+		if(drift(Row,Index) or Row["kind"]=="withdrawn"):
 			Bad.add(Key)
 		elif(Row.get("formal")):
 			try:
-				Code = receipt(Row, Read)
+				Grade,Packet = recorded_scope(Row,Read)
+				if(Packet.get("review_index")==3):
+					Inputs = checked_sources(Row,Packet,Registered,FileState,Bound,Read)
+					Info["localSources"] = Inputs
+					if(Inputs["problems"]):
+						Bad.add(Key)
+						Inputs["recorded"] = Grade
+						Paths = {P["path"] for P in Inputs["problems"]}
+						Missing = {Key+" · "+N+" 缺失或不可读" for N in Paths}
+						# Only a missing local source may be irrelevant to another, separately
+						# approved root. Substitutions, missing proof text and holds are not.
+						if(Grade in ("strict","external") and not Row.get("gap")
+							and all(P["state"]=="missing" for P in Inputs["problems"])
+							and all(F["state"]=="same" or F["path"] in Paths for F in Files)
+							and set(Row["issues"])<=Missing):
+							Inputs["missingOnly"] = True
+						for P in Inputs["problems"]:
+							Reason = " 已变化" if P["state"]=="changed" else " 缺失或不可读"
+							Issue = Key+" · "+P["path"]+Reason
+							if(Issue not in Row["issues"]):
+								Row["issues"].append(Issue)
+				if(all(F["state"]=="same" for F in Files)):
+					Info["code"] = Grade
+				else:
+					Bad.add(Key)
 			except (OSError,KeyError,ValueError,TypeError,AttributeError):
 				Bad.add(Key)
-		Row["check"] = dict(code=Code)
 	for Row in Rows:
 		Info = Row["check"]
 		Invalid = Bad.intersection(Row["closure"]) or any(
 			I.startswith(("循环依赖:","未找到依赖:")) for I in Row["issues"])
 		if(Invalid):
 			Info["code"] = "withdrawn" if Row["kind"]=="withdrawn" else "stale"
+			if(Bad.intersection(Row["closure"])-{Row["id"]}):
+				Info.get("localSources",{}).pop("missingOnly",None)
 			Row["issues"].append(Row["id"]+" · 本项或前提的版本、复核依据不再匹配")
 		elif(Row.get("formal")):
 			Info.update(scope=Row["formal"]["scope"],assumptions=list(Row["formal"].get("assumptions",{}).values()))
@@ -429,28 +641,37 @@ def records(Data, CheckPath=None):
 	return Out
 
 
-def resolve(Root, Rows, Checked):
+def resolve(Root, Rows, Checked, Catalogue=None):
 	import review_evidence
 	Lookup = {R["id"]:R for R in Rows}
 	# Retain the checked bytes only for this snapshot, shared by receipt and appendix.
 	Bound = {}
+	Registered = {R["id"]:R for R in Catalogue} if Catalogue is not None else Lookup
+	def file_state(Name,Digest,Default="unbound"):
+		try:
+			if(Name not in Bound):
+				Item = Checked(Root,Name)
+				Size = Item.stat().st_size
+				if(not Item.is_file() or Size>8_000_000):
+					return "unavailable"
+				if(not Size):
+					return "empty"
+				if(not Digest):
+					return Default
+				Body = state.read_optional(Item)
+				if(not Body):
+					return "unavailable"
+				Bound[Name] = state.digest(Body),Body
+			if(not Digest):
+				return Default
+			return "same" if Bound[Name][0]==Digest else "changed"
+		except FileNotFoundError:
+			return "missing" if Default is None else "unavailable"
+		except (OSError,ValueError):
+			return "unavailable"
 	for Row in Rows:
 		for F in Row["files"]:
-			try:
-				Item = Checked(Root, F["path"])
-				if(not Item.is_file() or Item.stat().st_size>8_000_000):
-					F["state"] = "unavailable"
-				elif(not Item.stat().st_size):
-					F["state"] = "empty"
-				elif("sha256" in F):
-					if(F["path"] not in Bound):
-						Body = state.read_optional(Item)
-						if(Body is None):
-							raise ValueError("原件已不存在")
-						Bound[F["path"]] = state.digest(Body),Body
-					F["state"] = "same" if Bound[F["path"]][0]==F["sha256"] else "changed"
-			except (OSError, ValueError):
-				F["state"] = "unavailable"
+			F["state"] = file_state(F["path"],F.get("sha256"),F["state"])
 	for Row in Rows:
 		Row["issues"] = []
 		Row["closure"] = []
@@ -486,7 +707,7 @@ def resolve(Root, Rows, Checked):
 		if(Digest!=File["sha256"]):
 			raise ValueError("复核记录已变更")
 		return Body
-	assess(Rows,lambda F:json.loads(checked_bytes(F)))
+	assess(Rows,lambda F:json.loads(checked_bytes(F)),Registered,lambda N,D:file_state(N,D,None),Bound)
 	review_evidence.annotate(Root,Rows,checked_bytes)
 
 
@@ -509,7 +730,7 @@ def checked_rows(Root, Data, Key):
 		Rows = [R for R in Rows if R["id"] in Chosen]
 		for R in Rows:
 			R.pop("links",None)  # Reading links are not proof dependencies.
-	resolve(Root,Rows,local)
+	resolve(Root,Rows,local,Index.values())
 	return Rows
 
 

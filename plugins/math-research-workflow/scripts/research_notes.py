@@ -107,10 +107,11 @@ def validate(Root, Group, Item, Keys, CheckFiles=True):
 		raise ValueError("only a used or disputed source can have direct consumers")
 
 
-def downstream(Rows, Start):
+def downstream(Rows, Start, *, Evidence=False):
+	from result_record import evidence_needs
 	Reverse = defaultdict(list)
 	for K,R in Rows.items():
-		for Parent in R.get("needs",[]):
+		for Parent in (evidence_needs(R) if Evidence else R.get("needs",[])):
 			Reverse[Parent].append(K)
 	Found, Todo = set(Start), list(Start)
 	while(Todo):

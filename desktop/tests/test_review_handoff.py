@@ -191,6 +191,26 @@ class Collaboration(unittest.TestCase):
 		self.assertEqual(len(tasks.brief(self.Root)["paused"]),2)
 		self.assertNotIn(".research-state",self.git("status","--porcelain"))
 
+	def test_assigned_question_is_local_and_preserves_the_end_of_the_issue(self):
+		Body = "Opening\n"+("x"*2200)+"\nKeep the last condition"
+		First = dict(self.Read,number=9,body=Body)
+		Question = dict(id="Q",kind="question",title="Goal",text="Bound?",needs=[],files=[])
+		Index = self.Root/"state/claims.json"
+		Index.parent.mkdir(exist_ok=True)
+		Index.write_bytes(review.state.json_bytes(dict(schema="mathdesk/claims-v1",claims=[Question])))
+		with patch.object(handoff,"ticket",return_value=First):
+			handoff.save(self.Root,self.Config,9,First,"Q")
+			with self.assertRaises(ValueError):
+				handoff.save(self.Root,self.Config,9,First,"Unknown")
+		Info = harness.brief(self.Root)
+		Current = Info["assignments"]["current"]
+		self.assertEqual(Info["lean"]["desk_now"]["focus"],"Q")
+		self.assertTrue(Current["truncated"])
+		self.assertTrue(Current["excerpt"].startswith("Opening"))
+		self.assertTrue(Current["excerpt"].endswith("Keep the last condition"))
+		self.assertLessEqual(len(Current["excerpt"]),1600)
+		self.assertEqual(tasks.read(self.Root)[1][0]["body"],Body)
+
 	def test_remove_is_local_only_and_corrupt_input_is_preserved(self):
 		with patch.object(handoff,"ticket",return_value=self.Read):
 			handoff.save(self.Root,self.Config,9,self.Read)

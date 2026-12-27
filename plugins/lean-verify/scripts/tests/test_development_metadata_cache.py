@@ -114,6 +114,8 @@ class PureRuntime:
 		Row = self.Rows[import_name_key(Name)]
 		Olean = Row["olean"]
 		Paths = [Olean, Olean + ".server", Olean + ".private", str(Path(Olean).with_suffix(".ir"))]
+		if(Path(Paths[-1] + ".sig").exists()):
+			Paths.append(Paths[-1] + ".sig")
 		return {"name": copy.deepcopy(Name), "module": Row["module"], "olean": Olean,
 			"artifacts": [{"path": Value, "exists": Path(Value).exists()} for Value in Paths]}
 
@@ -127,6 +129,8 @@ class PureRuntime:
 				Parts.append(Resolved["artifacts"][2]["path"])
 		Row["parts"] = Parts
 		Row["ir"] = Resolved["artifacts"][3]["path"] if Resolved["artifacts"][3]["exists"] else None
+		if(len(Resolved["artifacts"]) == 5):
+			Row["ir_sig"] = Resolved["artifacts"][4]["path"]
 		return Row
 
 	def execute(self, Arguments, Timeout):
@@ -296,6 +300,38 @@ class DevelopmentMetadataControls(unittest.TestCase):
 		self.assertFalse(Summary["exact_root_passed"])
 		self.assertIn("not a new kernel check of imports", Summary["scope"])
 		self.assertIn("GenericRoot.ir", First)
+
+	def test_split_ir_signature_is_a_separate_input_to_cold_and_warm_receipts(self):
+		Leaf = Path(self.Runtime.Rows[import_name_key(string_name("GenericLeaf"))]["olean"])
+		Signature = Leaf.with_suffix(".ir.sig")
+		self.assertNotIn("GenericLeaf.ir.sig", self.inventory())
+		Signature.write_bytes(b"first")
+		self.assertEqual(self.inventory()["GenericLeaf.ir.sig"], str(Signature))
+		self.assertEqual(self.Session.MetadataCacheLastSummary["metadata_reads"], 1)
+		Before = Signature.stat()
+		Signature.write_bytes(b"other")
+		os.utime(Signature, ns=(Before.st_atime_ns, Before.st_mtime_ns))
+		self.assertEqual(self.inventory()["GenericLeaf.ir.sig"], str(Signature))
+		self.assertEqual(self.Session.MetadataCacheLastSummary["metadata_reads"], 1)
+		self.inventory()
+		self.assertEqual(self.Session.MetadataCacheLastSummary["metadata_reads"], 0)
+		Leaf.with_suffix(".ir").unlink()
+		self.assert_incomplete(self.inventory, "incomplete consumed import")
+
+	def test_split_ir_cannot_be_omitted_or_redirected_in_resolution(self):
+		Name = string_name("GenericLeaf")
+		Resolution = self.Runtime.resolution(Name)
+		Signature = Path(Resolution["olean"]).with_suffix(".ir.sig")
+		Signature.write_bytes(b"new")
+		with self.assertRaisesRegex(ValueError, "IR signature"):
+			lean_runtime.metadata_bundle_resolution_rows([Resolution], [Name])
+		Current = self.Runtime.resolution(Name)
+		Module = self.Runtime.metadata(Name)
+		self.assertEqual(lean_runtime.metadata_regions(Module), 5)
+		self.Session.validate_resolved_metadata(Module, Current)
+		for Different in (None, str(Signature) + ".other"):
+			with self.assertRaises(ProtocolFailure):
+				self.Session.validate_resolved_metadata(dict(Module, ir_sig=Different), Current)
 
 	def test_returned_inventory_mutation_cannot_change_nested_cached_metadata(self):
 		Returned = self.inventory()

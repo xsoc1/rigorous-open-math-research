@@ -24,7 +24,7 @@ export type Item={__typename:string,mergedAt?:string,number:number,title:string,
 type Job=Partial<ReviewSeed>&{sheet?:string,preparation?:string,auto?:boolean,paused?:boolean,unchanged?:boolean,queue?:string,path?:string,problem?:string,
 	targets?:Record<string,{title:string,proof?:{path:string,locator:string}}>,
 	report?:{verdict:string,claim_results:{id:string,reason:string,verdict:string}[],findings:string[],limitations:string[]}}
-type Assignment={position:number,reason:string}
+type Assignment={position:number,reason:string,focus?:string}
 export type Feed={assignments?:Record<number,Assignment>,assignmentError?:string,activity?:Record<string,{number:number,reason:string,tab:string}[]>,detail?:Item,items:Item[],at:number,more:boolean,jobs:Record<number,Job>}
 type Form={handoff?:boolean,updatedAt?:string,method?:string,head?:string,base?:string,proposal?:boolean,action:string,number:number,title:string,body:string,ref:string}
 type Plan=Form&{config:Config,target?:Item,source?:string,files?:number,decision?:string,review?:string,check?:string,methods?:string[],behind?:number}
@@ -84,6 +84,7 @@ export function Board({api,handoff,compareMerged,page}:{api:Actions,page:string,
 	const d=feed?.detail?.number===selected?feed.detail:undefined
 	const assigned=d?.assignees.nodes.some(u=>u.login===config?.account)
 	const assignment=feed?.assignments?.[selected]
+	const questions=assignment&&!assignment.reason?api.data.claims.filter(c=>c.kind==="question"||c.kind==="open"):[]
 	const job=feed?.jobs[selected]
 	const external=useProofStatus(root,config,activity?undefined:d)
 	const names=(keys:string[])=>keys.map(k=>variants?.find(v=>v.id===k)?.title||api.data.reading[k]?.title||k).join("、")
@@ -193,11 +194,11 @@ export function Board({api,handoff,compareMerged,page}:{api:Actions,page:string,
 		edit({action:proposal?"issue":action,proposal,number:draft||proposal||action==="issue"?0:selected,title:proposal?status?.proposal?.title||"研究提案：":"",
 			body:draft?status?.template||"":proposal?status?.proposal?.body||"":"",ref:branch&&branch!==config?.base?branch:""})
 	}
-	async function delegate(remove=false){
+	async function delegate(remove=false,focus?:string){
 		if(!d||!config)return
 		await run(async()=>{
-			const result=await req<Assignment>(remove?"task-remove":"task-save",{config,number:d.number,updatedAt:d.updatedAt})
-			notify(remove?"已结束本地交接，GitHub 认领不变":result.position===1?"已写入本机，等待 Agent 接续":"已排入本机任务 · 第 "+result.position+" 项")
+			const result=await req<Assignment>(remove?"task-remove":"task-save",{config,number:d.number,updatedAt:d.updatedAt,focus})
+			notify(remove?"已结束本地交接，GitHub 认领不变":focus!==undefined?(focus?"已关联本机研究问题":"已取消本机关联"):result.position===1?"已写入本机，等待 Agent 接续":"已排入本机任务 · 第 "+result.position+" 项")
 			reload()
 		})
 	}
@@ -215,7 +216,7 @@ export function Board({api,handoff,compareMerged,page}:{api:Actions,page:string,
 	const reply=(action:string)=><button key={action} disabled={busy||!!problem} onClick={()=>compose(action)}>{verbs[action]}</button>
 	const chat=[...(d?.comments?.nodes||[]),...(d?.reviews?.nodes||[])].sort((a,b)=>(a.createdAt||a.submittedAt||"").localeCompare(b.createdAt||b.submittedAt||""))
 	const last=d?.commits?.nodes.at(-1)?.commit
-	const jobTitle=job?.preparation?"已交接给本机协调者":job?.problem?"需核对":job?.paused?"已暂停":job?.unchanged?"原件未变，未重复送审":job?.report?verdicts[job.report.verdict]:"待外部审阅"
+	const jobTitle=job?.preparation?"已交接给本机协调者":job?.problem?"需核对":job?.paused?"已暂停":job?.unchanged?"原件未变，合并时核对原报告":job?.report?verdicts[job.report.verdict]:"待外部审阅"
 	return <div className="gb">
 		<div className="heading"><div><h1>{pages[page]}</h1>{config&&<Who c={config}/>}</div>
 			{page==="board"&&<div className="gb-tabs">
@@ -284,7 +285,13 @@ export function Board({api,handoff,compareMerged,page}:{api:Actions,page:string,
 					{!pull(d)&&assignment&&<div className="gb-handoff">
 						{assignment.reason?<strong>交接暂停 · {assignment.reason}</strong>:
 							<><strong>{assignment.position===1?"本机接续任务":"本机队列 · 第 "+assignment.position+" 项"}</strong>
-							<small>Agent 下次接续时读取，不会打断当前工作。</small></>}
+							<small>Agent 下次接续时读取，不会打断当前工作。</small>
+							{questions.length>0&&<label className="gb-focus">接续问题
+								<select disabled={busy||!!problem} value={assignment.focus||""} onChange={e=>delegate(false,e.target.value)}>
+									<option value="">不指定</option>
+									{questions.map(c=><option key={c.id} value={c.id}>{c.title}</option>)}
+								</select>
+							</label>}</>}
 						<button className="link" disabled={busy} onClick={()=>delegate(true)}>结束本地交接</button>
 					</div>}
 					{!pull(d)&&feed?.assignmentError&&<p role="alert" className="alert">{feed.assignmentError}</p>}

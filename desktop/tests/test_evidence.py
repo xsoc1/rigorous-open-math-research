@@ -106,6 +106,12 @@ class ReviewEvidence(unittest.TestCase):
 		Sheet = evidence.proof_sheet(self.Row,P,Votes)
 		self.assertEqual([(R["path"],R["locator"]) for R in Sheet],[("proof.md","L3")])
 		self.assertFalse(evidence.proof_sheet(self.Row,P,dict(Votes,review={"claim_results":[]})))
+		from flow_impact import matches_target
+		T["file"] = "Sub\\M.lean"
+		P["files"]["Sub/M.lean"] = P["files"].pop("M.lean")
+		self.assertTrue(evidence.proof_sheet(self.Row,P,Votes))
+		self.assertTrue(matches_target(T,dict(T,file="Sub/M.lean")))
+		self.assertFalse(matches_target(T,dict(T,file="Other/M.lean")))
 		T["proof_files"]["body.md"]="unrelated"
 		self.assertFalse(evidence.proof_sheet(self.Row,P,Votes))
 

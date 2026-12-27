@@ -93,27 +93,31 @@ class Snapshot:
 		self.cache = {}
 		self.blobs = {}
 
-	def load(self, Revs, Names):
-		Queries = []
+	def load(self, Revs, Names, *, Evidence=False):
+		from review_snapshot import Originals
+		# Most PR comparisons share the same blobs on all three revisions.
+		# Read each Git object once, in bounded batches, not two processes per file.
+		Refs,Here,Remote = {},{},{}
 		for Rev in set(Revs)-{""}:
 			for Name in Names:
 				Entry = self.trees[Rev].get(Name)
 				if(not Entry or (Rev,Name) in self.cache):
 					continue
-				ensure(Entry[0].startswith("100"),"不预览符号链接或子模块")
+				ensure(Entry[0] in ("100644","100755"),"不预览符号链接或子模块")
 				results.path(Name)
-				if(Entry[1] in self.blobs):
-					self.cache[Rev,Name] = self.blobs[Entry[1]]
-				elif(Rev in self.here):
-					ensure(int(git(self.root,"cat-file","-s",Entry[1]))<=2_000_000,"文件过大，请在原位置核对")
-					Text = git(self.root,"cat-file","blob",Entry[1])
-					ensure("\0" not in Text and "\ufffd" not in Text,"二进制或非 UTF-8，无法逐行对照")
-					self.cache[Rev,Name] = self.blobs[Entry[1]] = Text.encode()
-				else:
-					Queries.append((Rev,Name))
-		Blobs = review_queue.blobs(self.config,Queries)
+				Oid = Refs[Rev,Name] = Entry[1]
+				if(Oid not in self.blobs):
+					(Here if Rev in self.here else Remote)[Oid] = (Rev,Name)
+		Ids = list(Here)
+		Limit = review_queue.EVIDENCE if Evidence else (2_000_000,48_000_000)
+		Batch = Limit[1]//Limit[0]
+		for Start in range(0,len(Ids),Batch):
+			self.blobs.update(Originals.batch(self.root,Ids[Start:Start+Batch],Limit))
+		Queries = [K for Oid,K in Remote.items() if Oid not in self.blobs]
+		Blobs = review_queue.blobs(self.config,Queries,Limits=review_queue.EVIDENCE if Evidence else review_queue.PREVIEW)
 		ensure(len(Blobs)==len(Queries),"GitHub 原件读取不全")
-		self.cache.update(Blobs)
+		self.blobs.update({Refs[K]:Body for K,Body in Blobs.items()})
+		self.cache.update({K:self.blobs[Oid] for K,Oid in Refs.items()})
 
 	def at(self, Rev, Name):
 		Raw = self.cache.get((Rev,Name))
@@ -147,6 +151,31 @@ class Snapshot:
 		return dict(text=Text[:120000] or "无逐行文本差异。请核对换行、文件模式、暂存区及空文件。",partial=len(Text)>120000)
 
 
+	def source_issues(self, Inputs):
+		# A clean or ignored working file does not establish that a remote
+		# commit contains it. Check the exact, shared Git objects locally.
+		from review_snapshot import Originals
+		from research_state import digest
+		Invalid,Blobs = set(),{}
+		for K,Files in Inputs.items():
+			if(Files is None):
+				Invalid.add(K)
+				continue
+			for Name,Expected in Files.items():
+				Entry = self.remote.get(Name)
+				if(not Entry or Entry[0] not in ("100644","100755") or Entry!=self.local.get(Name)):
+					Invalid.add(K)
+					continue
+				Blobs.setdefault(Entry[1],[]).append((K,Expected))
+		Ids = list(Blobs)
+		Batch = review_queue.EVIDENCE[1]//review_queue.EVIDENCE[0]
+		for Start in range(0,len(Ids),Batch):
+			Raw = Originals.batch(self.root,Ids[Start:Start+Batch],review_queue.EVIDENCE)
+			for Oid,Body in Raw.items():
+				Observed = digest(Body)
+				Invalid.update(K for K,D in Blobs[Oid] if D!=Observed)
+		return Invalid
+
 	def research(self):
 		P = self.pin
 		Revs = [P["remote"],P["before"],P["merged"]]
@@ -170,23 +199,32 @@ class Snapshot:
 			return delta.source_changes(A.get("sources",{}),B.get("sources",{}),Diff)
 
 		Diff = self.commits|self.work.keys()
+		Inputs = delta.lean_inputs(Local,Root=self.root)
+		LocalInputs = {K for K,Files in Inputs.items() if Files is None or Diff.intersection(Files)}
 		Concern = sources(LocalNotes,RemoteNotes,Diff)
 		Concern.update(K for S in LocalNotes["sources"].values() if S.get("status")=="disputed" for K in S.get("depends",[]))
 		for K,R in Remote.items():
 			if(any(F["path"] not in self.remote or self.remote[F["path"]][0] not in ("100644","100755") for F in R["files"])):
 				Concern.add(K)
+		Concern.update(self.source_issues(Inputs))
 		Focus,Drift,Seeds = None,set(),set()
 		if(P["merged"]):
-			Seeds = results.changes(Before,Merged,self.delta)|sources(Old,New,self.delta)
+			def inputs(Rev, Index, Changes):
+				def originals(Names):
+					self.load([Rev],Names,Evidence=True)
+					return {N:self.cache.get((Rev,N)) for N in Names}
+				return delta.lean_changes(Index,Changes,originals,Root=self.root)
+			MergedInputs = inputs(P["merged"],Merged,self.delta)
+			Seeds = results.changes(Before,Merged,self.delta)|sources(Old,New,self.delta)|MergedInputs
 			Since = changed(self.trees[P["merged"]],self.remote)
-			Drift = results.changes(Merged,Remote,Since)|sources(New,RemoteNotes,Since)
-			Affected = set(notes.downstream(Before,Seeds))|set(notes.downstream(Merged,Seeds))|set(notes.downstream(Remote,Seeds))
+			Drift = results.changes(Merged,Remote,Since)|sources(New,RemoteNotes,Since)|inputs(P["remote"],Remote,Since)
+			Affected = set().union(*(notes.downstream(Index,Seeds,Evidence=True) for Index in (Before,Merged,Remote)))
 			All = Before|Merged|Remote
 			Focus = {K:Merged.get(K,All[K]) for K in Affected if K in All}
-		Comparison = delta.compare(Before,Merged,self.delta,sources(Old,New,self.delta)) if P["merged"] else delta.compare(
-			Remote,Local,Diff,sources(LocalNotes,RemoteNotes,Diff))
+		Comparison = delta.compare(Before,Merged,self.delta,sources(Old,New,self.delta),Lean=MergedInputs) if P["merged"] else delta.compare(
+			Remote,Local,Diff,sources(LocalNotes,RemoteNotes,Diff),Lean=LocalInputs)
 		Details = {C["id"]:C for C in Comparison if C["changed"]}
-		Rows = results.catalog(Local,Remote,Diff,Focus,Drift,Concern)
+		Rows = results.catalog(Local,Remote,Diff,Focus,Drift,Concern,Lean=LocalInputs)
 		# Aliases stay in the index for resolution, not as duplicate deliverables.
 		Rows = [R for R in Rows if not (Remote.get(R["id"]) or Local.get(R["id"]) or {}).get("aliasOf")]
 		for R in Rows:

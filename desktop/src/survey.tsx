@@ -62,6 +62,11 @@ export function CheckQueue({api}:{api:Actions}){
 	const {lean,research}=api.data
 	const now=lean?.desk_now,back=lean?.review_return,chain=now?.chain,current=lean?.current,queue=lean?.delivery
 	const proofs=back&&api.data.claims.find(c=>c.id===back.claim)?.files.filter(f=>f.role==="proof"&&f.state==="same")
+	const step=current?.progress
+	const active=step&&now?.focus===current?.claim&&now?.state==="checking"
+	const phase=step&&({sources:"整理源码",verify:"Lean 逐项核验",recheck:"复查版本与公理",evidence:"核对最终原件"})[step.phase]
+	const detailsNeeded=!active||!!now?.missing_targets?.length||!!Object.keys(now?.migrations||{}).length||
+		Object.values(now?.closure||{}).some(item=>item.issue||item.unbound||item.other?.length)
 	const replaced=Object.entries(lean?.corrections||{})
 	const [expanded,expand]=useState(false)
 	const totals=chain&&[chain.strict&&chain.strict+" 项严格核验",chain.external&&chain.external+" 项依赖外引",
@@ -82,17 +87,17 @@ export function CheckQueue({api}:{api:Actions}){
 			</div>)}
 		</section>:back&&<div className="open-question"><small>{back.verdict==="INCOMPLETE"?"待补证":"需修改"} · 审阅意见</small>　<Claim api={api} id={back.claim}/>
 			<Feedback api={api} note={back}/></div>}
-		{now&&<details className="paper-row" open={!!now.inspect||!!now.next}>
-			<summary>本次复用核对 · {api.data.reading[now.focus]?.title||now.focus}</summary>
+		{now&&<details className="paper-row" open={detailsNeeded&&(!!now.inspect||!!now.next)}>
+			<summary>{active?"查看本稿原件与前提":"本次复用核对 · "+(api.data.reading[now.focus]?.title||now.focus)}</summary>
 			{chain&&<p>本次核对{chain.total>1?"本项及 "+(chain.total-1)+" 项前提":"本项"}：{totals}。</p>}
-			{now.next&&(!queue||queue.claims[0]!==now.start||queue.state!==now.state)&&<p>{now.next}{now.missing_targets?.length?"："+now.missing_targets.join("、"):""}</p>}
+			{now.next&&(!active||now.missing_targets?.length)&&(!queue||queue.claims[0]!==now.start||queue.state!==now.state)&&<p>{now.next}{now.missing_targets?.length?"："+now.missing_targets.join("、"):""}</p>}
 			{Object.entries(now.migrations||{}).map(([key,to])=><p key={key}>
 				<Claim api={api} id={key}/> 的后继版本：<Claim api={api} id={to}/>。请逐项核对引用。</p>)}
 			<small>与登记版本一致的原件数 / 应有原件数。复核只覆盖各命题所列的范围。</small>
 			{Object.entries(now.closure).map(([k,item])=>{
 				const row=api.data.claims.find(c=>c.id===k)
 				return <div key={k} className="co-proof">
-					<div className="bar"><Claim api={api} id={k}/><small>{row?.check?.label||"缺少命题"}　{item.unbound?item.unbound+" 份未绑定":item.files!==undefined&&item.same+" / "+item.files}</small></div>
+					<div className="bar"><Claim api={api} id={k}/><small>{row?.check?.label||"缺少命题"}　{item.unbound?item.unbound+" 份未绑定":item.localSources?(item.localSources.total-item.localSources.unavailable)+" / "+item.localSources.total+" 份源码":item.files!==undefined&&item.same+" / "+item.files}</small></div>
 					{item.issue&&<p>{item.issue}</p>}
 					{item.other?.map(f=><details key={f.path} className="proof-path">
 						<summary>{roles[f.role]} · {stateNames[f.state]} · 查看路径</summary><code>{f.path}</code>
@@ -103,7 +108,12 @@ export function CheckQueue({api}:{api:Actions}){
 		</details>}
 		{!!research?.affected.length&&<div className="gap">所用来源有争议，暂停引用以下结果，待复核原文和下游论证。<Attached api={api} ids={research.affected}/></div>}
 		{current&&<div className="paper-row">
-			{current.status==="planned"?"已列出核验目标":current.status==="checking"?"等待核验结果":"核验未完成"}　<Claim api={api} id={current.claim}/>
+			{current.status==="planned"?"已列出核验目标":current.status==="checking"?(phase||"等待核验结果"):"核验未完成"}　<Claim api={api} id={current.claim}/>
+			{step&&<div className="run-progress" role="status">
+				<progress aria-label={phase} value={step.done} max={step.total}/>
+				<span>{step.phase==="verify"&&step.done<step.total?"正在核验第 "+(step.done+1)+" 项，共 "+step.total+" 项":
+					step.phase==="recheck"?"已复查 "+step.done+" / "+step.total+" 项":step.total+" 项"}</span>
+			</div>}
 			{!!current.attention?.length&&<details className="citation-notice">
 				<summary>正文中值得对照的表述 · {current.attention.length} 处</summary>
 				{current.attention.map((f,i)=><p key={i}>第 {f.line} 行 · {f.question}</p>)}

@@ -161,8 +161,7 @@ for the source now selected by this working tree.
 
 ## Reading the result
 
-`run-manifest.json` is the latest report. Its immutable per-run copy and full
-stdout/stderr are under `lean-verification-runs/<run-id>/`. The output JSON
+Standalone checks retain the latest `run-manifest.json` and the per-run copy under `lean-verification-runs/<run-id>/`. For an isolated batch, use the `manifest` path returned for each target in `development-result.json`. A fresh isolated target stores the complete v2 file once in the run directory; its small `run-index.json` binds the run ID and exact file digest. Keep both with the logs. Existing two-copy runs keep their original paths and checks. The output JSON
 schema is `scripts/run_manifest.schema.json`. The existing
 `assets/verification_output.schema.json` entry contains the identical v2 schema.
 The unchanged legacy human audit schema is identifiable as
@@ -204,6 +203,10 @@ closure. The preserved per-run report must agree with the consumed report.
 Reports predating these receipts require a new run; their original bytes need
 not be modified. Add `--replay --output /path/to/new-evidence` to
 `lean_evidence.py` for an actual new Lean check of the recorded target version.
+
+For each imported module, a new receipt also binds the presence and contents
+of `.ir` and `.ir.sig`. Changing only the signature invalidates the saved build.
+This execution check is separate from the semantic identity of a statement.
 
 Before accepting a saved receipt, the checker also invokes the recorded Lean
 runtime with `--deps` to resolve every inventoried module in the current search

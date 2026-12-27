@@ -79,7 +79,61 @@ def change_tags(A, B, Paths):
 	return Tags
 
 
-def compare(Old, New, Paths=(), Sources=()):
+def lean_inputs(Index, *, Root=None, Load=None):
+	"""Reverse the immutable source manifests once per paper, never scan Lean trees."""
+	from reading_materials import local
+	from result_record import source_locations
+	import json
+	import research_state as state
+	Groups = defaultdict(dict)
+	for K,R in Index.items():
+		if(R.get("formal")):
+			for F in R["files"]:
+				if(F["role"]=="build" and F["path"].endswith("LEAN.json") and F.get("sha256")):
+					Groups[F["path"]][K] = F["sha256"]
+	Inputs,Pending,Sheets = {},{},{}
+	def project(Name, Raw):
+		Digest = state.digest(Raw)
+		Keys = Groups[Name]
+		if(any(Value!=Digest for Value in Keys.values())):
+			return False
+		try:
+			Sheets[Name] = json.loads(Raw)
+		except (ValueError,KeyError,TypeError,AttributeError):
+			Inputs.update(dict.fromkeys(Keys))
+		return True
+	for Name,Keys in Groups.items():
+		if(Root is not None):
+			# A local copy can save a transfer only if its bytes match the
+			# seal named by the commit. Approval still reads the commit itself.
+			File = local(Root,Name)
+			if(File.is_file() and File.stat().st_size<=8_000_000 and project(Name,File.read_bytes())):
+				continue
+		Pending[Name] = Keys
+	Bodies = Load(sorted(Pending)) if Load and Pending else {}
+	for Name,Keys in Pending.items():
+		if(Name not in Bodies or not Bodies[Name] or not project(Name,Bodies[Name])):
+			Inputs.update(dict.fromkeys(Keys))
+	for Name,Packet in Sheets.items():
+		if(not isinstance(Packet,dict) or Packet.get("review_index")!=3):
+			continue
+		for Key in Groups[Name]:
+			try:
+				Inputs[Key] = {N:D for _,N,D in source_locations(Index[Key],Packet,Index,Sheet=lambda F:Sheets[F["path"]])}
+			except (ValueError,KeyError,TypeError,AttributeError):
+				Inputs[Key] = None
+	return Inputs
+
+
+def lean_changes(Index, Paths, Load=None, *, Root=None):
+	Changed = {N for N in Paths if N.endswith(".lean")}
+	if(not Changed):
+		return set()
+	Inputs = lean_inputs(Index,Root=Root,Load=Load)
+	return {K for K,Names in Inputs.items() if Names is None or Changed.intersection(Names)}
+
+
+def compare(Old, New, Paths=(), Sources=(), *, Lean=()):
 	"""Preserve withdrawn and removed endpoints. Traverse both sides of a changed edge."""
 	Parents = defaultdict(set)
 	Direct,Notices,Changed = {},defaultdict(set),set(Sources)
@@ -93,6 +147,8 @@ def compare(Old, New, Paths=(), Sources=()):
 	for K in Old.keys()|New.keys():
 		A,B = Old.get(K),New.get(K)
 		Tags = change_tags(A,B,Paths)
+		if(K in Lean and "Lean 依据" not in Tags):
+			Tags.append("Lean 依据")
 		if(K in Changed and "引用" not in Tags):
 			Tags.append("引用")
 		for _,Prior in corrections(A or {})^corrections(B or {}):

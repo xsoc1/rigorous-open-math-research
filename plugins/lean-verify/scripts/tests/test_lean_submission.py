@@ -364,9 +364,38 @@ class SubmissionTests(unittest.TestCase):
 		self.assertNotIn(str(self.Root),json.dumps(Evidence))
 		with patch.dict(F,source_sha256="wrong"),self.assertRaises(ValueError):
 			link()
+		with patch.dict(T["artifacts"]["Old"],ir=["body","sig"]),self.assertRaisesRegex(ValueError,"IR artifacts"):
+			link()
+		(self.Root/"run-index.json").write_text('{"run_id":"other"}')
+		self.assertEqual(link()["origin"],"sealed-build")
 		Manifest.write_text("{}")
 		with self.assertRaises(ValueError):
 			link()
+		Manifest = Lib.parent/"run-manifest.json"
+		Manifest.write_text(json.dumps(dict(run_id="before",target=dict(module="Old",declaration="bound",
+			file="Old.lean"),input_hashes={"Old.lean":"p"},evidence=dict(isolated_run=True,compiled_artifacts={Pathname:"object"}))))
+		F["manifest_sha256"] = gate.hash_bytes(Manifest.read_bytes())
+		with self.assertRaises(ValueError):
+			link()
+		def update():
+			F["manifest_sha256"] = gate.hash_bytes(Manifest.read_bytes())
+			(self.Root/"run-index.json").write_text(json.dumps(dict(schema="lean-isolated-run/v1",
+				run_id="before",manifest_sha256=F["manifest_sha256"])))
+		update()
+		self.assertEqual(link()["origin"],"sealed-build")
+		Run = json.loads(Manifest.read_bytes())
+		for Sig in (None,"signature"):
+			Compiled = Run["evidence"]["compiled_artifacts"]
+			Compiled[str(Lib/"Old.ir")] = "body"
+			if(Sig):
+				Compiled[str(Lib/"Old.ir.sig")] = Sig
+			Manifest.write_text(json.dumps(Run))
+			update()
+			Loaded = T["artifacts"]["Old"]
+			with patch.dict(Loaded,ir=["body",Sig]):
+				self.assertEqual(link()["origin"],"sealed-build")
+			with patch.dict(Loaded,ir=["body","different"]),self.assertRaisesRegex(ValueError,"IR artifacts"):
+				link()
 
 	def test_unsigned_approval_file_does_not_count(self):
 		(self.Root / "stage/report.json").write_text('{"verdict":"APPROVED"}')

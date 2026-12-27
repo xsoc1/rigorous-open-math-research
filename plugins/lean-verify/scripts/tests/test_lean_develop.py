@@ -36,6 +36,41 @@ class DevelopControls(unittest.TestCase):
 	def tearDown(self):
 		self.Temp.cleanup()
 
+	def test_formal_review_binds_the_external_ir_pair_including_absence(self):
+		from lean_develop import batch_evidence_snapshot, evidence_paths
+		from verify_lean_project import changed_imports, module_artifacts
+		Base = self.Base / "Dependency.olean"
+		Ir, Signature = Base.with_suffix(".ir"), Base.with_suffix(".ir.sig")
+		Base.write_bytes(b"module")
+		Ir.write_bytes(b"body")
+		Modules = [{"module":"Dependency", "olean":str(Base)}]
+		Target = {"module":"Root", "imported_modules":Modules}
+		def bind():
+			Target["import_artifacts"], Missing = module_artifacts(Modules)
+			self.assertFalse(Missing)
+			self.assertEqual(changed_imports(Target), [])
+		bind()
+		Paths = set()
+		Own = self.Output / "Own.olean"
+		evidence_paths({"target":Target,"evidence":{"compiled_artifacts":{str(Own):"local"}}}, Paths)
+		self.assertTrue({Ir,Signature,Own.with_suffix(".ir.sig")} <= Paths)
+		BaseEpoch = batch_evidence_snapshot([],Paths=Paths)
+		Own.with_suffix(".ir.sig").write_bytes(b"unexpected")
+		self.assertNotEqual(BaseEpoch,batch_evidence_snapshot([],Paths=Paths))
+		Signature.write_bytes(b"sig-a")
+		self.assertEqual(changed_imports(Target), ["Dependency"])
+		bind()
+		Before = batch_evidence_snapshot([], Paths=Paths)
+		Stamp = Signature.stat().st_mtime_ns
+		Signature.write_bytes(b"sig-b")
+		os.utime(Signature, ns=(Stamp,Stamp))
+		self.assertNotEqual(Before, batch_evidence_snapshot([], Paths=Paths))
+		self.assertEqual(changed_imports(Target), ["Dependency"])
+		Signature.write_bytes(b"sig-a")
+		self.assertFalse(changed_imports(Target))
+		Ir.unlink()
+		self.assertTrue(changed_imports(Target))
+
 	def targets(self, Items):
 		PathValue = self.Root / "targets.json"
 		write_json(PathValue, {"targets": Items})
@@ -646,7 +681,8 @@ class ArtifactBindingWindowControls(unittest.TestCase):
 	def test_absent_companion_appearance_is_bound(self):
 		Window = self.Window()
 		Parts = Window.parts(self.File)
-		self.assertEqual([Row['sha256'] for Row in Parts[1:]], [None, None, None])
+		self.assertEqual([Row['sha256'] for Row in Parts[1:]], [None, None, None, None])
+		self.assertEqual(Parts[-1]['path'], str(self.File.with_suffix(".ir.sig")))
 		Path(str(self.File) + '.server').write_bytes(b'new companion')
 		with self.assertRaisesRegex(ValueError, 'companion presence changed'):
 			Window.finish()
@@ -658,6 +694,13 @@ class ArtifactBindingWindowControls(unittest.TestCase):
 		self.assertIsNotNone(Window.parts(self.File)[2]['sha256'])
 		Companion.unlink()
 		with self.assertRaisesRegex(ValueError, 'bytes or companion presence changed'):
+			Window.finish()
+
+	def test_split_signature_appearing_during_an_artifact_window_invalidates_it(self):
+		Window = self.Window()
+		Window.parts(self.File)
+		self.File.with_suffix(".ir.sig").write_bytes(b'split signature')
+		with self.assertRaisesRegex(ValueError, 'companion presence changed'):
 			Window.finish()
 
 	def test_path_redirect_is_independently_rechecked(self):

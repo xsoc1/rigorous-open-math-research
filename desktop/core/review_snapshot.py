@@ -34,16 +34,17 @@ class Originals:
 				Remote.append((Rev,Name))
 		Files = queue.blobs(self.config,Remote,Limits=Limits) if Remote else {}
 		if(Local):
-			Bodies = self.batch(list(dict.fromkeys(Local.values())),Limits)
+			Bodies = self.batch(self.root,list(dict.fromkeys(Local.values())),Limits)
 			Files.update({Key:Bodies[Oid] for Key,Oid in Local.items()})
 		ensure(sum(map(len,Files.values()))<=Limits[1],"原件总量超限，请分批核对")
 		return Files
 
-	def batch(self, Oids, Limits):
+	@staticmethod
+	def batch(Root, Oids, Limits):
 		ensure(len(Oids)<=480 and all(re.fullmatch("[0-9a-f]{40}",O) for O in Oids),"原件过多或对象编号无效")
 		Ids = ("\n".join(Oids)+"\n").encode()
 		def run(Mode):
-			return versions.git_bytes(self.root,"--no-replace-objects","cat-file",Mode,Input=Ids)
+			return versions.git_bytes(Root,"--no-replace-objects","cat-file",Mode,Input=Ids)
 		Headers = run("--batch-check").splitlines()
 		ensure(len(Headers)==len(Oids),"本地提交缺少原件")
 		Sizes = []
@@ -92,7 +93,8 @@ def status(Root, Config, Request, Tasks=None):
 	Book = {}
 	Index,Before,Data = queue.index(Config,dict(head=Head,base=Old),Trees,Book,Reader=Reader)
 	Paths = integration.changed(Trees[Old],Trees[Head])
-	Rows = delta.compare(Before,Index,Paths,delta.source_changes(Book[Old],Book[Head],Paths))
+	Lean = queue.lean_changes(Config,Index,Head,Paths,Reader,Root=Root)
+	Rows = delta.compare(Before,Index,Paths,delta.source_changes(Book[Old],Book[Head],Paths),Lean=Lean)
 	Selected = [C["id"] for C in Rows if C["changed"] and C["id"] in Index
 		and Index[C["id"]]["kind"] in review.review_evidence.DELIVERABLE]
 	Results = checks(Reader,Head,Index,Data,Selected,Tasks) if Selected else []
@@ -122,7 +124,26 @@ def checks(Reader, Head, Index, Data, Selected, Tasks=None):
 				Names.add(Name)
 	Names.update(review.results.unlisted_targets([Index[K] for K in Seen if K in Index], Reader.trees[Head]))
 	Files = {Name:Raw for (Rev,Name),Raw in Data.items() if Rev==Head}
-	Files.update({K[1]:V for K,V in Reader.read([(Head,N) for N in sorted(Names) if N not in Files],Limits=queue.EVIDENCE).items()})
+	Remaining = queue.EVIDENCE[1]-sum(map(len,Files.values()))
+	ensure(Remaining>0,"提交原件过大，请分批核对")
+	Files.update({K[1]:V for K,V in Reader.read([(Head,N) for N in sorted(Names) if N not in Files],
+		Limits=(queue.EVIDENCE[0],Remaining)).items()})
+	# A PR can register only a lemma. Fetch the attested project imports from that
+	# same tree, not the current checkout or every sibling proof in the paper.
+	Extra = set()
+	for Key in Seen:
+		try:
+			Pinned = review.results.pinned_files(Index,[Key],Files.get)
+			Extra.update(N for N in Pinned if N not in Files and review.attachment(N) in Reader.trees[Head])
+		except (ValueError,KeyError,TypeError,AttributeError):
+			# The ordinary row check below will mark this seal stale. Keep
+			# independent proofs in the same PR available for examination.
+			continue
+	if(Extra):
+		Remaining = queue.EVIDENCE[1]-sum(map(len,Files.values()))
+		ensure(Remaining>0,"提交原件过大，请分批核对")
+		Loaded = Reader.read([(Head,N) for N in sorted(Extra)],Limits=(queue.EVIDENCE[0],Remaining))
+		Files.update({K[1]:V for K,V in Loaded.items()})
 	with tempfile.TemporaryDirectory() as Temp:
 		Folder = Path(Temp)
 		for Name,Raw in Files.items():

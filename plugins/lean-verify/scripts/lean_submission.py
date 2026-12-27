@@ -11,7 +11,7 @@ import re
 import sys
 import tempfile
 
-from lean_evidence import current_module_resolution, recheck_manifest, require
+from lean_evidence import check_run_index, current_module_resolution, recheck_manifest, require
 from lean_runtime import hash_bytes, workflow_scripts
 from verify_lean_project import ALLOWED_AXIOMS
 
@@ -57,7 +57,7 @@ def checked_target(PathName, IsCitation, Trace=None, Scopes=None):
 	Receipt = dict(declaration=Name, manifest_sha256=Check["manifest_sha256"],
 		contract=Run["evidence"].get("contract"),
 		run_id=Run["run_id"], machine_verification_passed=Run["machine_verification_passed"],
-		input_snapshot_sha256=Run["evidence"]["snapshot_sha256"], file=Target["file"],
+		input_snapshot_sha256=Run["evidence"]["snapshot_sha256"], file=Path(Target["file"]).as_posix(),
 		source_sha256=Run["input_hashes"][Target["file"]], environment_sha256=Target["environment_sha256"],
 		expected_type=Target["expected_type"], exact_root_passed=Check["exact_root_passed"],
 		external_axioms=sorted(Extra), semantic_sha256=Target["semantic_sha256"])
@@ -122,7 +122,8 @@ def catalogue(Project, Plan, Wire):
 
 def import_link(Project, Target, Trace, Root, Evidence=None, Stops=()):
 	"""Prove proof-term use AND identify the compiled module, even for a prior LEAN_PATH build."""
-	Name,Source = Root["declaration"],Root["file"]
+	Name = Root["declaration"]
+	Source = str(Path(Root["file"].replace("\\","/")))
 	Here = Trace[Target]
 	Parents,Queue = {Target:None},[Target]
 	for N in Queue:
@@ -152,26 +153,36 @@ def import_link(Project, Target, Trace, Root, Evidence=None, Stops=()):
 		Lib = Pathname.parents[len(Path(Source).parts)-1]
 		require(Lib.name=="lib" and Lib.parent.name==Root["run_id"] and Lib.parent.parent.name=="lean-verification-runs",Message)
 		Manifest = Lib.parents[2]/"run-manifest.json"
-		require(Manifest.resolve().is_relative_to(Project) and Manifest.is_file(),Message)
-		Raw = Manifest.read_bytes()
-		require(hash_bytes(Raw)==Root["manifest_sha256"],Message)
+		if(Manifest.is_file()):
+			require(Manifest.resolve().is_relative_to(Project),Message)
+			Raw = Manifest.read_bytes()
+			Indexed = hash_bytes(Raw)!=Root["manifest_sha256"]
+		else:
+			Indexed = True
+		if(Indexed):
+			Manifest = Lib.parent/"run-manifest.json"
+			require(Manifest.resolve().is_relative_to(Project) and Manifest.is_file(),Message)
+			check_run_index(Lib.parent,Root["manifest_sha256"])
+			Raw = Manifest.read_bytes()
+			require(hash_bytes(Raw)==Root["manifest_sha256"],Message)
 		Run = json.loads(Raw)
+		require(Indexed==(Run["evidence"].get("isolated_run") is True),Message)
 		require(Run["run_id"]==Root["run_id"] and Run["target"]["module"]==Module and
 			Run["target"]["declaration"]==Name and Run["target"]["file"]==Source and
 			Run["input_hashes"].get(Source)==Root["source_sha256"] and
 			Run["evidence"]["compiled_artifacts"].get(str(Pathname))==Digest,Message)
 		How = "sealed-build"
+	Outputs = Here["compiled"] if How=="same-build" else Run["evidence"]["compiled_artifacts"]
+	require(Artifact.get("ir",[None,None])==[Outputs.get(str(Pathname.with_suffix(S))) for S in (".ir",".ir.sig")],
+		f"{Name}: IR artifacts do not match the recorded build")
 	if(Evidence is not None):
 		# Expose only the verified slice, never the machine's library paths or full dependency graph.
 		Chain = [Name]
 		while(Parents[Chain[-1]] is not None):
 			Chain.append(Parents[Chain[-1]])
-		if(How=="same-build"):
-			Inputs,Outputs = Here["inputs"],Here["compiled"]
-		else:
-			Inputs,Outputs = Run["input_hashes"],Run["evidence"]["compiled_artifacts"]
+		Inputs = Here["inputs"] if How=="same-build" else Run["input_hashes"]
 		Evidence.update(module=Module,origin=How,proof_use=list(reversed(Chain)),
-			source=Source,source_sha256=Inputs[Source],compiled_olean_sha256=Outputs[str(Pathname)],
+			source=Path(Source).as_posix(),source_sha256=Inputs[Source],compiled_olean_sha256=Outputs[str(Pathname)],
 			loaded_olean_sha256=Digest,prior_run_id=Root["run_id"],prior_manifest_sha256=Root["manifest_sha256"])
 	return dict(module=Module,olean_sha256=Digest,origin=How,
 		use="direct" if Name in Here["bodies"][Target] else "via-proof")
@@ -203,7 +214,7 @@ def source_index(Wire, Root, Rows, Row, Evidence, Include, Staged):
 			Compiled = Evidence["compiled"].get(str(Path(Artifact["path"])))
 			if(Compiled):
 				Info["compiled_olean_sha256"] = Compiled
-		Modules[Name] = Info
+		Modules[Path(Name).as_posix()] = Info
 
 	# An indirect import is an input to this compilation, not another submitted
 	# assertion. Attach only already registered, reviewed sources of the same version.
@@ -259,7 +270,7 @@ def part_inputs(Wire, Data, Goal, Roots, Trace):
 
 def module_inputs(Fact, Run):
 	"""Freeze only project modules actually built and loaded for this declaration."""
-	Files = {Fact["file"]:Fact["source_sha256"]}
+	Files = {Fact["file"].replace("\\","/"):Fact["source_sha256"]}
 	for Pathname,Digest in Run["inputs"].items():
 		if(not Pathname.endswith(".lean")):
 			continue
@@ -269,7 +280,8 @@ def module_inputs(Fact, Run):
 			require(Run["modules"].get(Module)==Artifact["path"] and
 				Run["compiled"][str(Path(Artifact["path"]))]==Artifact["sha256"],
 				Fact["declaration"]+": unresolved compiled module "+Module)
-			Files[Pathname] = Digest
+			Key = Pathname.replace("\\","/")
+			require(Files.setdefault(Key,Digest)==Digest,"conflicting source versions: "+Key)
 	return Files
 
 
@@ -340,7 +352,7 @@ def link_premises(Project, Plan, Goal, Roots, Trace, Include, Staged):
 			if(PerRoot):
 				Link["proof_use"] = Builds[K]["proof_use"]
 				Inputs = Consumer["source_inputs"]
-				require(Inputs.setdefault(Fact["file"],Fact["source_sha256"])==Fact["source_sha256"],
+				require(Inputs.setdefault(Fact["file"].replace("\\","/"),Fact["source_sha256"])==Fact["source_sha256"],
 					K+": conflicting versions of one imported module")
 			Used[K] = dict(Reference,**Link)
 		return Used,Builds

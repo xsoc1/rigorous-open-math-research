@@ -15,7 +15,7 @@ from unittest.mock import patch
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 from lean_develop import TYPE_PRINT_OPTIONS, DevelopSession, make_parser, start_verification, verification_status, verify_targets
-from lean_evidence import recheck_manifest
+from lean_evidence import recheck_manifest, replay_manifest
 from lean_feedback import ProtocolFailure
 from lean_runtime import LeanRuntime, background_options, full_output, sha256_file, write_json
 from verify_lean_project import verify_project
@@ -143,7 +143,7 @@ class RealDevelopControls(unittest.TestCase):
 		(Root/"Main.lean").write_text("import Parent\ntheorem Generic.result (n : Nat) : n + 0 = n := Parent.add n\n")
 		(Root/"Parent.lean").write_text("import BaseTerm\ntheorem Parent.add (n : Nat) : n + 0 = n := BaseTerm.add n\n")
 		Leaf = Root/"BaseTerm.lean"
-		Leaf.write_text("theorem BaseTerm.add (n : Nat) : n + 0 = n := Nat.add_zero n\n")
+		Leaf.write_text("import Init\ntheorem BaseTerm.add (n : Nat) : n + 0 = n := Nat.add_zero n\n")
 		Probe = Root/"research/work/local/Scratch.lean"
 		Probe.parent.mkdir(parents=True)
 		def while_checking(Args):
@@ -154,6 +154,23 @@ class RealDevelopControls(unittest.TestCase):
 		self.assertTrue(Result["exact_root_passed"],Result)
 		self.assertEqual(set(Result["isolated"]["sources"]),{"Main.lean","Parent.lean","BaseTerm.lean","lean-toolchain"})
 		Manifest = Result["targets"][0]["manifest"]
+		Directory = Output / "targets" / Result["targets"][0]["id"]
+		self.assertEqual(list(Directory.rglob("run-manifest.json")), [Path(Manifest)])
+		Index = Directory / "run-index.json"
+		Previous = Index.read_bytes()
+		self.assertEqual(json.loads(Previous)["manifest_sha256"], Result["targets"][0]["manifest_sha256"])
+		Index.write_bytes(b"{}")
+		self.assertFalse(recheck_manifest(Manifest)["exact_root_passed"])
+		Index.write_bytes(Previous)
+		self.assertTrue(recheck_manifest(Manifest)["exact_root_passed"])
+		Shadow = Root/"Init.lean"
+		Shadow.write_text("-- unexpected local provider\n")
+		Changed = recheck_manifest(Manifest)
+		self.assertFalse(Changed["exact_root_passed"])
+		self.assertTrue(any("Init.lean" in Note for Note in Changed["reasons"]))
+		with self.assertRaisesRegex(ValueError,"Init.lean"):
+			replay_manifest(Manifest, Output.parent/"shadow-replay")
+		Shadow.unlink()
 		Leaf.write_text(Leaf.read_text()+"-- edited after verification\n")
 		Stale = recheck_manifest(Manifest)
 		self.assertFalse(Stale["exact_root_passed"])

@@ -82,6 +82,8 @@ class MergeTests(unittest.TestCase):
 			self.plan()
 		with self.assertRaises(ValueError):
 			self.plan(Job=dict(pr=review_queue.pull(self.Config,self.Item),report=dict(verdict="CHANGES_REQUIRED")))
+		with self.assertRaises(ValueError):
+			self.plan(Job=dict(pr=review_queue.pull(self.Config,self.Item),unchanged=True))
 		with patch.dict(self.Diff,behind_by=1),self.assertRaises(ValueError):
 			self.plan()
 

@@ -96,6 +96,42 @@ class HandoffTests(unittest.TestCase):
 		self.assertIsNone(Older["before"])
 		self.assertEqual(Older["entries"][0]["verdict"], "draft")
 
+	def test_recent_import_comes_from_the_recorded_version_without_extending_the_proof(self):
+		self.Proof.write_text("import Mathlib\n")
+		command("record",*self.Project,Data=self.Note)
+		Next = self.Root/"Next.lean"
+		Next.write_text("-- import Ignore\npublic import proof\n")
+		command("record",*self.Project,Data=dict(self.Note,base=1,id="second",evidence=["Next.lean"]))
+		OK = command("brief",*self.Project)
+		self.assertEqual(OK["entries"][0]["imports"][0]["state"],"same")
+		self.Proof.write_text("import New\n")
+		Delta = command("brief",*self.Project,"--compact")
+		self.assertEqual(Delta["entries"][0]["imports"][0]["state"],"changed")
+		self.Proof.unlink()
+		for Flags in ([],["--compact"]):
+			Check = command("brief",*self.Project,*Flags)
+			self.assertIn("proof.lean",str(Check["warnings"]))
+			self.assertEqual(Check["entries"][0]["files"],{"Next.lean":"same"})
+			self.assertEqual(Check["entries"][0]["verdict"],"draft")
+			self.assertEqual(Check["entries"][0]["imports"][0]["state"],"unavailable")
+
+	def test_active_stage_is_only_a_local_counter(self):
+		Args = self.lean_fixture()
+		command(*Args)
+		File = self.Root/"state/lean-progress.json"
+		Data = json.loads(File.read_bytes())
+		Run = "b"*32
+		Data["current"].update(status="checking",run=Run)
+		File.write_text(json.dumps(Data))
+		Log = self.Root/".research-state/verification"/(Run+".log")
+		Log.parent.mkdir(parents=True,exist_ok=True)
+		Log.write_bytes(b"lean-progress/v1 verify 0 1\nlean-progress/v1 recheck 1 1\nlean-progress/v1 wrong 0 1\n")
+		Current = command("brief", *self.Project, "--compact")["lean"]["current"]
+		self.assertEqual(Current["progress"],dict(phase="recheck",done=1,total=1))
+		self.assertEqual(Current["status"],"checking")
+		Log.write_bytes(b"lean-progress/v1 evidence 2 1\n")
+		self.assertNotIn("progress",command("brief",*self.Project)["lean"]["current"])
+
 	def lean_fixture(self):
 		self.Targets = self.Root / "roots.json"
 		self.Targets.write_text(json.dumps({"targets":[dict(id="root",file="Main.lean",
@@ -387,6 +423,7 @@ class HandoffTests(unittest.TestCase):
 		Bad = command(*Args,Failure=True)["lean"]
 		self.assertEqual(Bad["status"],"incomplete")
 		Failure = json.loads(Path(Bad["log"]).read_bytes())
+		self.assertIn("lean-progress/v1 verify 0 1",Path(Bad["diagnostics"]).read_text(encoding="utf8"))
 		self.assertEqual(Failure["targets"][0]["machine"]["status"],"passed")
 		self.assertFalse(Failure["targets"][0]["exact_root_passed"])
 		self.assertIn("pending",command(*Args,"--claim","second",Failure=True)["error"])

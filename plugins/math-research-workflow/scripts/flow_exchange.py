@@ -167,17 +167,23 @@ def proposal(View, Records, Files):
 	with tempfile.TemporaryDirectory() as Tmp:
 		Folder = Path(Tmp)
 		# Recheck all proof materials in isolation. Never open a checkout-selected script.
+		def stage(Name, Digest):
+			Name = material_path(Name)
+			Dest = local(Folder,Name)
+			if(Dest.is_file()):
+				return
+			Body = Files.get(Name)
+			if(Body is None):
+				Body = review.read(local(Root,Name),MAX_FILE)
+			ensure(state.digest(Body)==Digest,"申报原件版本不同："+Name)
+			Dest.parent.mkdir(parents=True,exist_ok=True)
+			review.fresh_file(Dest,Body)
 		for K in Used:
 			for F in Index[K]["files"]:
-				Name = material_path(F["path"])
-				Dest = local(Folder,Name)
-				if(Dest.is_file()):
-					continue
-				Body = Files.get(Name)
-				if(Body is None):
-					Body = review.read(local(Root,Name),MAX_FILE)
-				Dest.parent.mkdir(parents=True,exist_ok=True)
-				review.fresh_file(Dest,Body)
+				stage(F["path"],F["sha256"])
+		# A helper module need not be registered as a mathematical premise.
+		for Name,Digest in records.pinned_files(Index,Used,lambda N:review.read(local(Folder,N),MAX_FILE)).items():
+			stage(Name,Digest)
 		IndexFile = local(Folder,notes.INDEX)
 		IndexFile.parent.mkdir(parents=True,exist_ok=True)
 		review.fresh_file(IndexFile,state.json_bytes(Book))
@@ -423,6 +429,18 @@ def registration(View, Pathname, Key, As=None):
 		Raw = review.read(local(Folder,Name))
 		Blobs[Dest] = Raw
 		Files.append(dict(role=F["role"],path=Dest,locator=F["locator"],sha256=state.digest(Raw)))
+	# Carry reviewed helpers that were staged but not attached to the draft as
+	# independent entries. Never relocate the originals of another claim.
+	if(Packet.get("review_index")==3):
+		Owned = records.source_files(Packet)
+		for N,Dest,Digest in records.source_locations(Row,Packet,View.rows):
+			if(N not in Owned or Dest in Blobs):
+				continue
+			ensure(Dest.startswith(Base),"辅助模块不在本稿目录："+N)
+			Raw = review.read(local(Folder,"material/"+N),MAX_FILE)
+			ensure(state.digest(Raw)==Digest,"缺少本版辅助源码："+N)
+			Blobs[material_path(Dest)] = Raw
+			Files.append(dict(path=Dest,role="lean",locator=N,sha256=Digest))
 	Brief = [F for F in Files if F["path"].endswith("/brief.json") and F["role"]=="build"]
 	ensure(len(Brief)==1 and Brief[0]["sha256"]==Packet["files"][Brief[0]["path"].split("/material/",1)[1]],"事实清单与送审版本不符")
 	for Name,Title,Digest in records.review_sources(Packet):

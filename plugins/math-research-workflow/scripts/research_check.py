@@ -165,7 +165,8 @@ def inspect(Root, Base):
 			for K,Item in Data[Group].items():
 				notes.validate(Root,Group,Item,Keys,CheckFiles=not Base or Item.get("path") in Paths or Item!=Before[Group].get(K))
 		Sources = delta.source_changes(Before["sources"],Data["sources"],Paths)
-		Changes = delta.compare(Old,Rows,Paths,Sources)
+		Lean = delta.lean_changes(Rows,Paths,Root=Root) if Base else set()
+		Changes = delta.compare(Old,Rows,Paths,Sources,Lean=Lean)
 		Report["changes"] = [C for C in Changes if C["changed"]]
 		Report["review"] = [C["id"] for C in Report["changes"] if C["eligible"]]
 		Report["downstream"] = [C["id"] for C in Report["changes"] if C["causes"]]

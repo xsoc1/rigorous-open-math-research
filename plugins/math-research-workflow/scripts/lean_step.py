@@ -2,6 +2,7 @@
 from collections import Counter
 import json
 from pathlib import Path
+import re
 import subprocess
 import sys
 import uuid
@@ -19,6 +20,27 @@ def progress(Root):
 	return Pathname, Raw, Data
 
 
+def live_progress(Root, Current):
+	"""Read bounded local counters only. Never follow an output path from project data."""
+	Run = Current.get("run")
+	if(Current.get("status")!="checking" or not isinstance(Run,str) or not re.fullmatch("[0-9a-f]{32}",Run)):
+		return None
+	try:
+		Trace = local(Root,".research-state/verification/"+Run+".log")
+		if(not Trace.is_file()):
+			return None
+		with Trace.open("rb") as Stream:
+			Stream.seek(max(0,Trace.stat().st_size-2048))
+			Lines = Stream.read(2048).split(b"\n")[:-1]
+		for Line in reversed(Lines):
+			Match = re.fullmatch(rb"lean-progress/v1 (sources|verify|recheck|evidence) (\d{1,8}) (\d{1,8})",Line.rstrip(b"\r"))
+			if(Match and int(Match[2])<=int(Match[3])==Current.get("count")):
+				return dict(phase=Match[1].decode(),done=int(Match[2]),total=int(Match[3]))
+	except (OSError,ValueError):
+		return None
+	return None
+
+
 def desk_now(Root, Rows, Focus, Checked, Steps):
 	"""Check the whole registered chain; bound only the number of details shown."""
 	import result_record
@@ -28,8 +50,11 @@ def desk_now(Root, Rows, Focus, Checked, Steps):
 	Target = Index[Focus]
 	Keys = list(dict.fromkeys([Focus,*Target["needs"],*Target["closure"]]))
 	def failures(Row):
-		return [dict(role=F["role"],state=F["state"],path=F["path"]) for F in Row["files"]
-			if F["state"] not in ("same","unbound")]
+		Found = {F["path"]:dict(role=F["role"],state=F["state"],path=F["path"]) for F in Row["files"]
+			if F["state"] not in ("same","unbound")}
+		for P in Row["check"].get("localSources",{}).get("problems",[]):
+			Found[P["path"]] = dict(role="lean",path=P["path"],state=P["state"])
+		return list(Found.values())
 	def blocked(Row):
 		return (failures(Row) or Row.get("gap") or Row["check"].get("appendix",{}).get("missing")
 			or Row["check"]["code"] not in ("strict","external") or Row["issues"])
@@ -61,6 +86,8 @@ def desk_now(Root, Rows, Focus, Checked, Steps):
 		if(Info.get("tier") and Info["tier"]!="lean"):
 			Item["tier"] = Info["tier"]
 		Problems = failures(R)
+		if(Sources:=Info.get("localSources")):
+			Item["localSources"] = dict(total=Sources["total"],unavailable=len(Sources["problems"]))
 		if(Problems):
 			Item["other"] = Problems[:3]
 			if(len(Problems)>3):
@@ -94,7 +121,7 @@ def busy(Data):
 	return Work
 
 
-def brief(Root, Entries=(), *, Claim=None, Main=(), Checked=None, Rows=None, Cache=None):
+def brief(Root, Entries=(), *, Claim=None, Suggested=None, Main=(), Checked=None, Rows=None, Cache=None):
 	"""Triage only; never execute a command or infer a verdict from project data."""
 	ForReader = Checked is not None
 	_, _, Data = progress(Root)
@@ -105,6 +132,8 @@ def brief(Root, Entries=(), *, Claim=None, Main=(), Checked=None, Rows=None, Cac
 	if(Data.get("current")):
 		Current = Data["current"]
 		Report["current"] = {K:Current[K] for K in ("claim","targets","proof","lean_project","count","run","status") if K in Current}
+		if(Live:=live_progress(Root,Current)):
+			Report["current"]["progress"] = Live
 		if(Current.get("attention") and Current.get("proof") and
 			state.file_hash(local(Root,Current["proof"]))==Current.get("proof_sha256")):
 			from manuscript_checks import CHECKS
@@ -129,7 +158,7 @@ def brief(Root, Entries=(), *, Claim=None, Main=(), Checked=None, Rows=None, Cac
 	Proofs = {G["proof"] for G in Checks.values() if G.get("proof")}
 	Watch = [K for K,R in Index.items() if K in Notes or K in Tips or (not R.get("formal") and
 		(K in Checks or any(F["role"]=="proof" and F["path"] in Proofs for F in R.get("files",[]))))]
-	Focus = Claim or next((K for K in Notes if K in Index),None)
+	Focus = Claim or Suggested or next((K for K in Notes if K in Index),None)
 	Focus = Focus or (Current if Current in Index else None) or next((K for K in Tips if K in Index),None)
 	Focus = Focus or next((K for K in (*Main,Data.get("last")) if K in Index),None)
 	if(not Focus):
@@ -168,7 +197,7 @@ def brief(Root, Entries=(), *, Claim=None, Main=(), Checked=None, Rows=None, Cac
 				break
 	Waiting = [I for I in Steps if I["id"] in Watch and I["state"] not in ("sealed","history")
 		and (I["id"] in Notes or I["id"] in Tips or I["state"]=="retry" or I.get("local"))]
-	if(Waiting and not Claim and not Current):
+	if(Waiting and not Claim and not Suggested and not Current):
 		Focus = Waiting[0]["id"]
 	# Authors often run the check before the article is registered.
 	if(not Claim):
@@ -371,8 +400,11 @@ def run(Root, Args):
 			Command.append("--direct")
 		Command += ["verify","--targets",str(Targets),"--isolate"]
 		Log = Directory / "verify.log"
-		with Log.open("wb") as Stream:
-			Process = subprocess.run(Command,stdout=Stream,stderr=subprocess.STDOUT,**state.hidden_child_options())
+		Trace = local(Root,".research-state/verification/"+Run+".log")
+		Trace.parent.mkdir(parents=True,exist_ok=True)
+		with Log.open("wb") as Stream, Trace.open("xb") as Progress:
+			Process = subprocess.run(Command,stdout=Stream,stderr=Progress,**state.hidden_child_options())
+		# Keep stdout a machine-readable JSON document even for an incomplete check.
 		Passed = False
 		if(Process.returncode==0):
 			Result = json.loads(Log.read_bytes())
@@ -409,6 +441,8 @@ def run(Root, Args):
 			Data["last"] = Claim
 		state.atomic_write(Pathname,state.json_bytes(Data),Started)
 		Answer = dict(summary(Goal),log=str(Log))
+		if(Process.returncode and Trace.stat().st_size):
+			Answer["diagnostics"] = str(Trace)
 		if(Passed):
 			Answer["handoff"] = Handoff
 			Answer["next"] = ("已加入本机独审交接。" if "request" in Handoff else "交接文件未写入，请核对核验目录。")+"登记后用 delivery --claim 核对原件与前提；可并行研究。"

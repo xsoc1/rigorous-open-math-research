@@ -190,7 +190,7 @@ class Collection:
 		self.root = View.root
 		self.publish = Publish
 		self.keys = list(dict.fromkeys(Keys))
-		self.all = View.closure(self.keys,WithParts)
+		self.all = View.closure(self.keys,WithParts,SourcesOnly=SourcesOnly)
 		import proof_delivery
 		proof_delivery.require_lists(View.root,[View.rows[K] for K in self.all])
 		self.inherited = [K for K in self.all if Publish and View.integrated(K)]
@@ -286,6 +286,8 @@ class Collection:
 		"""Reading a whole paper does not mean importing all of its Lean entry points."""
 		self.bound = defaultdict(dict)
 		self.pins = {}
+		self.source_paths = {}
+		self.exact_overlay = SourcesOnly
 		self.legacy_imports = []
 		self.targets = {}
 		for Key in self.all:
@@ -300,12 +302,40 @@ class Collection:
 			self.add(Seal["path"],"build",Seal["sha256"])
 			Packet = review.parse(self.paths[Seal["path"]])
 			Fact = Packet["roots"][Row["formal"]["root"]]
-			self.targets[Key] = Fact
-			# Only the selected statements constrain a compiler overlay; a delivery
-			# still carries the full, independently reviewed manuscript.
-			for F in ([Fact] if SourcesOnly else Packet["roots"].values()):
-				for Name,Digest in F.get("source_inputs",{}).items():
+			self.targets[Key] = dict(Fact,file=records.source_name(Fact["file"]))
+			# Keep the actual reviewed paths, not just a matching filename or digest.
+			if(Packet.get("review_index")==3):
+				def sheet(F):
+					return records.load_source_sheet(F,lambda N:review.read(local(self.root,N),MAX_FILE))
+				for Name,Pathname,Digest in records.source_locations(Row,Packet,self.view.rows,
+					Selected=SourcesOnly,Sheet=sheet,Legacy=self.prebuilt_imports if SourcesOnly else None):
+					self.source_paths.setdefault(Name,Pathname)
 					ensure(self.pins.setdefault(Name,Digest)==Digest,"已核验的导入版本冲突："+Name)
+			else:
+				self.exact_overlay = False
+				for F in ([Fact] if SourcesOnly else Packet["roots"].values()):
+					for Name,Digest in F.get("source_inputs",{}).items():
+						ensure(self.pins.setdefault(Name,Digest)==Digest,"已核验的导入版本冲突："+Name)
+
+	def prebuilt_imports(self, Row, Packet, Link):
+		"""Old prebuilt proof: only walk imports of this exact, registered entry."""
+		Entry = records.source_name(Link["source"])
+		Bound = {F["path"]:F["sha256"] for F in Row["files"] if F["role"]=="lean"}
+		[Root] = {N[:-len(Entry)] for N,D in Bound.items()
+			if D==Link["source_sha256"] and ("/"+N).endswith("/"+Entry)}
+		Recorded = records.source_files(Packet)
+		Pending,Seen = [Entry],set()
+		while(Pending):
+			Name = Pending.pop()
+			Pathname = Root+Name
+			if(Name in Seen or Pathname not in Bound):
+				continue
+			Seen.add(Name)
+			Digest = Bound[Pathname]
+			ensure(Digest and Recorded.get(Name,Digest)==Digest,"旧前提与登记版本不同："+Name)
+			self.add(Pathname,"import",Digest)
+			yield Name,Pathname,Digest
+			Pending.extend(relative_module(N) for N in lean_imports(self.paths[Pathname].decode("utf-8-sig")))
 
 	def legacy_source(self, Options, Name):
 		"""A loose working file is not provenance. Pin old helpers to the paper's Git edition."""
@@ -340,6 +370,12 @@ class Collection:
 		Suffix = relative_module(Name)
 		File = PurePosixPath(Suffix).name
 		Pin = self.pins.get(Suffix)
+		if(Suffix in self.source_paths):
+			Pathname = self.source_paths[Suffix]
+			self.add(Pathname,"import",Pin)
+			return Pathname
+		if(self.exact_overlay):
+			return None  # External in this verification; a namesake must not shadow it.
 		Bound = {N:D for N,D in self.bound[File].items() if ("/"+N).endswith("/"+Suffix)}
 		if(Bound):
 			# A conflicting draft outside the verified selection cannot shadow a bound original.
@@ -514,6 +550,7 @@ def sources(View, Keys, Output=None):
 	for Name,Pathname in Group.imports.items():
 		add(relative_module(Name),Pathname)
 	ensure(Group.pins.keys()<=Files.keys(),"导入清单缺少已核验模块："+", ".join(sorted(Group.pins.keys()-Files.keys())))
+	ensure(not Group.exact_overlay or Group.pins.keys()==Files.keys(),"导出了此声明核验范围之外的模块")
 	ensure(len(Files)==len({N.casefold() for N in Files}),"导入路径的大小写有冲突")
 	ensure(len(Tools)<=1,"上游工具链不一致，请按目标版本重新核对源码")
 	Result = dict(inputs=Inputs,paths=sorted(Files),toolchain=next(iter(Tools),None),external=sorted(Group.external),

@@ -37,6 +37,33 @@ class IntegrationTests(unittest.TestCase):
 		Doc["claims"].append(R)
 		(Root/merged.CLAIMS).write_bytes(state.json_bytes(Doc))
 
+	def test_an_ignored_local_helper_is_not_a_remote_original(self):
+		from types import SimpleNamespace
+		View = SimpleNamespace(root=self.Base,remote={},local={})
+		(self.Base/"Helper.lean").write_text("def v := 3")
+		Inputs = {"A":{"Helper.lean":state.file_hash(self.Base/"Helper.lean")}}
+		self.assertEqual(integration.Snapshot.source_issues(View,Inputs),{"A"})
+
+	def test_supplement_correction_survives_focused_reuse(self):
+		self.add(self.Base,"B",[])
+		self.add(self.Base,"G",["A"])
+		Doc = merged.document(self.Base,merged.CLAIMS)
+		A,B,G = Doc["claims"]
+		B["links"] = [dict(type="corrects",id="A")]
+		G["formal"] = dict(root="G",declaration="G",scope="whole",coverage="full")
+		G["paper_needs"] = {"B":record.signature(B)}
+		del G["binding"]
+		record.bind(G,{"A":A,"B":B})
+		(self.Base/merged.CLAIMS).write_bytes(state.json_bytes(Doc))
+		Rows = merged.index(Doc)
+		Rows["B"].pop("links")
+		ById = {R["id"]:R for R in merged.catalog(Rows,Rows,{"B.md"})}
+		self.assertFalse(ById["G"]["checkable"])
+		self.assertEqual(ById["G"]["needs"],["A"])
+		Report = merged.reuse(self.Base,"G")
+		self.assertEqual({R["id"] for R in Report["chain"]},{"A","B","G"})
+		self.assertIn("A · 已有更正或反驳，请先核对修订",Report["blockers"])
+
 	def test_three_way_keeps_parallel_claims_without_writing(self):
 		Left,Right = [Path(shutil.copytree(self.Base,self.Base.parent/K)) for K in ("left","right")]
 		for R,K in [(Left,"B"),(Right,"C")]:

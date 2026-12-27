@@ -158,14 +158,16 @@ def natural(Row, File, Body, Proofs, Out, Sources):
 	return {P for P in Paths if not any(F["path"]==P and "替换范围" in F["locator"] for F in Row["files"])}
 
 
-def proof_sheet(Row, Packet, Reports, *, WithKeys=False):
+def proof_sheet(Row, Packet, Reports, *, WithKeys=False, Absent=()):
 	"""Show the exact statements from this manuscript, not independent grades for other claims."""
 	if(Row["formal"]["coverage"]!="full"):
 		return []
-	from result_record import check_quantifiers
+	from result_record import check_quantifiers, source_files, source_name
 	check_quantifiers(Packet["declarations"],Reports)
+	Sources = source_files(Packet)
 	Proofs = {F["sha256"]:F["path"] for F in Row["files"] if F["role"]=="proof" and F["state"]=="same"}
-	Lean = {F["sha256"] for F in Row["files"] if F["role"]=="lean" and F["state"]=="same"}
+	Lean = {F["sha256"] for F in Row["files"] if F["role"]=="lean"
+		and (F["state"]=="same" or F["path"] in Absent)}
 	Votes = {K:{V["id"] for V in R["claim_results"] if V["verdict"]=="APPROVED"} for K,R in Reports.items()}
 	Decls = {D["declaration"]:(str(I),D) for I,D in enumerate(Packet["declarations"],1)}
 	Rows = []
@@ -182,7 +184,7 @@ def proof_sheet(Row, Packet, Reports, *, WithKeys=False):
 			or any(not D.get(F) or D[F]!=Root.get(F) for F in ("semantic_sha256","environment_sha256"))
 			or set(D["axioms"])-STANDARD.keys()!=set(External)
 			or any("citation:"+A not in Votes["review"] or A not in Packet.get("citations",{}) for A in External)
-			or Source not in Lean or Packet["files"].get(Root.get("file"))!=Source):
+			or Source not in Lean or Sources.get(source_name(Root.get("file")))!=Source):
 			continue
 		for Name, Loc in Root.get("proof_locators",{}).items():
 			Digest = Root.get("proof_files",{}).get(Name)
@@ -223,10 +225,10 @@ def formal(Row, Packet, File, Out, Read):
 		Sheet = proof_sheet(Row, Packet, Reports)
 		if(Sheet):
 			Out["coverage"] = Sheet
-			if(any(Item["current"] for Item in Sheet) and Row.get("author_ids") and
+			if(Row["check"]["code"] in ("strict","external") and any(Item["current"] for Item in Sheet) and Row.get("author_ids") and
 				Row.get("binding",{}).get("version")==2 and Spec["coverage"]=="full" and
 				all(independent(Row,A) and independent(Row,A.removeprefix("external:")) for A in Packet["reviewers"])):
-				FileName = Root["file"]
+				FileName = Root["file"].replace("\\","/")
 				Row["check"]["piece"] = dict(module=".".join(Path(FileName).with_suffix("").parts),file=FileName,
 					source=Root["source_sha256"],axioms=Root["external_axioms"],expected_type=Root["expected_type"])
 	elif(not Spec and Packet.get("ok") is True and Packet.get("exit")==0 and Packet.get("name")
@@ -292,10 +294,12 @@ def annotate(Root, Rows, Read):
 			continue
 		Info = Row["check"]
 		if(Disputed.intersection(Row["closure"])):
+			Info.get("localSources",{}).pop("missingOnly",None)
 			Row["issues"].append("证明所用来源有争议, 须重核")
 			if(Info["code"]!="withdrawn"):
 				Info.update(code="stale",label="需重核",analysis="需重核")
 		Code = Info["code"]
+		Sources = Info.get("localSources",{})
 		Out = Info["appendix"] = dict(reviews=[],limits=[],runs=[],standard={},axioms={},reports=[],sources=[],local=False,missing=Missing.copy())
 		Proofs = {F["path"]:F.get("sha256") for F in Row["files"] if F["role"]=="proof" and F["state"]=="same"}
 		Reviewed = set()
@@ -307,7 +311,8 @@ def annotate(Root, Rows, Read):
 				Raw = Read(File)
 				if(Role=="review"):
 					Reviewed.update(natural(Row,File,Raw.decode("utf-8-sig").replace("\r\n","\n"),Proofs,Out,cited_sources(Index,Row["id"])))
-				elif(Role=="build" and File["path"].endswith(".json") and Code not in ("stale","withdrawn")):
+				elif(Role=="build" and File["path"].endswith(".json") and
+					(Code not in ("stale","withdrawn") or Sources.get("recorded"))):
 					formal(Row,json.loads(Raw),File,Out,Read)
 				elif(Role=="proof" or (Role=="note" and not Proofs and File["path"].endswith(".md"))
 					or (Role=="source" and not re.search("退修|历史|库检索|原稿退回",File["locator"]))):
@@ -346,6 +351,9 @@ def annotate(Root, Rows, Read):
 		Info["natural"] = Valid and Full
 		Info["tier"] = "lean" if Code in ("strict","external") else "natural" if Info["natural"] else "unreviewed"
 		Info["tierLabel"] = LEVELS[Info["tier"]]
+		if(Sources.get("problems")):
+			Info["tierLabel"] = "源码待恢复" if Sources.get("missingOnly") else "源码需核对"
+			Out["missing"].extend(P["path"] for P in Sources["problems"])
 
 
 def appendix(Info):
@@ -353,6 +361,14 @@ def appendix(Info):
 		return []
 	A = Info["appendix"]
 	Lines = ["### 复核依据与公理 · "+Info["tierLabel"]]
+	if(Inputs:=Info.get("localSources")):
+		if(Inputs.get("recorded")):
+			from result_record import LABELS
+			Lines.append("原版 Lean："+LABELS[Inputs["recorded"]]+"。当前源码不全或版本不符，暂停复用。")
+			for P in Inputs["problems"]:
+				Lines.append("需恢复："+P["path"]+("（导入："+" → ".join(P["chain"])+"）" if P.get("chain") else ""))
+		else:
+			Lines.append("已核对本版所需的 "+str(Inputs["total"])+" 份项目源码。")
 	if(Info["natural"] and Info["tier"]=="lean"):
 		Lines.append("已自然语言复核")
 	elif(A["reviews"] and not Info["natural"]):

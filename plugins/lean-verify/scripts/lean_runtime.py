@@ -52,6 +52,12 @@ def sha256_file(PathName):
 	return Digest.hexdigest()
 
 
+def artifact_files(Olean):
+	Base = Path(Olean)
+	return (Base, Path(str(Base) + ".server"), Path(str(Base) + ".private"),
+		Base.with_suffix(".ir"), Base.with_suffix(".ir.sig"))
+
+
 class _ArtifactBindingWindow:
 	"""One read-only validation phase; every observed path is freshly rechecked.
 
@@ -93,8 +99,7 @@ class _ArtifactBindingWindow:
 	def parts(self, Olean):
 		self.require_open()
 		Base = Path(self.bind(Olean, True)['path'])
-		Names = [Base, Path(str(Base) + '.server'), Path(str(Base) + '.private'), Base.with_suffix('.ir')]
-		return [self.bind(Name, Index == 0) for Index, Name in enumerate(Names)]
+		return [self.bind(Name, Index == 0) for Index, Name in enumerate(artifact_files(Base))]
 
 	def finish(self):
 		if(self.Closed):
@@ -499,6 +504,19 @@ current_python_code_hash = require_bound_python_sources.current_code_hash
 
 
 DEVELOPMENT_METADATA_RESOLUTION_BATCH_SIZE = 512
+# A split interpreter file can reference objects from its signature region.
+# Both metadata entry points must load these as one ordered group.
+IR_PARTS_LEAN = r'''    let Interpreter := File.withExtension "ir"
+    let Signature := File.withExtension "ir.sig"
+    let HasSignature ← Signature.pathExists
+    let HasInterpreter ← Interpreter.pathExists
+    if HasInterpreter then
+      let IRParts := if HasSignature then #[Signature, Interpreter] else #[Interpreter]
+      for (_, Region) in (← readModuleDataParts IRParts) do
+        Regions := Regions.push Region
+    else if Data.isModule || HasSignature then
+      (throw (IO.userError s!"missing IR module data: {Interpreter}") : IO Unit)
+'''
 DEVELOPMENT_METADATA_PRODUCER_HEADER = "prelude\nimport Lean.Elab.Import\nimport Lean.Environment\nimport Lean.Data.Json.Parser\nimport Lean.Data.Json.Printer\nimport Lean.Data.Json.FromToJson\n"
 DEVELOPMENT_METADATA_SESSION = DEVELOPMENT_METADATA_PRODUCER_HEADER + r'''open Lean
 
@@ -537,7 +555,7 @@ private def resolve_names (Names : Array Name) : IO String := do
     let File ← findOLean Name
     let mut Artifacts : Array Json := #[]
     for Path in #[File, System.FilePath.mk (File.toString ++ ".server"),
-        System.FilePath.mk (File.toString ++ ".private"), File.withExtension "ir"] do
+        System.FilePath.mk (File.toString ++ ".private"), File.withExtension "ir", File.withExtension "ir.sig"] do
       Artifacts := Artifacts.push (Json.mkObj [("path", toJson Path.toString),
         ("exists", toJson (← Path.pathExists))])
     Modules := Modules.push (Json.mkObj [("module", toJson Name.toString),
@@ -562,13 +580,7 @@ private def resolve_names (Names : Array Name) : IO String := do
     let MainIndex := if PublicData.isModule then 2 else 0
     let some (Data, _) := Loaded[MainIndex]? | throw (IO.userError "missing private module data")
     for (_, Region) in Loaded do Regions := Regions.push Region
-    let Interpreter := File.withExtension "ir"
-    let HasInterpreter ← Interpreter.pathExists
-    if HasInterpreter then
-      let (_, Region) ← readModuleData Interpreter
-      Regions := Regions.push Region
-    else if Data.isModule then throw (IO.userError "missing IR module data")
-    let Imports := Data.imports.map fun Dependency => name_json Dependency.module
+''' + IR_PARTS_LEAN + r'''    let Imports := Data.imports.map fun Dependency => name_json Dependency.module
     let Kinds := Data.imports.map fun Dependency => Json.mkObj [
       ("name", name_json Dependency.module), ("import_all", toJson Dependency.importAll),
       ("is_exported", toJson Dependency.isExported), ("is_meta", toJson Dependency.isMeta)]
@@ -576,6 +588,7 @@ private def resolve_names (Names : Array Name) : IO String := do
       ("name", name_json Name), ("olean", toJson File.toString), ("imports", Json.arr Imports),
       ("import_kinds", Json.arr Kinds), ("parts", toJson (Parts.map fun Part => Part.toString)),
       ("is_module", toJson PublicData.isModule), ("ir_required", toJson Data.isModule),
+      ("ir_sig", if HasSignature then toJson Signature.toString else Json.null),
       ("ir", if HasInterpreter then toJson Interpreter.toString else Json.null)])
   return ((Json.arr Modules).compress, Regions)
 
@@ -615,7 +628,7 @@ private unsafe def inventory_bundle (Request : Json) : IO (String × Nat) := do
     let (Serialized, Count) ← read_names Group
     -- read_names has freed every region before this next owned-JSON parse.
     let Rows ← required (← required (Json.parse Serialized)).getArr?
-    if Rows.size != Group.size || Count > 4 * Group.size then
+    if Rows.size != Group.size || Count > 5 * Group.size then
       throw (IO.userError "incomplete bounded inventory bundle chunk")
     Metadata := Metadata ++ Rows
     Chunks := Chunks.push (Json.mkObj [("names", Json.arr (Group.map name_json)),
@@ -706,20 +719,39 @@ def metadata_bundle_name_key(Value):
 	return json.dumps(Value, ensure_ascii=False, separators=(",", ":"))
 
 
+def validate_artifact_paths(Olean, Artifacts):
+	# A v1 adapter may send four entries for the single-file format only.
+	if(not isinstance(Olean, str) or not Olean or not isinstance(Artifacts, list) or len(Artifacts) not in (4, 5)):
+		raise ValueError("invalid current import provider artifact metadata")
+	Expected = [Olean, Olean + ".server", Olean + ".private", str(Path(Olean).with_suffix(".ir"))]
+	Expected.append(Expected[-1] + ".sig")
+	if(len(Artifacts) == 4 and host_path(Expected[4]).exists()):
+		raise ValueError("missing IR signature binding")
+	for Artifact, File in zip(Artifacts, Expected):
+		if(not isinstance(Artifact, dict) or set(Artifact) != {"path", "exists"}
+			or Artifact["path"] != File or type(Artifact["exists"]) is not bool):
+			raise ValueError("current import provider artifact identity mismatch")
+
+
+def ir_signature(Artifacts):
+	if(len(Artifacts) == 5 and Artifacts[4]["exists"]):
+		return Artifacts[4]["path"]
+	return None
+
+
+def metadata_regions(Module):
+	return len(Module["parts"]) + (Module.get("ir") is not None) + (Module.get("ir_sig") is not None)
+
+
 def metadata_bundle_resolution_rows(Rows, Names):
 	if(not isinstance(Rows, list) or len(Rows) != len(Names)):
 		raise ValueError("incomplete bundle resolution rows")
 	for Row, Name in zip(Rows, Names):
 		if(not isinstance(Row, dict) or set(Row) != {"module", "name", "olean", "artifacts"}
 			or Row["name"] != Name or not isinstance(Row["module"], str)
-			or not isinstance(Row["olean"], str) or not Row["olean"]
-			or not isinstance(Row["artifacts"], list) or len(Row["artifacts"]) != 4):
+			or not isinstance(Row["olean"], str) or not Row["olean"]):
 			raise ValueError("bundle resolution identity mismatch")
-		Expected = [Row["olean"], Row["olean"] + ".server", Row["olean"] + ".private", str(Path(Row["olean"]).with_suffix(".ir"))]
-		for Artifact, File in zip(Row["artifacts"], Expected):
-			if(not isinstance(Artifact, dict) or set(Artifact) != {"path", "exists"}
-				or Artifact["path"] != File or type(Artifact["exists"]) is not bool):
-				raise ValueError("bundle four-part resolution differs")
+		validate_artifact_paths(Row["olean"], Row["artifacts"])
 
 
 def metadata_bundle_payload(Payload):
@@ -757,7 +789,7 @@ def metadata_bundle_response(Payload, Rows, Regions):
 	ExpectedFields = {"module", "name", "olean", "imports", "import_kinds", "parts", "is_module", "ir_required", "ir"}
 	ExpectedByName = {metadata_bundle_name_key(Row["name"]): Row for Row in Payload["expected"]}
 	for Module, Name in zip(Metadata, ReadNames):
-		if(not isinstance(Module, dict) or set(Module) != ExpectedFields or Module["name"] != Name
+		if(not isinstance(Module, dict) or set(Module) - {"ir_sig"} != ExpectedFields or Module["name"] != Name
 			or not isinstance(Module["imports"], list) or not isinstance(Module["parts"], list)
 			or not 1 <= len(Module["parts"]) <= 3 or any(not isinstance(Part, str) for Part in Module["parts"])
 			or not (Module["ir"] is None or isinstance(Module["ir"], str))):
@@ -773,6 +805,7 @@ def metadata_bundle_response(Payload, Rows, Regions):
 		Kinds = Module["import_kinds"]
 		if(Module["module"] != Resolution["module"] or Module["olean"] != Resolution["olean"]
 			or Module["parts"] != Parts or Module["ir"] != Interpreter
+			or Module.get("ir_sig") != ir_signature(Artifacts) or (Module.get("ir_sig") and Interpreter is None)
 			or type(Module["is_module"]) is not bool or type(Module["ir_required"]) is not bool
 			or (Module["is_module"] and len(Parts) != 3) or (Module["ir_required"] and Interpreter is None)
 			or not isinstance(Kinds, list) or len(Kinds) != len(Module["imports"])):
@@ -790,15 +823,15 @@ def metadata_bundle_response(Payload, Rows, Regions):
 	for Index, Chunk in enumerate(Chunks):
 		Start = Index * 128
 		Names = ReadNames[Start:Start + 128]
-		Consumed = sum(len(Module["parts"]) + (Module["ir"] is not None) for Module in Metadata[Start:Start + 128])
+		Consumed = sum(metadata_regions(Module) for Module in Metadata[Start:Start + 128])
 		if(not isinstance(Chunk, dict) or set(Chunk) != {"names", "regions", "regions_released"}
 			or Chunk["names"] != Names or type(Chunk["regions"]) is not int
 			or type(Chunk["regions_released"]) is not int
 			or Chunk["regions"] != Consumed or Chunk["regions_released"] != Consumed
-			or not 0 <= Consumed <= 4 * len(Names) <= 512):
+			or not 0 <= Consumed <= 5 * len(Names) <= 640):
 			raise ValueError("inventory bundle chunk region release mismatch")
 		Total += Consumed
-	if(type(Regions) is not int or Regions != Total or not 0 <= Total <= 2048):
+	if(type(Regions) is not int or Regions != Total or not 0 <= Total <= 2560):
 		raise ValueError("inventory bundle aggregate region mismatch")
 	metadata_bundle_resolution_rows(Bundle["prefetch"], ExpectedPrefetch)
 	ByName = {metadata_bundle_name_key(Row["name"]): Row for Row in Bundle["after"]}
@@ -903,13 +936,16 @@ class DevelopmentMetadataTransport:
 			raise ValueError("metadata session exceeded its action timeout") from Failure
 		CheckDeadline()
 		if(Response is self.WireEOF):
-			raise ValueError("metadata session closed output before the expected response")
+			with self.ErrorPath.open("rb") as Stream:
+				Stream.seek(max(0, self.ErrorPath.stat().st_size - 1024))
+				Detail = Stream.read(1024).decode("utf-8", errors="replace").strip()
+			raise ValueError("metadata session closed output before the expected response" + (": " + Detail if Detail else ""))
 		if(isinstance(Response, BaseException)):
 			raise ValueError(str(Response)) from Response
 		if(not isinstance(Response, dict) or Response.get("schema") != "lean-development-metadata-session/v1"
 			or Response.get("token") != self.Token or type(Response.get("id")) is not int or Response["id"] != Id or Response.get("kind") != Kind
 			or not isinstance(Response.get("rows_json"), str) or type(Response.get("regions")) is not int or type(Response.get("regions_released")) is not int
-			or not 0 <= Response["regions"] <= (2048 if Kind == "inventory_bundle" else 512) or Response["regions_released"] != Response["regions"]):
+			or not 0 <= Response["regions"] <= (2560 if Kind == "inventory_bundle" else 640) or Response["regions_released"] != Response["regions"]):
 			raise ValueError("invalid metadata session response binding or region completion")
 		if("extensions" in Response and Response["extensions"] not in ([[], ["inventory_bundle/v1"]] if Kind == "ready" else [[]])):
 			raise ValueError("invalid metadata session extension negotiation")
@@ -975,10 +1011,10 @@ class DevelopmentMetadataTransport:
 				metadata_bundle_response(Payload, Rows, Response["regions"])
 			if(Kind in ("resolution", "metadata") and len(Rows) != len(Payload["names"])):
 				raise ValueError("metadata session returned incomplete bounded rows")
-			if(Kind == "metadata" and Response["regions"] > 4 * len(Payload["names"])):
+			if(Kind == "metadata" and Response["regions"] > 5 * len(Payload["names"])):
 				raise ValueError("metadata session exceeded its per-request region bound")
 			if(Kind == "metadata" and (any(not isinstance(Row, dict) or not isinstance(Row.get("parts"), list) for Row in Rows)
-				or Response["regions"] != sum(len(Row["parts"]) + (Row.get("ir") is not None) for Row in Rows))):
+				or Response["regions"] != sum(metadata_regions(Row) for Row in Rows))):
 				raise ValueError("metadata session region release count disagrees with consumed parts")
 			OutputPath = self.Directory / (str(self.Counter) + ".response.json")
 			write_json(OutputPath, Response)
@@ -1273,8 +1309,18 @@ def source_snapshot(Root, Excluded=()):
 	return Files
 
 
+def check_absent(Workspace):
+	"""New local files can shadow imports of the isolated source snapshot."""
+	Root = Path(Workspace["root"])
+	for Name in Workspace["absent"]:
+		if((Root/Name).is_file()):
+			raise ValueError("new local import or configuration: "+Name)
+
+
 def bound_input_changes(Root, Contract):
 	"""Optional exact-contract bindings for source prose and non-Lean target lists."""
+	if(Contract.get("isolation")):
+		check_absent(Contract["isolation"])
 	Bindings = Contract.get("input_file_hashes", {})
 	if(not isinstance(Bindings, dict)):
 		raise ValueError("contract input_file_hashes must map actual paths to SHA-256 values")

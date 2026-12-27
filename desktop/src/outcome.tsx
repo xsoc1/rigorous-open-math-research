@@ -1,4 +1,4 @@
-import {Tier,AppendixButton} from "./evidence"
+import {Tier,AppendixButton,SourceStatus} from "./evidence"
 import type {Actions,Claim,Document} from "./model"
 import {Proposition} from "./links"
 import {Markdown} from "./read"
@@ -19,9 +19,10 @@ export function Review({row,api}:{row:Claim,api:Actions})
 		info.code==="stale"?"证据变动，需重核":info.appendix?.reviews.length&&!info.natural?"仅局部复核":""
 	return <div className="verification">
 		<div className="review-line"><Tier row={row}/>
-			{detail&&<span className="lean-detail">{detail}</span>}
+			{detail&&!info.localSources?.problems.length&&<span className="lean-detail">{detail}</span>}
 			<AppendixButton row={row} api={api} key={row.id}/>
 		</div>
+		<SourceStatus row={row}/>
 		{info.scope&&info.scope.trim()!==row.text.trim()&&<Markdown text={info.scope}/>}
 	</div>
 }

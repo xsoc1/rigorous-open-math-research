@@ -254,7 +254,7 @@ class FlowTests(unittest.TestCase):
 		Claim = dict(id="A",title="A",text="True",files=[Entry,Seal],formal=dict(root="A"))
 		Paper = dict(files=[Entry,Base,Other,Seal])
 		View = SimpleNamespace(root=self.Root,tree={},rows={"A":Claim,"paper":Paper},
-			raw={"A":Claim,"paper":Paper},closure=lambda Keys,Parts:["A","paper"])
+			raw={"A":Claim,"paper":Paper},closure=lambda Keys,Parts,*,SourcesOnly:["A","paper"] if SourcesOnly else [])
 		Info = materials.sources(View,["A"])
 		self.assertEqual(Info["paths"],["Base.lean","Entry.lean"])
 		self.assertEqual(Info["external"],["Mathlib"])
@@ -264,6 +264,165 @@ class FlowTests(unittest.TestCase):
 		with self.assertRaisesRegex(ValueError,"原件已变化"):
 			materials.sources(View,["A"],Bad)
 		self.assertFalse(Bad.exists())
+
+	def test_full_collection_keeps_a_helper_that_is_not_a_separate_claim(self):
+		from types import SimpleNamespace
+		Folder = self.Root/"papers"
+		Folder.mkdir()
+		Files = []
+		def save(Name, Body, Role):
+			F = Folder/Name
+			F.write_text(Body,encoding="utf8")
+			Item = dict(path="papers/"+Name,role=Role,sha256=records.state.file_hash(F))
+			Files.append(Item)
+			return Item["sha256"]
+		Entry = save("A.lean","import Base\n","lean")
+		Helper = save("Base.lean","import Mathlib\n","lean")
+		Inputs = {"A.lean":Entry,"Base.lean":Helper}
+		Packet = dict(catalog_goal="A",review_index=3,files=Inputs,roots=dict(
+			A=dict(file="A.lean",source_inputs=Inputs,premises={})))
+		save("LEAN.json",json.dumps(Packet),"build")
+		Row = dict(id="A",formal=dict(root="A"),files=Files)
+		View = SimpleNamespace(root=self.Root,tree={},rows={"A":Row},raw={"A":Row},
+			before={},closure=lambda Keys,Parts,*,SourcesOnly:list(Keys))
+		Bundle = materials.Collection(View,["A"])
+		self.assertEqual(set(Bundle.paths),{F["path"] for F in Files})
+		self.assertEqual(Bundle.imports,{"Base":"papers/Base.lean"})
+		# Another claim may own a namesake of an external package. It is
+		# not a local module of A's frozen compilation.
+		(Folder/"Mathlib.lean").write_text("def unrelated := 2")
+		View.lean_files = {"Mathlib.lean":["papers/Mathlib.lean"]}
+		View.eligible = []
+		Overlay = materials.Collection(View,["A"],WithParts=False,SourcesOnly=True)
+		self.assertIsNone(Overlay.resolve_import("Mathlib"))
+		self.assertNotIn("papers/Mathlib.lean",Overlay.paths)
+
+	def test_reviewed_parts_require_their_own_inputs_not_every_other_section(self):
+		Entry,Helper,Unrelated = ("a"*64,"b"*64,"c"*64)
+		Packet = dict(catalog_goal="Whole",files={"lib/Step.lean":Entry,"Core.lean":Helper,"Sibling.lean":Unrelated},
+			roots=dict(Step=dict(file="lib/Step.lean",source_inputs={"lib/Step.lean":Entry,"Core.lean":Helper}),
+				Whole=dict(file="Sibling.lean",source_inputs={"Sibling.lean":Unrelated})))
+		Files = [dict(path="edition/"+Name,role="lean",sha256=Digest) for Name,Digest in Packet["files"].items()]
+		Row = dict(formal=dict(root="Step"),files=Files[:1])
+		def state(Name, Digest):
+			return "unavailable" if Name=="edition/Core.lean" else "same"
+		Report = records.checked_sources(Row,Packet,{Helper:{"loose/Core.lean"}},state)
+		self.assertEqual(Report,dict(total=2,problems=[dict(file="Core.lean",path="edition/Core.lean",state="unavailable")]))
+		Bound = {"edition/lib/Step.lean":(Entry,b"import Core\n")}
+		self.assertEqual(records.checked_sources(Row,Packet,{},state,Bound)["problems"][0]["chain"],
+			["lib/Step.lean","Core.lean"])
+		Independent = dict(formal=dict(root="Whole"),files=Files)
+		self.assertEqual(records.checked_sources(Independent,Packet,{},state)["total"],3)
+		Packet["roots"]["Step"]["source_inputs"]["../escape.lean"] = Helper
+		with self.assertRaises(ValueError):
+			records.checked_sources(Row,Packet,{},state)
+
+	def test_nested_source_pins_drive_staging_pr_impact_and_incremental_checks(self):
+		import claim_changes
+		A,B,C = ("a"*64,"b"*64,"c"*64)
+		Inputs = {"Sub/A.lean":A,r"Lib\Core.lean":B}
+		Packet = dict(catalog_goal="G",review_index=3,files={**Inputs,"C.lean":C},
+			roots=dict(A=dict(file="Sub/A.lean",source_inputs=Inputs),
+				C=dict(file="C.lean",source_inputs={"C.lean":C})))
+		Raw = records.state.json_bytes(Packet)
+		Seal = dict(path="edition/LEAN.json",sha256=records.state.digest(Raw),role="build")
+		def part(Key):
+			File = Packet["roots"][Key]["file"]
+			return dict(id=Key,kind="lemma",needs=[],formal=dict(root=Key),
+				files=[Seal,dict(path="edition/"+File,sha256=Packet["files"][File],role="lean")])
+		Index = {K:part(K) for K in ("A","C")}
+		Index["D"] = dict(id="D",kind="lemma",title="D",needs=["A"],files=[])
+		Helper = "edition/Lib/Core.lean"
+		(self.Root/"edition").mkdir()
+		(self.Root/Seal["path"]).write_bytes(Raw)
+		self.assertEqual(records.pinned_files(Index,["A"],{Seal["path"]:Raw}.get),
+			{"edition/Sub/A.lean":A,Helper:B})
+		Uses = claim_changes.lean_changes(Index,{Helper},Root=self.Root)
+		self.assertEqual(Uses,{"A"})
+		# The seal directory is not always the module root.
+		Seal["path"] = "edition/Sub/LEAN.json"
+		def read(Names):
+			self.assertEqual(Names,[Seal["path"]])
+			return {Seal["path"]:Raw}
+		self.assertEqual(claim_changes.lean_changes(Index,{Helper},read),Uses)
+		for R in Index.values():
+			R.update(title=R["id"],text="True",gap="")
+		Rows = claim_changes.compare(Index,Index,{Helper},Lean=Uses)
+		self.assertEqual({R["id"] for R in Rows if R["changed"]},{"A","D"})
+		self.assertFalse(claim_changes.lean_changes(Index,{"notes.md"},self.fail))
+		for Invalid in ("Lib/Core.lean",r"..\Outside.lean",r"D:\Other.lean","C:/Other.lean","/tmp/O.lean"):
+			with self.subTest(Invalid=Invalid),self.assertRaises(ValueError):
+				records.module_inputs(dict(source_inputs={**Inputs,Invalid:B}))
+
+	def test_external_module_uses_the_frozen_anchor_not_a_shorter_copy(self):
+		A,B = "a"*64,"b"*64
+		Entry = dict(path="paper/Result.lean",role="lean",sha256=A)
+		File = dict(path="other/original/Core.lean",role="lean",sha256=B)
+		Row = dict(formal=dict(root="Result"),files=[Entry])
+		Parent = dict(id="P",files=[File])
+		Index = {"P":Parent,"Q":dict(id="Q",files=[dict(File,path="q/Core.lean")])}
+		Link = dict(source="Core.lean",source_sha256=B,version=records.signature(Parent),anchors=[File])
+		Fact = dict(file="Result.lean",source_inputs={"Result.lean":A,"Core.lean":B},premises={"P":Link})
+		Packet = dict(roots={"Result":Fact},files={"Result.lean":A},catalog_goal="Result")
+		self.assertIn(("Core.lean",File["path"],B),list(records.source_locations(Row,Packet,Index)))
+		Support = dict(path="other/original/H.lean",role="lean",sha256="d"*64)
+		Parent["files"].append(Support)
+		Link["version"] = records.signature(Parent)
+		Fact["source_inputs"]["H.lean"] = Support["sha256"]
+		self.assertIn(("H.lean",Support["path"],Support["sha256"]),list(records.source_locations(Row,Packet,Index)))
+		Link["anchors"] = Index["Q"]["files"]
+		with self.assertRaises(ValueError):
+			list(records.source_locations(Row,Packet,Index))
+		Fact["premises"] = {}
+		self.assertIn(("Core.lean","paper/Core.lean",B),list(records.source_locations(Row,Packet,Index)))
+
+	def test_imported_part_recovers_its_own_helpers_without_including_siblings(self):
+		from types import SimpleNamespace
+		def original(Pathname,Body):
+			File = self.Root/Pathname
+			File.parent.mkdir(exist_ok=True,parents=True)
+			File.write_bytes(Body)
+			return dict(path=Pathname,sha256=records.state.digest(Body),
+				role="lean" if Pathname.endswith(".lean") else "build")
+		A = original("paper/A.lean",b"import P\n")
+		P = original("prior/P.lean",b"import H\n")
+		H = original("prior/H.lean",b"import Mathlib\n")
+		G = original("prior/G.lean",b"import P\n")
+		def inputs(*Files):
+			return {Path(F["path"]).name:F["sha256"] for F in Files}
+		Paper = dict(review_index=3,catalog_goal="G",files=inputs(G,P,H),roots={
+			"P":dict(file="P.lean",source_inputs=inputs(P,H)),
+			"G":dict(file="G.lean",source_inputs=inputs(G,P,H))})
+		Seal = original("prior/LEAN.json",records.state.json_bytes(Paper))
+		Part = dict(id="P",formal=dict(root="P"),files=[P,Seal])
+		Link = dict(version=records.signature(Part),source="P.lean",source_sha256=P["sha256"],
+			receipt_sha256=Seal["sha256"],anchors=[P])
+		for Kind in ("same-build","sealed-build"):
+			with self.subTest(Kind=Kind):
+				Use = dict(file="A.lean",source_inputs=inputs(A,P,H) if Kind=="same-build" else inputs(A,P),
+					source_sha256=A["sha256"],premises={"P":dict(Link,origin=Kind)},declaration="A",expected_type="True",external_axioms=[])
+				Consumer = dict(review_index=3,catalog_goal="A",files=inputs(A),roots={"A":Use})
+				Proof = original("paper/LEAN.json",records.state.json_bytes(Consumer))
+				R = dict(id="A",formal=dict(root="A"),title="A",text="True",files=[A,Proof],needs=["P"])
+				Index = {"A":R,"P":Part}
+				View = SimpleNamespace(root=self.Root,tree={},rows=Index,raw=Index,before={},
+					closure=lambda Keys,Parts,*,SourcesOnly:["A","P"])
+				self.assertEqual(materials.sources(View,["A"])["paths"],["A.lean","H.lean","P.lean"])
+				self.assertEqual(records.pinned_files(Index,["A"],lambda N:(self.Root/N).read_bytes()),
+					{F["path"]:F["sha256"] for F in (A,P,H)})
+				import claim_changes
+				self.assertEqual(claim_changes.lean_changes(Index,{"prior/H.lean"},Root=self.Root),{"A","P"})
+		# The same prebuilt parent on an old release has no per-root list.
+		# Follow P's actual import H, not the unused registered sibling G.
+		Legacy = dict(files=inputs(P,H,G),roots={"P":dict(file="P.lean")})
+		Old = original("prior/LEAN.json",records.state.json_bytes(Legacy))
+		Part["files"] = [P,H,G,Old]
+		Use["premises"]["P"].update(version=records.signature(Part),receipt_sha256=Old["sha256"])
+		R["files"] = [A,original("paper/LEAN.json",records.state.json_bytes(Consumer))]
+		self.assertEqual(materials.sources(View,["A"])["paths"],["A.lean","H.lean","P.lean"])
+		(self.Root/H["path"]).write_bytes(b"changed")
+		with self.assertRaisesRegex(ValueError,"原件已变化"):
+			materials.sources(View,["A"])
 
 	def test_checked_empty_set_is_not_a_missing_or_modified_premise_table(self):
 		Old = dict(roots={"A":dict(declaration="A")})

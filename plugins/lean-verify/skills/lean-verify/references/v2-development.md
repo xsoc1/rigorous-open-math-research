@@ -120,8 +120,7 @@ per line; each response is one JSON line, including explicit incomplete results.
 Successive unsaved candidates can reuse current local import preparation after
 checking source, environment, artifact bytes and current module resolution.
 The live development session binds the complete candidate and metadata-producer
-graphs, exact Name constructors and import modifiers. Main/server/private/IR
-parts include their current presence or absence. DiscoverImports uses
+graphs, exact Name constructors and import modifiers. The main, server, private and IR parts include their current presence or absence. When the toolchain splits IR, read `.ir.sig` before `.ir` and bind both. A missing or unreadable compiler artifact is an environment failure, not a counterexample. A large cold import tree may require a longer `--timeout` for each action. DiscoverImports uses
 `Lean.Elab.Import` and the public `Lean.Data.Json.FromToJson`; the distinct
 metadata producer uses its explicit `prelude` header and independently bound
 import closure.

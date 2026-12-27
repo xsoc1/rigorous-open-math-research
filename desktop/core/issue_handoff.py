@@ -24,7 +24,7 @@ def reason(Config, Item):
 	return ""
 
 
-def save(Root, Config, Number, Target):
+def save(Root, Config, Number, Target, Focus=None):
 	Item = ticket(Config,Number)
 	Why = reason(Config,Item)
 	ensure(not Why,Why)
@@ -34,12 +34,19 @@ def save(Root, Config, Number, Target):
 		ensure(Item["updatedAt"]==Target["updatedAt"],"议题已变化，请刷新后确认")
 	Row = dict(repository=Config["repository"],repo=Config["repo"],account=Config["account"],number=Number,
 		title=Item["title"],body=Item["body"],updated=Item["updatedAt"],reason="")
+	if(Focus):
+		import result_record
+		ensure(isinstance(Focus,str) and any(R["id"]==Focus and R["kind"] in ("question","open")
+			for R in result_record.catalog(Root)["claims"]),"关联的问题已变化，请刷新后选择")
+		Row["focus"] = Focus
 	def put(Rows):
 		for I,R in enumerate(Rows):
 			if(R["repository"]==Config["repository"] and R["number"]==Number):
 				if(R["reason"]):
 					Rows.pop(I)
 					break
+				if(Focus is None and "focus" in R):
+					Row["focus"] = R["focus"]
 				Rows[I] = Row
 				return
 		Rows.append(Row)
@@ -54,6 +61,8 @@ def positions(Rows, Config):
 			Active += 1
 		if(belongs(R,Config)):
 			Out[R["number"]] = dict(position=0 if R["reason"] else Active,reason=R["reason"])
+			if(R.get("focus")):
+				Out[R["number"]]["focus"] = R["focus"]
 	return Out
 
 
@@ -101,7 +110,7 @@ def local_action(Root, Config, Request):
 	Number = Request["number"]
 	ensure(type(Number)==int and Number>0,"无效的议题")
 	if(Request["op"]=="board-task-save"):
-		return save(Root,Config,Number,dict(updatedAt=Request["updatedAt"]))
+		return save(Root,Config,Number,dict(updatedAt=Request["updatedAt"]),Request.get("focus"))
 	def remove(Rows):
 		Rows[:] = [R for R in Rows if not (belongs(R,Config) and R["number"]==Number)]
 	return positions(tasks.update(Root,remove),Config)

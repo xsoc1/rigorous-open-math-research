@@ -1,5 +1,9 @@
 # Release history
 
+## 2.37.0 · MathDesk 0.9.7 (2026-12-27)
+
+Check the transitive project sources of a reviewed part. Keep independently complete sources available when a different part is missing a module. Prefer a locally selected question on resumption and keep the end of a long issue.
+
 ## 2.36.0 · MathDesk 0.9.6 (2026-12-26)
 
 Separate whole-paper evidence from imports for a selected declaration. Carry reviewed premises into each new part, retain the location and full text of returned findings, and distinguish working handoffs from deliverables.

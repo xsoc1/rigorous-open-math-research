@@ -120,6 +120,7 @@ class Library:
 		self.rows = {R["id"]:R for R in results.checked_rows(Root,Data,"*")}
 		Rows = list(self.rows.values())
 		self.returns = review_handoff.returns(Root,Rows,Cache)
+		self.review_store = review.store(Cache,Root) if Cache else None
 		self.disputed = {L["id"] for R in Rows for L in R.get("links",[]) if L["type"]=="refutes"}
 		self.children = review_handoff.successors(Rows)
 		self.users = defaultdict(set)
@@ -180,7 +181,31 @@ class Library:
 				self.scope_checks[Key] = str(Error) or "需核对整稿原件"
 		return self.scope_checks[Key]
 
-	def closure(self, Keys, WithParts=True):
+	def source_owner(self, Key):
+		"""A read-only overlay may omit unrelated missing sources, never a proof premise."""
+		Row = self.rows[Key]
+		Status = Row["check"].get("localSources",{})
+		if(not Status.get("missingOnly") or Key in self.returns or Key in self.holds
+			or Key in self.children or Key in self.disputed or Row.get("aliasOf")
+			or Row["binding"]["version"]!=2 or Row.get("gap")
+			or (Key in self.before and not self.integrated(Key))):
+			return False
+		if(self.review_store):
+			# A missing file prevents reassembling the ordinary return packet.
+			# Neither the matching version nor an older unversioned hold can be cleared by that.
+			Raw = state.read_optional(self.review_store/"returns.json")
+			for Task in review.parse(Raw).values() if Raw else ():
+				if(Key in Task["selected"] and Task.get("versions",{}).get(Key) in (None,version(Row))):
+					return False
+		Absent = {P["path"] for P in Status["problems"]}
+		if(set(Row["check"]["appendix"]["missing"])!=Absent):
+			return False
+		from flow_impact import require_coverage
+		delivery.require_lists(self.root,[Row])
+		require_coverage(self.root,Row,Absent=Absent)
+		return True
+
+	def closure(self, Keys, WithParts=True, *, SourcesOnly=False):
 		"""A real proof edge is never removed to get a smaller PR."""
 		All,Pending = set(),list(Keys)
 		while(Pending):
@@ -188,11 +213,15 @@ class Library:
 			if(Key in All):
 				continue
 			Why = self.reason(Key)
-			ensure(not Why,Key+" · "+Why)
+			ensure(not Why,Why if Why.startswith(Key+" · ") else Key+" · "+Why)
 			All.add(Key)
 			R = self.rows[Key]
 			Pending.extend(results.evidence_needs(R))
-			Pending.extend(parts(R,self.rows))
+			for Owner in parts(R,self.rows):
+				if(SourcesOnly and Keys==[Key] and R["check"].get("localSources") and self.source_owner(Owner)):
+					Pending.extend(results.evidence_needs(self.rows[Owner]))
+				else:
+					Pending.append(Owner)
 			if(WithParts and Key in Keys):
 				Pending.extend(k for k in self.pieces[Key] if k in self.eligible and k not in self.children)
 		return sorted(All)
@@ -271,7 +300,7 @@ def inspect_calls(LibraryView, Raw, Expected=None):
 	# source and independent proof locations already exists.
 	from flow_impact import coverage
 	Offers = defaultdict(list)
-	Inputs = Run["input_hashes"]
+	Inputs = results.portable_inputs({K:V for K,V in Run["input_hashes"].items() if K.endswith(".lean")})
 	for Key in sorted(LibraryView.eligible):
 		Paper = LibraryView.rows[Key]
 		if(parts(Paper,LibraryView.rows) or LibraryView.reason(Key) or not any(
@@ -280,7 +309,7 @@ def inspect_calls(LibraryView, Raw, Expected=None):
 		P = review.parse(review.read(local(LibraryView.root,seal_file(Paper)["path"])))
 		for Item in coverage(LibraryView,Key)["offers"]:
 			F = P["roots"][Item["root"]]
-			if(F["declaration"]!=Goal and Inputs.get(F["file"])==F["source_sha256"]):
+			if(F["declaration"]!=Goal and Inputs.get(results.source_name(F["file"]))==F["source_sha256"]):
 				Offers[F["declaration"]].append(dict(owner=Key,root=Item["root"],declaration=F["declaration"]))
 	Found = results.first_calls(Bodies,Goal,Known.keys()|Offers.keys())
 	Recommendations = []
@@ -294,7 +323,7 @@ def inspect_calls(LibraryView, Raw, Expected=None):
 			File = seal_file(Row)
 			Receipt = json.loads(local(LibraryView.root,File["path"]).read_bytes())
 			Source = Receipt["roots"][Row["formal"]["root"]]
-			if(Run["input_hashes"].get(Source["file"])==Source["source_sha256"]):
+			if(Inputs.get(results.source_name(Source["file"]))==Source["source_sha256"]):
 				Usable.append(K)
 		Recommendations.append(dict(declaration=Name,fromDeclarations=sorted(Calls),candidates=sorted(Hits),
 			id=Usable[0] if len(Usable)==1 else None))

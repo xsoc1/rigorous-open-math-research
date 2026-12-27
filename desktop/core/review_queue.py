@@ -118,6 +118,15 @@ def index(Config, Pr, Trees=None, Sources=None, *, CandidateOnly=False, Reader=N
 	return read(Head),{} if CandidateOnly else read(Base),Files
 
 
+def lean_changes(Config, Index, Head, Paths, Reader=None, *, Root=None):
+	import claim_changes as delta
+	def read(Names):
+		Queries = [(Head,N) for N in Names if not Reader or N in Reader.trees[Head]]
+		Loaded = Reader.read(Queries,Limits=EVIDENCE) if Reader else blobs(Config,Queries,Limits=EVIDENCE)
+		return {N:Raw for (_,N),Raw in Loaded.items()}
+	return delta.lean_changes(Index,Paths,read,Root=Root)
+
+
 def compare(Config, Pr, Paths, Root=None):
 	import claim_changes as delta
 	Trees,Sources = None,{}
@@ -138,7 +147,7 @@ def compare(Config, Pr, Paths, Root=None):
 	H = Overlay or Head
 	Index,Old,_ = index(Config,dict(Pr,head=H),Trees,Sources)
 	Used = delta.source_changes(Sources[Base],Sources[H],Paths)
-	Rows = delta.compare(Old,Index,Paths,Used)
+	Rows = delta.compare(Old,Index,Paths,Used,Lean=lean_changes(Config,Index,H,Paths,Root=Root))
 	if(Overlay and Overlay!=Head):
 		Different = changed(Trees[Head],Trees[Overlay])
 		# A head-only review must not imply coverage of a newer upstream proof.
@@ -146,7 +155,8 @@ def compare(Config, Pr, Paths, Root=None):
 			or modules.RESULTS+K+"/claim.json" in Different}
 		if(Different.intersection(("state/claims.json",modules.MARKER,research_notes.INDEX))):
 			Blocked.update(Index)
-		Blocked = set(research_notes.downstream(Index,Blocked))
+		Blocked.update(lean_changes(Config,Index,H,Different,Root=Root))
+		Blocked = set(research_notes.downstream(Index,Blocked,Evidence=True))
 		for R in Rows:
 			if(R["id"] in Blocked):
 				R.update(eligible=False,updateBranch=True)
@@ -158,7 +168,7 @@ def compare(Config, Pr, Paths, Root=None):
 			continue
 		Links = review.link_only(review.review_evidence.cited_sources({Name:Source},Uses[0]))
 		if(Links):
-			for K in research_notes.downstream(Index,Uses):
+			for K in research_notes.downstream(Index,Uses,Evidence=True):
 				if(K in ById):
 					ById[K].setdefault("linkOnly",{}).update(Links)
 	return Rows
@@ -175,7 +185,7 @@ def proof_versions(Packet):
 				return
 			Seen.add(Key)
 			R = dict(Index[Key],context=Key!=K)
-			for Parent in R["needs"]:
+			for Parent in review.results.evidence_needs(R):
 				visit(Parent)
 			R.pop("title",None)
 			Rows.append(R)
@@ -211,7 +221,7 @@ def packet(Config, Pr, Selection, Goal, Previous=None, *, Revision=None, Reader=
 			ensure(Key in Index,"命题已删除或前提缺失: "+Key)
 			R = Index[Key]
 			Seen.add(Key)
-			Pending.extend(R["needs"])
+			Pending.extend(review.results.evidence_needs(R))
 			Names.update(F["path"] for F in R["files"] if F["role"] in review.GROUP
 				and (F["role"]!="note" or R["kind"] not in review.review_evidence.DELIVERABLE))
 			Names.update(S["path"] for S in review.review_evidence.cited_sources(Sources,Key).values() if S["path"])
@@ -228,6 +238,18 @@ def packet(Config, Pr, Selection, Goal, Previous=None, *, Revision=None, Reader=
 		for Name in Names:
 			ensure((Head,Name) in Originals,"缺少证明原件: "+Name)
 			save(Name,Originals[Head,Name])
+		Pinned = review.results.pinned_files(Index,Seen,lambda N:Originals.get((Head,N)))
+		for Name in Pinned.keys()&Names:
+			ensure(state.digest(Originals[Head,Name])==Pinned[Name],"导入源码与封装不符："+Name)
+		Helpers = [(Head,review.attachment(N)) for N in sorted(Pinned.keys()-Names)]
+		if(Helpers):
+			Left = EVIDENCE[1]-sum(map(len,Originals.values()))
+			ensure(Left>0 and len(Names)+len(Helpers)<=500,"材料过多，请分批送审")
+			Limits = (EVIDENCE[0],Left)
+			Extra = Reader.read(Helpers,Limits=Limits) if Reader else blobs(Config,Helpers,Limits=Limits)
+			for Key in Helpers:
+				ensure(Key in Extra and state.digest(Extra[Key])==Pinned[Key[1]],"导入源码缺失或已变化："+Key[1])
+				save(Key[1],Extra[Key])
 		# Compare evidence, not commit counts. Each fingerprint covers its premise cone.
 		P,Files = review.prepare(Root,Selection,Goal,Pr)
 		Fingerprints = proof_versions(P)
@@ -302,6 +324,35 @@ def status(Place):
 	return Info
 
 
+def approval_packets(Job):
+	Packets = dict(Job.get("prior",{}))
+	if(Job.get("packet")):
+		for Key in Job.get("submitted",Job.get("selected",[])):
+			Packets[Key] = Job["packet"]
+	return Packets
+
+
+def require_approved(Place, Config, Job):
+	"""Unchanged skips re-dispatch only. Bind each selected claim to a checked report."""
+	Selected,Pr = Job.get("selected"),Job.get("pr")
+	Packets = approval_packets(Job)
+	ensure(Selected and all(K in Packets for K in Selected),"缺少对应的审阅报告，请重新委托未通过的命题")
+	Checked = {}
+	for Token in {Packets[K] for K in Selected}:
+		state.require_hash(Token)
+		P = read_json(review.local(Place,Token+"/manifest.json"))
+		ensure(review.identity(P)==Token and not P.get("frozen") and P["goal"]==Job["goal"] and
+			all(P["pr"][F]==Pr[F] for F in ("repo","repository","number","base","author")),"委托与本次 PR 不符")
+		File = review.local(Place,Token+"/report.json")
+		ensure(File.is_file(),"审阅任务尚未完成，请核对未通过项")
+		Report = review.report_for(P,review.read(File,review.REPORT_LIMIT))
+		ensure(Report["verdict"]=="APPROVED","审阅任务尚未通过，请先处理待审或退修内容")
+		Checked[Token] = proof_versions(P)
+	CurrentPacket,_,Current = packet(Config,Pr,Selected,Job["goal"])
+	ensure(not any(C.get("disputed") for C in CurrentPacket["claims"]),"所选命题或依赖存在争议来源，请重新核对")
+	ensure(all(Checked[Packets[K]].get(K)==Current[K] for K in Selected),"委托原件或证据已变化，请按当前版本重新送审")
+
+
 def update(Place, Config, Item, Spec, Explicit=False):
 	Active = Place/"active.json"
 	if(Item["state"]!="OPEN" or (Item["isDraft"] and not Explicit)):
@@ -311,14 +362,19 @@ def update(Place, Config, Item, Spec, Explicit=False):
 	# Retire the previous pointer before any network work. Old reports remain with old bytes.
 	Old = read_json(Active)
 	Previous = {} if Explicit or Old.get("pr",{}).get("base")!=Pr["base"] else Old.get("evidence",{})
-	state.atomic_write(Active,state.json_bytes(dict(Spec,preparing=True,evidence=Previous)))
+	Carried = {K:Id for K,Id in approval_packets(Old).items() if K in Previous}
+	Previous = {K:Previous[K] for K in Carried}
+	state.atomic_write(Active,state.json_bytes(dict(Spec,preparing=True,pr=Pr,evidence=Previous,prior=Carried)))
 	try:
 		P,Files,Evidence = packet(Config,Pr,Spec["selected"],Spec["goal"],Previous)
 	except (ValueError,OSError,KeyError,TypeError) as Error:
-		state.atomic_write(Active,state.json_bytes(dict(Spec,pr=Pr,problem=str(Error),evidence=Previous)))
+		state.atomic_write(Active,state.json_bytes(dict(Spec,pr=Pr,problem=str(Error),evidence=Previous,prior=Carried)))
 		raise
+	Submitted = P["selected"] if P else []
+	Prior = {K:Id for K,Id in Carried.items() if K not in Submitted and Previous[K]==Evidence.get(K)}
 	if(not P):
-		state.atomic_write(Active,state.json_bytes(dict(Spec,pr=Pr,unchanged=True,evidence=Evidence)))
+		ensure(current(Config,Pr["number"])==Pr,"组包时已有新提交，请刷新")
+		state.atomic_write(Active,state.json_bytes(dict(Spec,pr=Pr,unchanged=True,evidence=Evidence,prior=Prior)))
 		return
 	Key = review.identity(P)
 	Job = Place/Key
@@ -327,7 +383,7 @@ def update(Place, Config, Item, Spec, Explicit=False):
 		state.atomic_write(Job/"review.zip",review.archive(P,Files))
 	Current = current(Config,Pr["number"])
 	ensure(Current==Pr,"组包时已有新提交，请刷新")
-	state.atomic_write(Active,state.json_bytes(dict(Spec,pr=Pr,packet=Key,evidence=Evidence,submitted=P["selected"])))
+	state.atomic_write(Active,state.json_bytes(dict(Spec,pr=Pr,packet=Key,evidence=Evidence,submitted=Submitted,prior=Prior)))
 
 
 def current(Config, Number, Preview=False):
@@ -361,7 +417,7 @@ def refresh(Store, Config, Data):
 					Item = board.verify(Config,"item:pullRequest(number:"+str(N)+"){__typename "+board.COMMON+" "+board.PR+"}")["item"]
 				ensure(Item,"无法同步已委托的 PR")
 				Active = Item["state"]=="OPEN" and (not Item["isDraft"] or Old.get("pr",{}).get("draft"))
-				if(Old.get("auto") and ((Active and Old.get("pr")!=pull(Config,Item)) or (not Active and not Old.get("paused")))):
+				if(Old.get("auto") and ((Active and (Old.get("preparing") or Old.get("pr")!=pull(Config,Item))) or (not Active and not Old.get("paused")))):
 					update(Place,Config,Item,{K:Old[K] for K in ("auto","selected","goal")})
 				elif(not Old.get("auto") and (not Active or Old.get("pr")!=pull(Config,Item))):
 					state.atomic_write(Pointer,b"{}")

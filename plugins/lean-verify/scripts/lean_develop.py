@@ -21,7 +21,7 @@ import time
 import uuid
 
 from lean_feedback import FeedbackSession, LOADED_FEEDBACK_SHA256, ProtocolFailure
-from lean_runtime import _ArtifactBindingWindow, LOADED_RUNTIME_CODE_SHA256, LOADED_RUNTIME_SHA256, LeanRuntime, aggregate_results, background_options, current_python_code_hash, full_output, hash_bytes, hash_json, mask_lean_source, now_iso, python_code_identity, result_status, sha256_file, source_snapshot, tool_path, write_json
+from lean_runtime import _ArtifactBindingWindow, LOADED_RUNTIME_CODE_SHA256, LOADED_RUNTIME_SHA256, LeanRuntime, aggregate_results, artifact_files, background_options, check_absent, current_python_code_hash, full_output, hash_bytes, hash_json, mask_lean_source, now_iso, python_code_identity, result_status, sha256_file, source_snapshot, tool_path, write_json
 from lean_feedback import LOADED_FEEDBACK_CODE_SHA256
 from lean_runtime import workflow_scripts
 from lean_evidence import TOOL_NAMES, recheck_manifest
@@ -427,11 +427,12 @@ class DevelopSession:
 						if(Name in ExpectedPaths and ExpectedPaths[Name] != str(host_path(Part))):
 							raise ProtocolFailure("ambiguous final forest source artifact key")
 						ExpectedPaths[Name] = str(host_path(Part))
-						if(Module["ir"] is not None):
-							IrName = Prefix + Module["module"] + ".ir"
-							if(IrName in ExpectedPaths and ExpectedPaths[IrName] != str(host_path(Module["ir"]))):
+					for Kind, Suffix in (("ir", ".ir"), ("ir_sig", ".ir.sig")):
+						if(Module.get(Kind) is not None):
+							IrName = Prefix + Module["module"] + Suffix
+							if(IrName in ExpectedPaths and ExpectedPaths[IrName] != str(host_path(Module[Kind]))):
 								raise ProtocolFailure("ambiguous final forest source interpreter key")
-							ExpectedPaths[IrName] = str(host_path(Module["ir"]))
+							ExpectedPaths[IrName] = str(host_path(Module[Kind]))
 				if(Result["inventories"][Key] != ExpectedPaths):
 					raise ProtocolFailure("final forest source artifacts differ from its independent projection")
 				Artifacts = {}
@@ -791,14 +792,6 @@ def bind_sources(Contract, Workspace, Bindings):
 	Contract.update(isolation=Workspace,input_file_hashes=Inputs)
 
 
-def check_absent(Workspace):
-	# A new local source shadowing a previously external import changes resolution.
-	Root = Path(Workspace["root"])
-	for Name in Workspace["absent"]:
-		if((Root/Name).is_file()):
-			raise ValueError("new local import or configuration: "+Name)
-
-
 def stage_sources(Runtime, Targets, Output, Timeout):
 	"""Follow Lean's parser, not filename heuristics. No other proof or scratch work is copied."""
 	from lean_runtime import CONFIGURATION_NAMES
@@ -901,13 +894,20 @@ def batch_input_snapshot(Runtime, ListPath, Targets):
 def evidence_paths(Manifest, Paths):
 	Evidence = Manifest.get("evidence") or {}
 	Target = Manifest.get("target") or {}
-	Paths.update(Path(Name) for Name in Evidence.get("compiled_artifacts") or {})
-	Paths.update(Path(Item["path"]) for Item in (Target.get("import_artifacts") or {}).values())
+	Objects = set(Evidence.get("compiled_artifacts") or {})
+	Objects.update(Item["path"] for Item in (Target.get("import_artifacts") or {}).values())
+	for Pathname in map(Path, Objects):
+		if(Pathname.suffix == ".olean"):
+			Paths.update(artifact_files(Pathname))
+		else:
+			Paths.add(Pathname)
 	if(Target.get("extraction_file")):
 		Paths.add(Path(Target["extraction_file"]))
 	if(Evidence.get("run_directory")):
 		Directory = Path(Evidence["run_directory"])
 		Paths.update(Directory / Name for Name in ("input-snapshot.json", "run-manifest.json"))
+		if(Evidence.get("isolated_run") is True):
+			Paths.add(Directory.parents[1] / "run-index.json")
 		Paths.update(Directory / Name for Name in Evidence.get("generated_sources", {}))
 	for Command in (Manifest.get("build") or {}).get("commands", []):
 		Paths.update(Path(Command[Name]) for Name in ("job_record", "stdout_log", "stderr_log") if Command.get(Name))
@@ -930,14 +930,16 @@ def batch_evidence_snapshot(Rows, ExtraPaths=(), *, Paths=None):
 	return Observed
 
 
-def checked_summary(Id, Contract, Argv, Batch, Paths):
+def checked_summary(Id, Contract, Argv, Batch, Paths, Isolated=False):
 	# Keep the expression graph out of the batch frame, including saved f_locals on Python 3.10.
 	Arguments = verifier_parser().parse_args(Argv)
 	Arguments.batch_build = Batch
+	Arguments.isolated_run = Isolated
 	Manifest, File = verify_project(Arguments)
 	Paths.add(File)
 	evidence_paths(Manifest, Paths)
-	return dict(id=Id,declaration=Contract["declaration"],manifest=str(File),manifest_sha256=hash_bytes(manifest_bytes(Manifest)),
+	Digest = getattr(Arguments, "manifest_sha256", None) or hash_bytes(manifest_bytes(Manifest))
+	return dict(id=Id,declaration=Contract["declaration"],manifest=str(File),manifest_sha256=Digest,
 		exact_root_passed=False,machine=Manifest["machine"],root_closure=Manifest["root_closure"],
 		axioms=(Manifest.get("target") or {}).get("axioms"),semantic=Manifest["semantic"])
 
@@ -948,7 +950,11 @@ def verify_targets(Arguments):
 	ListPath = Path(Arguments.targets).resolve()
 	Runtime = LeanRuntime(Root, Output, Arguments.lean, Arguments.lake, Arguments.direct)
 	Isolated = getattr(Arguments, "isolate", False)
+	def progress(Phase, Done):
+		if(Isolated):
+			print("lean-progress/v1", Phase, Done, len(Targets), file=sys.stderr, flush=True)
 	if(Isolated):
+		progress("sources", 0)
 		Runtime,Workspace,Files,Originals = stage_sources(Runtime, Targets, Output, Arguments.timeout)
 		Root = Runtime.Root
 	Initial = batch_input_snapshot(Runtime, ListPath, Targets)
@@ -958,8 +964,9 @@ def verify_targets(Arguments):
 	Paths = set()
 	Results = []
 	for Id, Contract, Item in Targets:
+		progress("verify", len(Results))
 		Directory = Output / "targets" / Id
-		Directory.mkdir(parents=True, exist_ok=True)
+		Directory.mkdir(parents=True, exist_ok=not Isolated)
 		ContractPath = Directory / "contract.json"
 		# Keep the independently authored source list available to the verifier snapshot.
 		if(Contract.setdefault("input_file_hashes",{}).setdefault(str(ListPath),ListHash)!=ListHash):
@@ -971,14 +978,19 @@ def verify_targets(Arguments):
 		Audit = Item.get("semantic_audit")
 		if(Audit):
 			Argv += ["--semantic-audit", str((Root / Audit).resolve())]
-		Results.append(checked_summary(Id, Contract, Argv, Batch, Paths))
+		Results.append(checked_summary(Id, Contract, Argv, Batch, Paths, Isolated))
 	# Earlier root checks cannot authorize the later combined result. Observe a
 	# common input/version epoch on both sides of one terminal pass over all roots.
 	if(Isolated):
 		check_absent(Workspace)
+	progress("recheck", 0)
 	Before = batch_input_snapshot(Runtime, ListPath, Targets)
 	EvidenceBefore = batch_evidence_snapshot(Results, Paths=Paths)
-	Checks = [recheck_manifest(Item["manifest"]) for Item in Results]
+	Checks = []
+	for Item in Results:
+		Checks.append(recheck_manifest(Item["manifest"]))
+		progress("recheck", len(Checks))
+	progress("evidence", len(Checks))
 	EvidenceAfter = batch_evidence_snapshot(Results, Paths=Paths)
 	After = batch_input_snapshot(Runtime, ListPath, Targets)
 	if(Isolated):

@@ -16,7 +16,7 @@ from pathlib import Path
 
 from lean_runtime import _ArtifactBindingWindow, LeanRuntime, aggregate_results, bound_input_changes, full_output, hash_json, host_path, mask_lean_source, now_iso, result_status, run, scan_file, sha256_file, snapshot_exclusions, source_snapshot, tool_path, write_json
 from lake_build_guard import acquire, release
-from lean_evidence import TOOL_NAMES, artifact_files, bind_receipt
+from lean_evidence import TOOL_NAMES, artifact_files, bind_receipt, run_index
 
 ALLOWED_AXIOMS = frozenset(("propext", "Classical.choice", "Quot.sound"))
 SCRIPT_DIR = Path(__file__).resolve().parent
@@ -580,15 +580,12 @@ class BatchBuild:
 			else:
 				self.External.add(Name)
 				PathId = ("external", Artifact)
-			Parts = []
-			for File, Suffix in zip(artifact_files(Artifact), ("", ".server", ".private", ".ir")):
-				Record = Target["import_artifacts"].get(Name + Suffix)
-				if(Record is not None):
-					Parts.append(Record["sha256"])
-				elif(Suffix==".ir" or Name in (Target["module"], "LeanVerifyProbe")):
-					Parts.append(sha256_file(File) if File.is_file() else None)
-				else:
-					Parts.append(None)
+			Records = Target["import_artifacts"]
+			if(Name in (Target["module"], "LeanVerifyProbe")):
+				Parts = [sha256_file(File) if File.is_file() else None for File in artifact_files(Artifact)]
+			else:
+				Parts = [Records.get(Name + Suffix, {}).get("sha256") for Suffix in ("", ".server", ".private")]
+				Parts.extend(Records.get(Name, {}).get("ir", [None, None]))
 			Binding = PathId, tuple(Parts)
 			if(self.Imports.setdefault(Name, Binding) != Binding):
 				self.Changed = True
@@ -715,7 +712,7 @@ def _compile_local_sources(Runtime, FilePaths, WorkDir, Timeout, EpochGuard, Inp
 		if(Window is not None):
 			return Window.parts(Olean)
 		Olean = Path(Olean).resolve()
-		Parts = [Olean, Path(str(Olean) + ".server"), Path(str(Olean) + ".private"), Olean.with_suffix(".ir")]
+		Parts = artifact_files(Olean)
 		Bindings = []
 		for Part in Parts:
 			if(Part.exists() and not Part.is_file()):
@@ -758,6 +755,8 @@ def _compile_local_sources(Runtime, FilePaths, WorkDir, Timeout, EpochGuard, Inp
 				Bases.add(Part)
 			elif(Text.endswith(".ir")):
 				Bases.add(Part.with_suffix(".olean"))
+			elif(Text.endswith(".ir.sig")):
+				Bases.add(Part.with_suffix("").with_suffix(".olean"))
 			else:
 				raise ValueError("unsupported forest imported artifact part")
 		for Part in Resolved:
@@ -963,7 +962,7 @@ def _compile_local_sources(Runtime, FilePaths, WorkDir, Timeout, EpochGuard, Inp
 			Relative = Source.relative_to(Runtime.Root)
 			Olean = (Library / Relative).with_suffix(".olean")
 			Olean.parent.mkdir(parents=True, exist_ok=True)
-			if(Forest and any(Part.exists() for Part in [Olean, Path(str(Olean) + ".server"), Path(str(Olean) + ".private"), Olean.with_suffix(".ir")])):
+			if(Forest and any(Part.exists() for Part in artifact_files(Olean))):
 				return failed(Source, "expected forest output already exists before this compilation")
 			Command = compile_object(Runtime, Runtime.Root, Source, Olean, Library, Timeout, str(Relative))
 			Commands.append(Command)
@@ -1089,13 +1088,36 @@ def module_artifacts(Modules, ExcludedModules=()):
 		if(Module["module"] in ExcludedModules):
 			continue
 		Olean = host_path(Module["olean"])
-		for Suffix in ("", ".server", ".private"):
-			FilePath = Path(str(Olean) + Suffix)
-			if(FilePath.is_file()):
-				Files[Module["module"] + Suffix] = {"path": str(FilePath), "sha256": sha256_file(FilePath), "mtime_ns": FilePath.stat().st_mtime_ns}
-			elif(not Suffix):
-				Missing.append(str(FilePath))
+		Base, Server, Private, Ir, Signature = artifact_files(Olean)
+		for Suffix, FilePath in (("", Base), (".server", Server), (".private", Private)):
+			if(not FilePath.is_file()):
+				if(not Suffix):
+					Missing.append(str(FilePath))
+				continue
+			Name = Module["module"] + Suffix
+			if(Name in Files):
+				raise ValueError("ambiguous imported artifact: " + Name)
+			Record = {"path": str(FilePath), "sha256": sha256_file(FilePath), "mtime_ns": FilePath.stat().st_mtime_ns}
+			if(not Suffix):
+				# Preserve the olean-only semantic identity. Physical execution also
+				# binds each optional IR part, including the absence of a signature.
+				Record["ir"] = [sha256_file(P) if P.is_file() else None for P in (Ir, Signature)]
+				if(Record["ir"][1] and not Record["ir"][0]):
+					Missing.append(str(Ir))
+				for P, Digest in zip((Ir, Signature), Record["ir"]):
+					if(Digest):
+						Record["mtime_ns"] = max(Record["mtime_ns"], P.stat().st_mtime_ns)
+			Files[Name] = Record
 	return Files, Missing
+
+
+def changed_imports(Target):
+	Observed, Missing = module_artifacts(Target["imported_modules"], (Target["module"], "LeanVerifyProbe"))
+	Recorded = Target["import_artifacts"]
+	def binding(Item):
+		return (Item["path"], Item["sha256"], Item.get("ir")) if Item else None
+	return Missing + sorted(Name for Name in Recorded.keys() | Observed.keys()
+		if binding(Recorded.get(Name)) != binding(Observed.get(Name)))
 
 
 def inspection_source(Contract, ModuleName, OutputName):
@@ -1165,7 +1187,8 @@ def derive_target(Target, Environment, Contract):
 	if(bool(Contract.get("expected_type")) != (Expected is not None)):
 		raise ValueError("the elaborated expected statement is missing or unrequested")
 	ExpectedModules = Expected["semantic_modules"] if Expected else []
-	Target["environment_sha256"] = hash_json({"runtime": Environment["sha256"], "imports": {Name: Item["sha256"] for Name, Item in Artifacts.items()}})
+	Target["environment_sha256"] = hash_json({"runtime": Environment["sha256"], "imports": {Name: Item["sha256"] for Name, Item in Artifacts.items()},
+		"ir": {Name: Item["ir"] for Name, Item in Artifacts.items() if "ir" in Item}})
 	SemanticKeys = {Name + Suffix for Name in Target["semantic_modules"] + ExpectedModules for Suffix in ("", ".server", ".private")}
 	Target["semantic_environment_sha256"] = hash_json({"runtime": Environment["sha256"], "imports": {Name: Item["sha256"] for Name, Item in Artifacts.items() if Name in SemanticKeys}})
 	Definitions = definition_hashes(Target)
@@ -1303,8 +1326,9 @@ def verify_project(Arguments):
 			if(not Previous.get(Key) and Key != "definition_hashes"):
 				raise ValueError("previous manifest lacks a usable target identity")
 			Contract[Key] = Previous[Key]
-		if("input_file_hashes" in PreviousManifest["evidence"]["contract"]):
-			Contract["input_file_hashes"] = PreviousManifest["evidence"]["contract"]["input_file_hashes"]
+		for Key in ("input_file_hashes", "isolation"):
+			if(Key in PreviousContract):
+				Contract[Key] = PreviousContract[Key]
 	requested_type_representation(Contract)
 	BoundInputChanges = bound_input_changes(Root, Contract)
 	Environment = Runtime.environment() if Arguments.build or Contract else {"lean_version": None, "lake_version": None, "lean_status": "not_probed", "lake_status": "not_probed", "scope": "source scan; no runtime launched"}
@@ -1348,9 +1372,7 @@ def verify_project(Arguments):
 	Changed += sorted(set(BoundInputChanges + bound_input_changes(Root, Contract)))
 	ArtifactChanges = []
 	if(Target and Target.get("status") == "checked"):
-		for Name, Item in Target["import_artifacts"].items():
-			if(not Path(Item["path"]).is_file() or sha256_file(Item["path"]) != Item["sha256"]):
-				ArtifactChanges.append(Name)
+		ArtifactChanges = changed_imports(Target)
 		ArtifactChanges += Target["imports_changed_during_check"] + Target["missing_artifacts"]
 	Fresh = not Changed and not ArtifactChanges
 	ChangedTools = [Name for Name, Digest in ToolHashes.items() if sha256_file(SCRIPT_DIR / Name) != Digest]
@@ -1369,16 +1391,28 @@ def verify_project(Arguments):
 		"target": Target, "semantic": Semantic, "root_closure": RootClosure,
 		"evidence": {"status": "current" if Fresh else "stale", "run_directory": str(RunDir), "input_sha256": hash_json(Initial), "snapshot_exclusions": [str(Item) for Item in Exclusions], "changed_inputs": Changed, "changed_imports": ArtifactChanges, "changed_tools": ChangedTools, "tool_hashes": ToolHashes, "contract": Contract, "contract_sha256": hash_json(Contract), "checker": "Lean compiler and Lean collectAxioms; no independent second kernel"},
 	}
+	Isolated = getattr(Arguments, "isolated_run", False)
+	if(Isolated):
+		Manifest["evidence"]["isolated_run"] = True
 	bind_receipt(Manifest)
 	# Machine-only receipts can be hundreds of MB. Encode once, preserving the v2 object.
 	Raw = manifest_bytes(Manifest)
-	(RunDir / "run-manifest.json").write_bytes(Raw)
-	Temporary = Output / (RunId + ".tmp")
-	Temporary.write_bytes(Raw)
-	os.replace(Temporary, Output / "run-manifest.json")
+	Published = RunDir / "run-manifest.json"
+	with Published.open("xb") as Stream:
+		Stream.write(Raw)
+	Digest = hashlib.sha256(Raw).hexdigest() if Isolated or Batch else None
+	Arguments.manifest_sha256 = Digest
+	if(Isolated):
+		# A fresh isolated directory is never a mutable "latest" slot.
+		write_json(Output / "run-index.json", run_index(RunDir, Digest))
+	else:
+		Published = Output / "run-manifest.json"
+		Temporary = Output / (RunId + ".tmp")
+		Temporary.write_bytes(Raw)
+		os.replace(Temporary, Published)
 	if(Batch):
-		Batch.publish(Manifest, hashlib.sha256(Raw).hexdigest())
-	return Manifest, Output / "run-manifest.json"
+		Batch.publish(Manifest, Digest)
+	return Manifest, Published
 
 
 def make_parser():
