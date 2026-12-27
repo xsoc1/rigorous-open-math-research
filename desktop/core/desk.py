@@ -51,6 +51,10 @@ def handle(Request, Cache):
 	Root = Path(Request["root"])
 	if(not Root.is_absolute() or not Root.is_dir()):
 		raise ValueError("项目位置不可访问. 请选择本地文件夹.")
+	if(Op=="storage"):
+		import desk_storage
+		return desk_storage.execute(Cache,Root,Request["storage"],
+			Source=Path(Request["source"]) if Request.get("source") else None,Confirm=Request.get("confirm"))
 	if(Op=="flow"):
 		import delivery_flow as flow
 		Body = Request["flow"]

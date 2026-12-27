@@ -2,7 +2,7 @@
 
 [English](README_EN.md) | [使用与迁移](docs/v2.0-guide.md) | [实施与验证](docs/v2.0-implementation-status.md)
 
-**[下载 MathDesk 0.9.7 · Windows x64 单文件版](https://github.com/xsoc1/rigorous-open-math-research/releases/download/mathdesk-v0.9.7/MathDesk.exe)** · [纯命令行版](https://github.com/xsoc1/rigorous-open-math-research/releases/download/mathdesk-v0.9.7/MathDesk-CLI.zip) · [版本说明](https://github.com/xsoc1/rigorous-open-math-research/releases/tag/mathdesk-v0.9.7) · 仅供个人研究学习使用.
+**[下载 MathDesk 0.9.8 · Windows x64 单文件版](https://github.com/xsoc1/rigorous-open-math-research/releases/download/mathdesk-v0.9.8/MathDesk.exe)** · [纯命令行版](https://github.com/xsoc1/rigorous-open-math-research/releases/download/mathdesk-v0.9.8/MathDesk-CLI.zip) · [版本说明](https://github.com/xsoc1/rigorous-open-math-research/releases/tag/mathdesk-v0.9.8) · 仅供个人研究学习使用.
 
 研究者在工作台上读证明、判断路线和协作. 助手通过同一套内核建仓、调研、记录进展和核验. 关闭窗口或完全退出后, 助手仍能工作; Git 仓库保留可独立读取的原件.
 
@@ -55,6 +55,8 @@
 一段证明里的技巧, 先在原卡批注障碍、操作和位置. 后续研究可[按障碍找回](plugins/manage-math-research-program/skills/manage-math-research-program/references/task-context.md)至多三条线索, 核对原文后再单独建卡或选入交付简报. [示例](plugins/math-research-workflow/assets/handoff/brief.json)说明一种失败的截断方法何时值得再试.
 
 送审时展开原件清单, 可先核对随附的术语定义和所引原文. [整理可分享的附件](plugins/lean-verify/skills/lean-verify/references/v2-submission.md#carry-definitions-into-pr-review)后, 登记新命题即可一并绑定, 无需重复选取.
+
+**整理旧项目.** 点击项目名 → 存储管理 → 分析旧目录. 先预览可归档的批次和必须保留的材料. 恢复按原路径逐件核对, 不覆盖新文件. 新项目可[复用固定的 Lean 依赖](plugins/math-research-workflow/skills/math-research-workflow/references/storage.md), 不共用编译输出.
 
 ## 选择组件
 

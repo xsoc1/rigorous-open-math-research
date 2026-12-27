@@ -36,6 +36,10 @@ Windows 也可从解压目录使用 `mathdesk.cmd` (需 Python 启动器); 在 L
 
 宿主可把当前可见的委派和回传工具名用逗号分隔写入 `MATHDESK_HOST_TOOLS`, 用 `mathdesk info` 查看建议. 不提供清单时默认交协调者; 只有克隆作者会话的工具不能独审. [核对下一步和交接方式](plugins/math-research-workflow/skills/math-research-workflow/references/harness.md#从作者核验到独审)
 
+## 存储与复现
+
+用 `mathdesk storage scan --project P --source OUTPUT` 盘点旧核验目录, `storage tidy` 按返回的批次编号预览, 确认后才归档. 用 `storage restore` 预览并按原路径恢复. 在可信机器上用原版本复核, 不执行别人提供的清单中的程序. 新批次可选择 `lean --managed-output`, 也可通过 `environment` 登记已安装的工具链与固定依赖. [完整示例与恢复条件](plugins/math-research-workflow/skills/math-research-workflow/references/storage.md).
+
 ## For a headless host
 
 Use a trusted copy of `python3 -I -B -X utf8 cli/mathdesk.py` or `sh ./mathdesk`. Run `brief --project P --compact` to resume and `guide` for the optional agent handoff. Use `--help` with any command. No GUI, local server or model is required. Install Git for new projects, PyYAML for YAML tools and the project's pinned Lean environment for formal work. The CLI uses the same evidence rules as the desktop. Use `flow capabilities` for the versioned request, `flow plan --project P --base REV` for independent delivery sets and `flow assets --project P --query TEXT` for reuse. Pass file access and consent separately from JSON. A preview never pushes a branch.

@@ -317,6 +317,19 @@ class FlowTests(unittest.TestCase):
 		with self.assertRaises(ValueError):
 			records.checked_sources(Row,Packet,{},state)
 
+	def test_central_lean_root_requires_matching_staged_path_and_version(self):
+		Name = "formal/old/Width.lean"
+		Pin = "a"*64
+		Fact = dict(file="Width.lean",source_sha256=Pin,source_inputs={"Width.lean":Pin})
+		Packet = dict(review_index=3,catalog_goal="A",roots={"A":Fact},files={Name:Pin})
+		Row = dict(files=[dict(path=Name,sha256=Pin,role="lean")],formal=dict(root="A"))
+		self.assertEqual(records.source_files(Packet,Row)["Width.lean"],Pin)
+		self.assertEqual(list(records.source_locations(Row,Packet,{})),[("Width.lean",Name,Pin)])
+		Packet["files"] = {"another/Width.lean":Pin}
+		self.assertNotIn("Width.lean",records.source_files(Packet,Row))
+		Packet["files"] = {Name:"b"*64}
+		self.assertNotIn("Width.lean",records.source_files(Packet,Row))
+
 	def test_nested_source_pins_drive_staging_pr_impact_and_incremental_checks(self):
 		import claim_changes
 		A,B,C = ("a"*64,"b"*64,"c"*64)

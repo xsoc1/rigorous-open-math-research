@@ -2,7 +2,7 @@
 
 [中文](README.md) | [Use and migration](docs/v2.0-guide.md) | [Implementation and validation](docs/v2.0-implementation-status.md)
 
-**[Download MathDesk 0.9.7 · Windows x64](https://github.com/xsoc1/rigorous-open-math-research/releases/download/mathdesk-v0.9.7/MathDesk.exe)** · [Headless CLI](https://github.com/xsoc1/rigorous-open-math-research/releases/download/mathdesk-v0.9.7/MathDesk-CLI.zip) · [Release notes](https://github.com/xsoc1/rigorous-open-math-research/releases/tag/mathdesk-v0.9.7) · For personal research and study.
+**[Download MathDesk 0.9.8 · Windows x64](https://github.com/xsoc1/rigorous-open-math-research/releases/download/mathdesk-v0.9.8/MathDesk.exe)** · [Headless CLI](https://github.com/xsoc1/rigorous-open-math-research/releases/download/mathdesk-v0.9.8/MathDesk-CLI.zip) · [Release notes](https://github.com/xsoc1/rigorous-open-math-research/releases/tag/mathdesk-v0.9.8) · For personal research and study.
 
 Researchers read proofs, choose routes and review contributions. External agents use the same project files and evidence checks without starting the desktop, installing separate skills or connecting an MCP server.
 
@@ -55,6 +55,8 @@ For a [research handoff](plugins/math-research-workflow/skills/math-research-wor
 For a useful step buried in a proof, annotate the obstacle, move and locator on the original card. [Search by obstacle](plugins/manage-math-research-program/skills/manage-math-research-program/references/task-context.md) for up to three leads. Check the proof before citing a step separately or selecting it for a brief. [Example](plugins/math-research-workflow/assets/handoff/brief.json): when to revisit a failed cutoff.
 
 Expand the review package to inspect the definitions and source excerpts included with the proof. [Stage the shareable files](plugins/lean-verify/skills/lean-verify/references/v2-submission.md#carry-definitions-into-pr-review) once; new result records bind them automatically.
+
+**Reclaim local space.** Open the project switcher → 存储管理. Inspect a legacy output folder before archiving completed batches. Restore to the original paths without overwriting edits. Project files and pending work stay in place. The [CLI](plugins/math-research-workflow/skills/math-research-workflow/references/storage.md) can also share version-pinned Lean dependencies without sharing mutable build outputs.
 
 ## Choose a component
 

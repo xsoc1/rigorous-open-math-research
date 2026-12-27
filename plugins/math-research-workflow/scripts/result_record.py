@@ -267,7 +267,7 @@ def recorded_scope(Row, Read):
 		state.require_hash(Root[Field])
 		check(Root[Field]==Decl[Field])
 	File = source_name(Root["file"])
-	Original = source_files(Packet)[File]
+	Original = source_files(Packet,Row)[File]
 	check(any(F["role"]=="lean" and F["sha256"]==Original and Path(F["path"]).name==Path(File).name for F in Files))
 	check(Packet["review"]!=Packet["readback"] and len(set(Packet["reviewers"]))==2)
 	Reviewers,Reports = set(),{}
@@ -317,8 +317,33 @@ def source_name(Name):
 	return Name
 
 
-def source_files(Packet):
-	return portable_inputs({N:D for N,D in Packet["files"].items() if N.endswith(".lean")})
+def source_files(Packet, Row=None):
+	Files = portable_inputs({N:D for N,D in Packet["files"].items() if N.endswith(".lean")})
+	# Older central catalogues stage a project-relative path while Lean names
+	# it relative to the declared source root. Require both exact bindings.
+	if(Row is not None and Packet.get("review_index")==3):
+		Bound = {F["path"]:F["sha256"] for F in Row["files"] if F["role"]=="lean"}
+		# A registration can relocate Old/src/M.lean to New/src/M.lean.
+		# The bound receipt (shared by its parts) identifies New, not a basename.
+		Goal = Packet["catalog_goal"]
+		Prefix = modules.RESULTS+Goal+"/"
+		Owners = {F["path"][:-len("verification/LEAN.json")] for F in Row["files"] if F["role"]=="build"
+			and F["path"].startswith(modules.RESULTS) and F["path"].endswith("/verification/LEAN.json")}
+		check(len(Owners)<=1)
+		Owner = next(iter(Owners),Prefix)
+		def staged(Pathname):
+			if(Pathname.startswith(Owner)):
+				return Prefix+Pathname[len(Owner):]
+			return Pathname
+		for Fact in Packet["roots"].values():
+			Name = source_name(Fact["file"])
+			if(Name not in Files):
+				Matches = [N for N,D in Bound.items() if Files.get(staged(N))==D==Fact["source_sha256"]
+					and ("/"+N).endswith("/"+Name)]
+				check(len(Matches)<=1)
+				if(Matches):
+					Files[Name] = Bound[Matches[0]]
+	return Files
 
 
 def module_inputs(Fact):
@@ -366,7 +391,7 @@ def source_locations(Row, Packet, Index, *, Selected=False, Sheet=None, Trail=()
 	for Item in Items:
 		for Name,Digest in module_inputs(Item).items():
 			check(Inputs.setdefault(Name,Digest)==Digest)
-	Local = source_files(Packet)
+	Local = source_files(Packet,Row)
 	# A prebuilt module was not recompiled here. Recover its own proof root's
 	# source inputs, not the rest of its manuscript. For a local build the
 	# consuming run already fixes the input set; only resolve provenance.

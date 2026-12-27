@@ -15,6 +15,7 @@ TOOLS = {
 	"merged": (runtime.WORKFLOW/"merged_results.py", "inspect a result in the current checkout before reusing it"),
 	"result": (runtime.WORKFLOW/"result_record.py", "bind a new record or inspect a claim and its evidence"),
 	"develop": (runtime.LEAN/"lean_develop.py", "develop Lean proofs and inspect exact targets"),
+	"evidence": (runtime.LEAN/"lean_evidence.py", "recheck a trusted local verifier manifest (not an incoming file)"),
 	"submission": (runtime.LEAN/"lean_submission.py", "prepare, review and seal verified submissions"),
 	"reviewer": (runtime.MANAGE/"research_review.py", "dispatch or receive an independent review"),
 	"assets": (runtime.MANAGE/"research_assets.py", "work with the shared research library"),
@@ -76,7 +77,27 @@ if __name__=="__main__":
 		del sys.argv[1]
 	if(len(sys.argv)>1 and sys.argv[1] in TOOLS):
 		try:
-			tool(sys.argv[1])
+			if(sys.argv[1] in ("submission","evidence","develop")):
+				import argparse
+				Options = argparse.ArgumentParser(add_help=False,allow_abbrev=False)
+				Options.add_argument("--environment")
+				Options.add_argument("--workspace",type=Path)
+				Args,Rest = Options.parse_known_args(sys.argv[2:])
+				if(Args.environment):
+					# Keep the reviewer's module binding independent of the reader.
+					import lean_profiles, subprocess
+					Rest = lean_profiles.bind_command(sys.argv[1],Args,Rest)
+					if(Args.workspace):
+						Rest[:0] = ["--workspace",str(Args.workspace)]
+					sys.exit(subprocess.run([sys.executable,"-I","-B","-X","utf8",str(Path(__file__).resolve()),sys.argv[1],*Rest]).returncode)
+				sys.argv[2:] = Rest
+				# Bind every imported workflow module to the verifier's actual source.
+				sys.path.insert(0,str(runtime.LEAN))
+				import lean_runtime, storage_access
+				with storage_access.lease(Args.workspace):
+					tool(sys.argv[1])
+			else:
+				tool(sys.argv[1])
 		except (ValueError,OSError,ImportError) as Error:
 			sys.exit(str(Error))
 	else:

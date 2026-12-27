@@ -226,6 +226,12 @@ def changed_texts(Root, Files, Old):
 
 
 def search(Root, Cache, Query, Offset=0, Limit=50):
+	import research_state
+	with research_state.writer_lock(reading.local(Cache,"library.lock")):
+		return indexed_search(Root,Cache,Query,Offset,Limit)
+
+
+def indexed_search(Root, Cache, Query, Offset, Limit):
 	Query = harness.require_text(Query, "关键词", 180).strip()
 	Files, Errors = inventory(Root)
 	Files = {N:Info for N,Info in Files.items() if reader_file(N)}

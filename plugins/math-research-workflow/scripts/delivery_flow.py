@@ -188,6 +188,15 @@ def execute(Root, Request, *, Source=None, Output=None, Confirm=None, Cache=None
 	try:
 		with modules.snapshot():
 			Result = dispatch(Root,Request,Source,Output,Confirm,Cache,Connection)
+		if(Op=="register" and Confirm and Result.get("status")=="applied"):
+			import desk_storage
+			try:
+				Project = Path(Root).resolve(strict=True)
+				Workspace = Cache or review.registered_workspace(Project)
+				if(Workspace and (Report:=desk_storage.after_registration(Workspace,Project,Result["added"]))):
+					Result["storage"] = Report
+			except desk_storage.FAILURES as Error:
+				Result["storage"] = dict(status="blocked",error=str(Error))
 		return dict(schema=SCHEMA,operation=Op,status="ok") | Result
 	except subprocess.TimeoutExpired:
 		Message = "Git 或 GitHub 未在限时内返回。若正在提交，请先核对远端分支，再按原预览重试。"
@@ -217,4 +226,9 @@ def from_args(Args):
 		Request = dict(schema=SCHEMA,operation=Args.operation or "capabilities",**FromFlags)
 	if(Request.get("operation")!="capabilities"):
 		ensure(Args.project,"请选择 --project")
-	return execute(Args.project,Request,Source=Args.source,Output=Args.output,Confirm=Args.confirm)
+	Cache = getattr(Args,"workspace",None)
+	if(Cache):
+		import storage_files
+		ensure(Request["operation"]=="register","仅登记成果时指定归档工作区")
+		Cache = storage_files.absolute(Cache)
+	return execute(Args.project,Request,Source=Args.source,Output=Args.output,Confirm=Args.confirm,Cache=Cache)

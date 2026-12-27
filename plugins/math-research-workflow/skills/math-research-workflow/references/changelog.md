@@ -1,5 +1,9 @@
 # Release history
 
+## 2.38.0 · MathDesk 0.9.8 (2026-12-27)
+
+[Local storage](storage.md) tracks new batches, protects pending work, inspects earlier layouts, and restores original paths. Old explicit outputs remain usable.
+
 ## 2.37.0 · MathDesk 0.9.7 (2026-12-27)
 
 Check the transitive project sources of a reviewed part. Keep independently complete sources available when a different part is missing a module. Prefer a locally selected question on resumption and keep the end of a long issue.

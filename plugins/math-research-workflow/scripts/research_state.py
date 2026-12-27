@@ -102,6 +102,17 @@ def preserve_blob(Item, Data):
 
 @contextmanager
 def writer_lock(Item):
+	if(Item.parent.name==".research-state" and Item.name in ("lean-step.lock","claims.lock","lean-return.lock")):
+		from storage_access import project_lease
+		with project_lease(Item.parent.parent), file_lock(Item):
+			yield
+	else:
+		with file_lock(Item):
+			yield
+
+
+@contextmanager
+def file_lock(Item):
 	Item.parent.mkdir(parents=True, exist_ok=True)
 	with Item.open("a+b") as Stream:
 		Stream.seek(0)
@@ -370,7 +381,8 @@ def job_status(Project, JobId):
 def create_job(Root, JobId, Spec):
 	Item = job_path(Root, JobId)
 	Fingerprint = digest(json_bytes(Spec))
-	with writer_lock(Item.with_suffix(".lock")):
+	from storage_access import project_lease
+	with project_lease(Path(Root)), writer_lock(Item.with_suffix(".lock")):
 		if(Item.exists()):
 			Existing = load_job(Root, JobId)
 			if(Existing["request_sha256"] != Fingerprint):

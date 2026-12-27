@@ -432,7 +432,7 @@ def registration(View, Pathname, Key, As=None):
 	# Carry reviewed helpers that were staged but not attached to the draft as
 	# independent entries. Never relocate the originals of another claim.
 	if(Packet.get("review_index")==3):
-		Owned = records.source_files(Packet)
+		Owned = records.source_files(Packet,Row)
 		for N,Dest,Digest in records.source_locations(Row,Packet,View.rows):
 			if(N not in Owned or Dest in Blobs):
 				continue

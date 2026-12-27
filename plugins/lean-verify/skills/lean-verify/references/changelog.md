@@ -1,5 +1,9 @@
 # Release history
 
+## 2.38.0 · MathDesk 0.9.8 (2026-12-27)
+
+The companion workflow can register prebuilt environments and archive settled evidence. Verifier identity, recheck rules, and manifest formats are unchanged.
+
 ## 2.37.0 · MathDesk 0.9.7 (2026-12-27)
 
 Read split IR in dependency order and bind its signature as a separate input. New isolated targets keep a single immutable manifest plus a small versioned index. Each declaration and the final batch are still verified separately.

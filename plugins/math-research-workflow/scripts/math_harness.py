@@ -395,9 +395,13 @@ def find(Catalog, Query, Limit=3, Manage=None, Root=None):
 def parser(Program=None):
 	Parser = argparse.ArgumentParser(prog=Program,description=__doc__)
 	Sub = Parser.add_subparsers(dest="action", required=True)
+	import desk_storage, lean_profiles
+	desk_storage.arguments(Sub)
+	lean_profiles.arguments(Sub)
 	Flow = Sub.add_parser("flow",help="preview a delivery, verify a return or reuse a pinned result (flow capabilities)")
 	Flow.add_argument("operation",nargs="?",help="plan, coverage, assets, impact, trace, sources, pack, receive, register, part, borrow, pins, stage, publish or share")
 	Flow.add_argument("--project",type=Path)
+	Flow.add_argument("--workspace",type=Path,help="local workspace for a confirmed registration")
 	Flow.add_argument("--input",type=Path,help="mathdesk/flow-v1 JSON request, or - for stdin; use instead of operation flags")
 	Flow.add_argument("--from",dest="source",type=Path,help="selected file or source project")
 	Flow.add_argument("--output",type=Path,help="new local ZIP or staging directory outside the project")
@@ -502,6 +506,11 @@ def parser(Program=None):
 			P.add_argument("--out", required=True, type=Path)
 		elif(Action == "mcp"):
 			P.add_argument("--allow-record", action="store_true")
+	for Name in ("lean","assemble"):
+		Target = Sub.choices[Name]
+		Target.add_argument("--managed-output",action="store_true",help="verify in the private workspace; never combine with --output")
+		Target.add_argument("--environment",help="registered prebuilt Lean environment")
+		Target.add_argument("--workspace",type=Path,help="trusted local workspace for this batch")
 	return Parser,Sub
 
 
@@ -519,6 +528,12 @@ def execute_scoped(Args):
 
 
 def execute(Args):
+	if(Args.action=="storage"):
+		import desk_storage
+		return desk_storage.cli(Args)
+	if(Args.action=="environment"):
+		import lean_profiles
+		return lean_profiles.cli(Args)
 	if(Args.action=="flow"):
 		import delivery_flow
 		return delivery_flow.cli(Args)
@@ -565,6 +580,9 @@ def execute(Args):
 		return result(discovery=intake.discover(Roots,Args.feed,
 			Args.since,Args.query,Args.limit,Args.save),verdict="leads_only",**Status)
 	Root = project(Args.project)
+	if(Args.action in ("lean","assemble")):
+		import lean_profiles
+		lean_profiles.configure(Root,Args)
 	if(Args.action=="assemble"):
 		import proof_assembly
 		return result(assembly=proof_assembly.run(Root,Args))
@@ -721,8 +739,8 @@ def main(Command=run):
 				print(json.dumps(Data,ensure_ascii=False,separators=(",",":")))
 			else:
 				print(json.dumps(Data,ensure_ascii=True))
-			if(Data.get("schema")=="mathdesk/flow-v1"):
-				if(Data["status"]=="blocked"):
+			if(Data.get("schema") in ("mathdesk/flow-v1","mathdesk/storage-v1")):
+				if(Data["status"] in ("blocked","partial")):
 					sys.exit(1)
 			elif(Data.get("lean",{}).get("status")=="incomplete" or Data.get("pr",{}).get("hold")
 				or Data.get("assembly",{}).get("state")=="incomplete" or not Data.get("ci",{}).get("ok",True)):

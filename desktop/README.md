@@ -1,6 +1,6 @@
-# MathDesk 0.9.7 · Windows 数学研究台
+# MathDesk 0.9.8 · Windows 数学研究台
 
-**[下载 MathDesk 0.9.7 · Windows x64](https://github.com/xsoc1/rigorous-open-math-research/releases/download/mathdesk-v0.9.7/MathDesk.exe)** · [0.9.7 版本说明](https://github.com/xsoc1/rigorous-open-math-research/releases/tag/mathdesk-v0.9.7) · 仅供个人研究学习使用.
+**[下载 MathDesk 0.9.8 · Windows x64](https://github.com/xsoc1/rigorous-open-math-research/releases/download/mathdesk-v0.9.8/MathDesk.exe)** · [0.9.8 版本说明](https://github.com/xsoc1/rigorous-open-math-research/releases/tag/mathdesk-v0.9.8) · 仅供个人研究学习使用.
 
 直接运行这一个文件, 即可离线阅读内置示例或打开已有项目. 从 0.8.5 或更早版本升级时, 先右键托盘图标选 **退出 MathDesk**, 再用下载的 EXE 替换原文件. 从 0.8.6 起, 可在软件内更新到后续正式版.
 
@@ -37,7 +37,7 @@
 
 ## 单文件版的命令行
 
-不打开窗口时, 直接给 EXE 指定命令. 图形界面只在双击或提供一个现有目录的绝对路径时打开. 原来的 `--cli` 和 `--plugin-root` 都保留. 若机器不需要图形程序, 可用 [MathDesk-CLI.zip](https://github.com/xsoc1/rigorous-open-math-research/releases/download/mathdesk-v0.9.7/MathDesk-CLI.zip) 里的 `python -I -B -X utf8 cli/mathdesk.py` 替换下面的 `.\MathDesk.exe`. 两种入口共用项目读取、交付和核验逻辑.
+不打开窗口时, 直接给 EXE 指定命令. 图形界面只在双击或提供一个现有目录的绝对路径时打开. 原来的 `--cli` 和 `--plugin-root` 都保留. 若机器不需要图形程序, 可用 [MathDesk-CLI.zip](https://github.com/xsoc1/rigorous-open-math-research/releases/download/mathdesk-v0.9.8/MathDesk-CLI.zip) 里的 `python -I -B -X utf8 cli/mathdesk.py` 替换下面的 `.\MathDesk.exe`. 两种入口共用项目读取、交付和核验逻辑.
 
 在放置 `MathDesk.exe` 的目录打开 PowerShell. 将示例中的项目路径换成实际目录. 管道让 PowerShell 等待命令完成并显示结果:
 
@@ -57,7 +57,7 @@
 
 首次启动将版本文件释放到 `%LOCALAPPDATA%\MathDesk\bin`, 更新后的公开资料在同级 `public` 目录. 本地项目和独立工作区不会随 EXE 复制. 使用 Windows 10/11 x64 的 WebView2 和 .NET Framework 4.8. 自带隔离 Python、PyYAML 和备用 MinGit; 优先用现有 Git. GitHub 操作另需用户授权的 gh, 编译证明另需相应版本 Lean/Lake. 运行程序不需要安装 Node 或 Rust.
 
-[项目许可及适用范围](https://github.com/xsoc1/rigorous-open-math-research/tree/mathdesk-v0.9.7#许可与来源)见仓库首页. 程序包同时附带 LICENSE 和 LICENSE-LEGACY-MIT. 第三方组件保留原许可, 见随包 third-party.txt、runtime/LICENSE.txt 及 git/LICENSE.txt. [MinGit 上游和源码](https://github.com/git-for-windows/git/releases/tag/v2.56.1.windows.2)与[构建脚本](https://github.com/git-for-windows/build-extra). 研究地图移植自 [math-notes 的绘图实现](https://github.com/xsoc1/math-notes/blob/46e9960/.github/pages/graph.js), 只使用当前项目的命题与实际登记的关系.
+[项目许可及适用范围](https://github.com/xsoc1/rigorous-open-math-research/tree/mathdesk-v0.9.8#许可与来源)见仓库首页. 程序包同时附带 LICENSE 和 LICENSE-LEGACY-MIT. 第三方组件保留原许可, 见随包 third-party.txt、runtime/LICENSE.txt 及 git/LICENSE.txt. [MinGit 上游和源码](https://github.com/git-for-windows/git/releases/tag/v2.56.1.windows.2)与[构建脚本](https://github.com/git-for-windows/build-extra). 研究地图移植自 [math-notes 的绘图实现](https://github.com/xsoc1/math-notes/blob/46e9960/.github/pages/graph.js), 只使用当前项目的命题与实际登记的关系.
 
 ## 按整稿交付
 
@@ -155,6 +155,16 @@
 “研究地图”在有标记时显示主线、前沿和全部. “交付核对 → 逐项核对”按直接引用次数列出待整项核验的结果,
 区分受阻分支、受争议引文影响的结果与独立验收. 研究中可用 lean --suspend / --resume
 保留原目标, 单文件版可从 `MathDesk.exe --cli lean --help` 查看核验参数, 实际编译使用项目的 Lean/Lake 工具链. intake 从指定本地资料中找线索, 不常驻抓取.
+
+## 存储管理
+
+点击左上角项目名 → **存储管理**. 先看工作区已登记的核验记录和全文索引. 选择“分析旧目录”可查看更早的核验输出, 不会把所选目录加进研究项目列表. 展开“位置与核验范围”可查看证明、声明和使用方.
+
+1. 勾选并预览. 只有来源可确认、整篇核验和独审已登记且没有待处理引用的批次才可归档. 未封装的试验、失败记录、项目文件和共享环境留在原处.
+2. 确认后按批压缩并回读比对, 确认原件和引用仍一致后再释放原目录. 全文检索缓存先隔离, 只有单独清空后才腾出空间.
+3. “归档与恢复”按原路径还原, 不覆盖新内容. 如果中断, 先选“处理中断”. 恢复后再次核验仍需要原来的编译器、依赖和验证工具. 保留 `storage/archives` 和 `storage/records` 一起备份.
+
+自动归档默认关闭. 在“共享与策略”开启后, 只在新自管批次整篇登记时生效. [命令行用法、旧版本和共享环境](../plugins/math-research-workflow/skills/math-research-workflow/references/storage.md).
 
 ## 工作区与恢复
 

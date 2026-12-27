@@ -15,6 +15,8 @@ import {Toolkit} from "./toolkit"
 import {Terminal,ArrowLeftRight} from "lucide-react"
 import {Board} from "./board"
 import {AppUpdate,BuildLabel} from "./updates"
+import {Storage} from "./storage"
+import {HardDrive} from "lucide-react"
 import {Collab,ReviewSeed} from "./collab"
 import {GitPullRequest,BookOpen,UsersRound,CircleDot,Activity,MessageSquare} from "lucide-react"
 import {SurveyView} from "./survey"
@@ -233,6 +235,7 @@ function App()
 				<button className="primary" disabled={loading}>建立项目</button>
 			</form></Modal>}
 		{modal==="update"&&<AppUpdate root={catalog.example||root} close={close}/>}
+		{modal==="storage"&&<Storage root={root||catalog.example} claims={data?.claims} close={close} open={path=>{close();open(path)}}/>}
 		{modal==="projects"&&<Modal title="切换研究项目" close={close}>
 			{error&&<p className="alert">{error}</p>}
 			{[...new Set([...catalog.roots,catalog.example])].filter(Boolean).map(r=><button key={r} className="asset" disabled={loading} onClick={()=>load(r)}>
@@ -241,6 +244,7 @@ function App()
 			<button className="outline" onClick={()=>choose(true)}>新建项目</button></div>
 			<div className="bar workspace">
 				<small>工作区 <span>{catalog.workspace}</span></small>
+				<button disabled={loading||saving} onClick={()=>setModal("storage")}><HardDrive/>存储管理</button>
 				<button disabled={loading||saving} onClick={()=>invoke("quit_mathdesk").catch(e=>fail(String(e)))}><Power/>完全退出</button>
 			</div>
 		</Modal>}

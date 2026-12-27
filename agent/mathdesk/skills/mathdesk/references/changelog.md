@@ -1,5 +1,9 @@
 # MathDesk
 
+## 0.9.8
+
+Inspect storage from the project switcher. Recover whole verification runs, quarantine rebuildable indexes and share trusted, pinned dependencies. Archived evidence does not replace live verification.
+
 ## 0.9.7
 
 Distinguish reviewed statements from the Lean sources available now. Preserve the end of a long assignment, flag missing handoff imports, and show batch progress. Existing projects need no conversion.

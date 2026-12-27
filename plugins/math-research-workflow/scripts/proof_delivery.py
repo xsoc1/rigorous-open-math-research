@@ -290,7 +290,7 @@ def previous_inputs(Root, Row, Selected, Plan):
 	return dict(facts=Facts,batches=Plan["batches"],citations=Plan.get("citations",{}))
 
 
-def prepare(Root, Row, Out, Options, Prior=None):
+def prepare(Root, Row, Out, Options, Prior=None, *, LeanRoots=()):
 	"""Write a new private stage in the evidence project. No dispatch, approval or network."""
 	Work = Root.parent
 	ensure(Work!=Work.parent and Out.is_relative_to(Work) and not Out.is_relative_to(Root)
@@ -324,7 +324,9 @@ def prepare(Root, Row, Out, Options, Prior=None):
 		ensure(review.state.digest(Raw)==F.get("sha256"),"原件已变化，请重新核对: "+Name)
 		# The receipt resolves theorem modules relative to the Lean source tree.
 		if(F["role"]=="lean"):
-			Name = Name.split("/verification/",1)[-1]
+			Relative = {Name[len(P)+1:] for P in LeanRoots if P and Name.startswith(P+"/")}
+			ensure(len(Relative)<=1,"同一份源码匹配多个源码根，先核对核验目录："+Name)
+			Name = Relative.pop() if Relative else Name.split("/verification/",1)[-1]
 		if(F["role"]=="source" and Name.endswith(("/review/definitions.txt","/review/references.md"))):
 			Name = "review/"+Path(Name).name
 		add(Name,Raw)
@@ -410,7 +412,9 @@ def run(Root, Args):
 					and Pathname.is_relative_to(Root.parent) and not Pathname.is_relative_to(Root)):
 					Refs.append(Pathname.relative_to(Root.parent).as_posix())
 			Options["batches"] = list(dict.fromkeys(Refs))
-		Report["submission"] = prepare(Root,Row,Args.prepare.resolve(),Options,Selected)
+		LeanRoots = {B.get("lean_project") for B in batches(Root,Row,Progress) if B.get("batch") and
+			Path(B["batch"]).is_relative_to(Root.parent) and Path(B["batch"]).relative_to(Root.parent).as_posix() in Options["batches"]}
+		Report["submission"] = prepare(Root,Row,Args.prepare.resolve(),Options,Selected,LeanRoots=LeanRoots)
 	if(Args.base):
 		Report["base"] = Delta["base"]
 		if(not Delta["ok"]):

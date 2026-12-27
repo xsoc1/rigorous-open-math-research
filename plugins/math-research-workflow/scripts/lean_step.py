@@ -356,7 +356,16 @@ def run(Root, Args):
 			Notes = list(manuscript_checks.attention(Proof.read_text(encoding="utf-8-sig",errors="replace"),Locators))
 			if(Notes):
 				Goal["attention"] = Notes
-	with state.writer_lock(local(Root,".research-state/lean-step.lock")):
+	Profile = None
+	if(Args.output and (getattr(Args,"environment",None) or getattr(Args,"managed_output",False))):
+		import lean_profiles
+		Profile = lean_profiles.resolve(Args.workspace/"storage",Project,Args)
+		if(Profile):
+			Goal["environment"] = Profile["name"]
+	from contextlib import nullcontext
+	import storage_access
+	Guard = storage_access.lease(getattr(Args,"workspace",None)) if Args.output else nullcontext()
+	with Guard, state.writer_lock(local(Root,".research-state/lean-step.lock")):
 		Pathname, Old, Data = progress(Root)
 		if(Claim in Data.get("suspended",{})):
 			raise ValueError("use --resume before revising or checking this suspended result")
@@ -394,6 +403,8 @@ def run(Root, Args):
 			return Goal
 		Directory = Output / Run
 		Directory.mkdir(parents=True)
+		import lean_profiles
+		Note = lean_profiles.note_run(Root,Directory,Goal,Args)
 		Command = [sys.executable,"-B","-X","utf8",str(verifier()),"--project",str(Project),
 			"--output",str(Directory),"--lean",Args.lean,"--lake",Args.lake,"--timeout",str(Args.timeout)]
 		if(Args.direct):
@@ -403,7 +414,8 @@ def run(Root, Args):
 		Trace = local(Root,".research-state/verification/"+Run+".log")
 		Trace.parent.mkdir(parents=True,exist_ok=True)
 		with Log.open("wb") as Stream, Trace.open("xb") as Progress:
-			Process = subprocess.run(Command,stdout=Stream,stderr=Progress,**state.hidden_child_options())
+			Process = subprocess.run(Command,stdout=Stream,stderr=Progress,
+				env=lean_profiles.environment(Profile) if Profile else None,**state.hidden_child_options())
 		# Keep stdout a machine-readable JSON document even for an incomplete check.
 		Passed = False
 		if(Process.returncode==0):
@@ -441,6 +453,9 @@ def run(Root, Args):
 			Data["last"] = Claim
 		state.atomic_write(Pathname,state.json_bytes(Data),Started)
 		Answer = dict(summary(Goal),log=str(Log))
+		Notice = lean_profiles.note_run(Root,Directory,Goal,Args)
+		if(Notice or Note):
+			Answer["storage_warning"] = Notice or Note
 		if(Process.returncode and Trace.stat().st_size):
 			Answer["diagnostics"] = str(Trace)
 		if(Passed):

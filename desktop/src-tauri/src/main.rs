@@ -3,6 +3,7 @@
 mod workspace;
 mod update;
 mod flow;
+mod storage;
 use workspace::Workspace;
 use std::{io::Write, path::PathBuf, process::{Command, Stdio}, sync::Mutex};
 use serde_json::{json, Value};
@@ -23,6 +24,7 @@ struct Desk
 	pending: Mutex<Option<PathBuf>>,
 	update: Mutex<update::Update>,
 	flow: Mutex<Option<flow::Preview>>,
+	storage: Mutex<storage::Storage>,
 }
 
 fn register(desk: &Desk, path: PathBuf) -> Result<String,String>
@@ -109,6 +111,15 @@ async fn desk_call(desk: State<'_,Desk>, mut request: Value) -> Result<Value,Str
 	}
 	request["output"] = Value::Null;
 	request["frozen"] = Value::Null;
+	if request["op"] == "storage"
+	{
+		if !storage::select(&desk.storage,&root,&mut request).await? { return Ok(Value::Null); }
+		let grant = request.clone();
+		let result = tauri::async_runtime::spawn_blocking(move || execute(base,data,request))
+			.await.map_err(|e|e.to_string())??;
+		storage::observe(&desk.storage,root,&grant,&result);
+		return Ok(result);
+	}
 	if request["op"] == "flow"
 	{
 		if !flow::select(&desk,&root,&mut request).await? { return Ok(Value::Null); }
@@ -246,7 +257,7 @@ fn main()
 			let launch = launch_folder(std::env::args_os().nth(1));
 			if let Some(path) = &launch { workspace.register(path.clone())?; }
 			app.manage(Desk {base, data:workspace.dir.clone(), workspace:Mutex::new(workspace),
-				launch, pending:Mutex::new(None), flow:Mutex::new(None), update:Mutex::new(update::Update::new())});
+				launch, pending:Mutex::new(None), flow:Mutex::new(None), storage:Mutex::default(), update:Mutex::new(update::Update::new())});
 			if let Err(error) = install_tray(app)
 			{
 				eprintln!("无法创建托盘图标, 关闭窗口将退出 MathDesk: {error}");

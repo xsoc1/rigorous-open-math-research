@@ -164,7 +164,7 @@ def proof_sheet(Row, Packet, Reports, *, WithKeys=False, Absent=()):
 		return []
 	from result_record import check_quantifiers, source_files, source_name
 	check_quantifiers(Packet["declarations"],Reports)
-	Sources = source_files(Packet)
+	Sources = source_files(Packet,Row)
 	Proofs = {F["sha256"]:F["path"] for F in Row["files"] if F["role"]=="proof" and F["state"]=="same"}
 	Lean = {F["sha256"] for F in Row["files"] if F["role"]=="lean"
 		and (F["state"]=="same" or F["path"] in Absent)}

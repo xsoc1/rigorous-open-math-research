@@ -285,7 +285,7 @@ python scripts/math_harness.py lean --project P --claim leftZero --targets targe
 - `--claim` 用稳定的命题标识. 同一份结果有多条断言就列在同一组, 不允许只选
   其中一个过关. `--proof` 可绑定原文版本. 若 Lean 工程在 P 的子目录, 加
   `--lean-project formal`; 目标列表和正文相对 P, 列表中的源码相对 Lean 工程.
-- 省略 `--output` 只固定目标, 不启动编译器. 指定项目外的证据目录后才对
+- 自管批次用 [`--managed-output`](storage.md), 或沿用 `--output PATH`. 两者都省略时只固定目标. 明确指定核验输出后才对
   **可信工程**调用配套 lean-verify 的 `verify`. 可传 `--lean`, `--lake`,
   `--timeout`; 已有预编译依赖时可加 `--direct`. 不通过 MCP 执行代码.
 - `lean --output` 按 Lean 解析出的本地导入递归建立批次专用 `source/`. 保留证据目录和原工作区. 无关试验可以同时编辑, 实际引用的源码、配置、声明清单和正文均须保持一致. 变更后核对新版, 不复用已失效批次. 未声明的外部文件不能作为证明依据.
