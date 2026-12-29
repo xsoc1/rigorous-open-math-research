@@ -27,7 +27,7 @@ Windows 也可从解压目录使用 `mathdesk.cmd` (需 Python 启动器); 在 L
 
 ### 把一篇稿件交付给另一位研究者
 
-用 `mathdesk flow plan --project P --base origin/main` 查看变动。用 `flow stage` 生成候选分支，或 `flow pack` 回传成果包。接收方在本项目运行 `flow receive --project Q --from 成果包.zip`，核实来源和文件后才附加 `--confirm TOKEN`。
+用 `mathdesk flow plan --project P --base origin/main` 查看变动。`joint` 列出可以合稿的组合。用 `--claim Left --claim Right` 选择两篇，`flow plan` 的 `selection` 返回本批范围。给 `flow stage` 传入相同选择，生成候选分支，或用 `flow pack` 回传成果包。接收方在本项目运行 `flow receive --project Q --from 成果包.zip`，核实来源和文件后才附加 `--confirm TOKEN`。
 
 `mathdesk flow capabilities` 查询 [mathdesk/flow-v1](plugins/math-research-workflow/skills/math-research-workflow/references/result-flow.md). 使用 JSON 请求也须由宿主单独指定本地路径和确认码. 所有本机预检均可离线进行, GitHub 发布和附件链接另需已授权的 `gh`.
 
@@ -43,6 +43,6 @@ Windows 也可从解压目录使用 `mathdesk.cmd` (需 Python 启动器); 在 L
 
 ## For a headless host
 
-Use a trusted copy of `python3 -I -B -X utf8 cli/mathdesk.py` or `sh ./mathdesk`. Run `brief --project P --compact` to resume and `guide` for the optional agent handoff. Use `--help` with any command. No GUI, local server or model is required. Install Git for new projects, PyYAML for YAML tools and the project's pinned Lean environment for formal work. The CLI uses the same evidence rules as the desktop. Use `flow capabilities` for the versioned request, `flow plan --project P --base REV` for independent delivery sets and `flow assets --project P --query TEXT` for reuse. Pass file access and consent separately from JSON. A preview never pushes a branch.
+Use a trusted copy of `python3 -I -B -X utf8 cli/mathdesk.py` or `sh ./mathdesk`. Run `brief --project P --compact` to resume and `guide` for the optional agent handoff. Use `--help` with any command. No GUI, local server or model is required. Install Git for new projects, PyYAML for YAML tools and the project's pinned Lean environment for formal work. The CLI uses the same evidence rules as the desktop. Use `flow capabilities` for the versioned request, `flow plan --project P --base REV` for individual and joint delivery sets and `flow assets --project P --query TEXT` for reuse. Pass file access and consent separately from JSON. A preview never pushes a branch.
 
 仅供个人研究学习使用. [项目许可](LICENSE) · [原有材料许可](LICENSE-LEGACY-MIT). 写作标准来自 [math-writing](https://github.com/xsoc1/math-writing), 公开资料快照来自 [math-frontier-digest](https://github.com/xsoc1/math-frontier-digest). 原始论文、引文及第三方组件各按原有许可使用.

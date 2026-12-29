@@ -4,7 +4,7 @@ from collections import defaultdict
 
 import review_evidence
 import verification_note
-from result_record import evidence_needs, signature
+from result_record import RELATION_HINTS, evidence_needs, relation_issue, relation_sources, signature
 
 QUANTIFIER = re.compile(r"\\(?:forall|exists|nexists)(?![a-zA-Z])!?|[∀∃∄]!?|对任意|对于任意|对每个|存在唯一|存在")
 QUANTIFIERS = {r"\forall":"∀",r"\exists":"∃",r"\exists!":"∃!",r"\nexists":"∄",
@@ -60,6 +60,8 @@ def change_tags(A, B, Paths):
 		Tags.append("路线采纳与署名")
 	if(A.get("assembly")!=B.get("assembly")):
 		Tags.append("组装目标")
+	if(any(A.get(K)!=B.get(K) for K in RELATION_HINTS)):
+		Tags.append("关系字段")
 	if(A.get("challenges")!=B.get("challenges")):
 		Tags.append("反例针对的陈述")
 	if(set(A["needs"])!=set(B["needs"])):
@@ -81,13 +83,28 @@ def change_tags(A, B, Paths):
 	return Tags
 
 
+def removals(Old, New):
+	for Key,Row in Old.items():
+		if(Key not in New and (Row["kind"] in review_evidence.DELIVERABLE or Row.get("binding"))):
+			yield Key,"原命题被移除，请保留旧稿并登记修订或撤回"
+
+
+def broken_catalog(Old, Data):
+	"""Preserve actionable diagnostics even if a dangling link prevents graph construction."""
+	Items = {R["id"]:R for R in Data["claims"] if isinstance(R,dict) and isinstance(R.get("id"),str)}
+	for Key,Reason in removals(Old,Items):
+		yield "impact",Key,Reason
+	for Key,Row in Items.items():
+		if(any(Old.get(Key,{}).get(F)!=Row.get(F) for F in RELATION_HINTS) and (Issue:=relation_issue(Row))):
+			yield "links",Key,Issue
+
+
 def history_issues(Old, New, Required, Paths):
 	"""The desk and the repository enforce the same append-only version history."""
+	yield from removals(Old,New)
 	for Key,Original in Old.items():
 		Current = New.get(Key)
 		if(not Current):
-			if(Original["kind"] in review_evidence.DELIVERABLE or Original.get("binding")):
-				yield Key,"原命题被移除，请保留旧稿并登记修订或撤回"
 			continue
 		Retired = Current["kind"]=="withdrawn"
 		if(not Original.get("binding") and not Retired):
@@ -102,11 +119,16 @@ def history_issues(Old, New, Required, Paths):
 			yield Key,"新稿不能继承旧格式的核验等级。请附作者核验说明，或提供本版声明与原件对应的记录"
 
 
-def submissions(Old, New, Paths, *, Snapshot=False):
+def submissions(Old, New, Paths, *, Snapshot=False, RelationIssues=None):
 	"""Only a new or edited result needs a registration. Impact does not resubmit old work."""
 	Required,Invalid = set(),set()
 	for Key,Row in New.items():
 		if(not change_tags(Old.get(Key),Row,Paths)):
+			continue
+		if(Issue:=relation_issue(Row)):
+			if(RelationIssues is None):
+				raise ValueError(Issue)
+			RelationIssues[Key] = Issue
 			continue
 		verification_note.require_kind(Row,Historical=Snapshot,Previous=Old.get(Key))
 		Alias = Row.get("aliasOf")
@@ -209,6 +231,7 @@ def compare(Old, New, Paths=(), Sources=(), *, Lean=()):
 				Seen.add(Child)
 				Todo.append(Child)
 		Consumers[K] = sorted(Seen-{K})
+	Origins = relation_sources(New)
 	Out = []
 	for K in sorted(Old.keys()|New.keys()):
 		A,B = Old.get(K),New.get(K)
@@ -218,7 +241,8 @@ def compare(Old, New, Paths=(), Sources=(), *, Lean=()):
 			Tags = [*Tags,"涉及修订或反例"]
 		Affected = bool(Tags or Causes[K])
 		Proof = next((F for F in R["files"] if F["role"]=="proof"),None)
-		Reviewable = bool(B and R["kind"] in review_evidence.DELIVERABLE and Proof and R["text"].strip())
+		Problem = relation_issue(New[Origins[K]]) if K in Origins else ""
+		Reviewable = bool(not Problem and B and R["kind"] in review_evidence.DELIVERABLE and Proof and R["text"].strip())
 		if(not Reviewable and not Affected):
 			continue
 		def summary(Row):
@@ -231,6 +255,8 @@ def compare(Old, New, Paths=(), Sources=(), *, Lean=()):
 		Item = dict(id=K,title=R["title"],**summary(R),changed=Affected,added=not A,removed=not B,eligible=Reviewable,
 			tags=Tags,causes=sorted(Causes[K]|Notices[K]),downstream=Consumers.get(K,[]),
 			before=A["text"] if A and A["text"]!=R["text"] else "",proof=Proof)
+		if(Problem):
+			Item["relationIssue"] = Problem
 		if(A and Affected):
 			Item["previous"] = summary(A)
 		Out.append(Item)

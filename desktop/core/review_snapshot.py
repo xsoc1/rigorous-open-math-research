@@ -130,6 +130,18 @@ def check_reading(Reader, Old, Head, Data, Index, Paths):
 		ensure(Name in Tree and Tree[Name][0] in ("100644","100755"),"提交中没有对应的阅读材料："+Name)
 
 
+def registration(Before, Index, Paths, Tree, Data, Head):
+	import claim_changes as delta
+	Issues = {}
+	Required,Invalid = delta.submissions(Before,Index,Paths,RelationIssues=Issues)
+	Origins = review.results.relation_sources(Index)
+	for Key in (Required | Issues.keys()) & Origins.keys():
+		Source = Origins[Key]
+		Name = modules.claim_path(Source,Tree,Data.get((Head,"state/claims.json")))
+		Issues[Key] = Name+" · "+review.results.relation_issue(Index[Source])
+	return Required,Invalid,Issues
+
+
 def check_registration(Root, Config, Base, Head):
 	"""Apply the same registration rule even without a repository workflow."""
 	import claim_changes as delta
@@ -141,11 +153,12 @@ def check_registration(Root, Config, Base, Head):
 	Private = [N for N in Paths & Reader.trees[Head].keys() if private_path(N)]
 	ensure(not Private,"请从 PR 中移出本机材料或编译产物："+", ".join(sorted(Private)[:5]))
 	Index,Before,Data = queue.index(Config,dict(head=Head,base=Old),Reader.trees,Reader=Reader)
-	check_reading(Reader,Old,Head,Data,Index,Paths)
-	Required,Invalid = delta.submissions(Before,Index,Paths)
-	for Key,Reason in delta.history_issues(Before,Index,Required,Paths):
-		raise ValueError(Key+" · "+Reason)
+	Required,Invalid,Issues = registration(Before,Index,Paths,Reader.trees[Head],Data,Head)
+	Problems = list(Issues.values())
+	Problems.extend(K+" · "+Why for K,Why in delta.history_issues(Before,Index,Required,Paths))
+	ensure(not Problems,"；".join(Problems))
 	ensure(not Invalid,"别名必须对应同一原稿："+", ".join(sorted(Invalid)[:6]))
+	check_reading(Reader,Old,Head,Data,Index,Paths)
 	if(modules.MARKER in Reader.trees[Head]):
 		for Name in Paths & Reader.trees[Head].keys():
 			if(Name.startswith(modules.RESULTS) and Name.endswith("/proof.md") and Name.count("/")==3):
@@ -176,12 +189,16 @@ def status(Root, Config, Request, Tasks=None):
 	Index,Before,Data = queue.index(Config,dict(head=Head,base=Old),Reader.trees,Book,Reader=Reader)
 	Lean = queue.lean_changes(Config,Index,Head,Paths,Reader,Root=Root)
 	Rows = delta.compare(Before,Index,Paths,delta.source_changes(Book[Old],Book[Head],Paths),Lean=Lean)
-	delta.submissions(Before,Index,Paths)
-	Selected = [C["id"] for C in Rows if C["changed"] and C["id"] in Index
+	_,_,Issues = registration(Before,Index,Paths,Reader.trees[Head],Data,Head)
+	Selected = [C["id"] for C in Rows if C["changed"] and C["id"] in Index and C["id"] not in Issues
 		and Index[C["id"]]["kind"] in review.review_evidence.DELIVERABLE]
 	Results = checks(Reader,Head,Index,Data,Selected,Tasks) if Selected else []
 	for C in Rows:
 		Key = C["id"]
+		if(Key in Issues):
+			Results.append(dict(id=Key,title=C["title"],issues=[Issues[Key]],
+				check=dict(code="pending",tier="unavailable",tierLabel="关系待修正")))
+			continue
 		if(C["changed"] and (Credit:=Index.get(Key,{}).get("proposal"))):
 			Row = Index[Key]
 			Results.append(dict(id=Key,title=Row["title"],issues=[],proposal=dict(credit=Credit,text=Row["text"],

@@ -1,5 +1,9 @@
 # Release history
 
+## 2.41.0 · MathDesk 0.9.11 (2026-12-29)
+
+Paired with the workflow source exporter. It reports original toolchains separately; compile the source files in the chosen target environment. Verification and save requirements are unchanged.
+
 ## 2.40.0 · MathDesk 0.9.10 (2026-12-29)
 
 Use `develop check` with prepared imports for diagnostics without a dependency inventory or a save receipt. The original `trial`, `save` and exact checks keep their own contracts.

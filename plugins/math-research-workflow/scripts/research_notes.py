@@ -274,12 +274,20 @@ def survey(Root, Data, Rows, Sync=None, Writes=None, Impact=None, Blocks=None, B
 		if(Title in Split):
 			# Acknowledgement belongs to one chapter, including all transitive inputs.
 			Old = read(Root,Split[Title])
-			Before = json.loads(Old) if Old is not None else {}
+			try:
+				Before = json.loads(Old,object_pairs_hook=modules.unique) if Old is not None else {}
+			except (ValueError,RecursionError):
+				Before = None
 			Current["text"] = state.digest(state.json_bytes([Title,Body]))
+		if(not isinstance(Before,dict) or Before and not isinstance(Before.get("inputs"),dict)):
+			Before = {}
+			if(not Sync or Title not in Sync):
+				Problems.append("本节同步记录不完整，请核对后重新同步："+Split.get(Title,INDEX))
 		# Earlier surveys predate map tracking. Activate per chapter when actually read.
-		if(Basis is not None or "map" in Before or (Sync and Title in Sync)):
+		Watched = set() if Impact is not None else None
+		if(Basis is not None or Impact is not None or "map" in Before or (Sync and Title in Sync)):
 			import research_routes
-			Stamp = research_routes.relation_inputs(Rows,Seen,Corrections,Affected)
+			Stamp = research_routes.relation_inputs(Rows,Seen,Corrections,Affected,Watched=Watched)
 			if(Basis is not None):
 				Basis[Title] = (Body,Current.get("focus"),Stamp,{K:Watch[K] for K in Seen if K in Watch})
 			if(Stamp):
@@ -303,10 +311,12 @@ def survey(Root, Data, Rows, Sync=None, Writes=None, Impact=None, Blocks=None, B
 				Item = Watch[K]["item"]
 				Problems.append("依据有变化: "+str(Item.get("title") or Item.get("name") or K))
 		if(Impact is not None):
-			Impact[Title] = (Split[Title].removesuffix(".sync.json")+".md" if Title in Split else PAPER,Seen)
+			Page = Split[Title].removesuffix(".sync.json")+".md" if Title in Split else PAPER
+			Impact[Title] = (Page,Seen | {"claim-"+K for K in Watched})
 		Result.append(dict(title=Title,text=Body,issues=Problems))
 	if(Sync and set(Sync)-Split.keys()):
-		Used = {K for Section in Base.values() for K in Section["inputs"]}
+		Used = {K for Section in Base.values() if isinstance(Section,dict)
+			and isinstance(Section.get("inputs"),dict) for K in Section["inputs"]}
 		for K in Pool.keys()-Used:
 			del Pool[K]
 	return dict(sections=Result,symbols=Data["symbols"],sources=Cited,

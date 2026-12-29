@@ -1,5 +1,9 @@
 # MathDesk
 
+## 0.9.11
+
+Preview joint submissions, catch misplaced relations before binding and pick a research question when claiming an issue.
+
 ## 0.9.10
 
 Check new records before binding. Keep private reading links local and reconcile reviewed survey sections against the target branch. Use `develop check` for Lean diagnostics alone.

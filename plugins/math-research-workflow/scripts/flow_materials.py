@@ -54,7 +54,7 @@ def local_references(Text, Name):
 			continue
 		if(Fence):
 			continue
-		for Match in LINK.finditer(Line):
+		for Match in LINK.finditer(re.sub(r"`[^`]*`","",Line)):
 			Target = Match[1] or Match[2]
 			Url = urlsplit(Target)
 			if(not Url.scheme and not Url.netloc and Url.path and not Url.path.startswith("/")):
@@ -187,6 +187,17 @@ def same_draft(Source, Edition):
 		and anchors(Source)==anchors(Edition))
 
 
+def check_refutations(View, Keys):
+	"""A shared ID alone cannot establish which statement was refuted."""
+	for Key in Keys:
+		for Link in View.rows[Key].get("links",[]):
+			Target = Link["id"]
+			if(Link["type"]=="refutes" and Target in View.before):
+				Before,Local = View.before[Target],View.rows[Target]
+				ensure(records.signature(Before)==records.signature(Local) and Before.get("binding")==Local.get("binding"),
+					Key+" · 反例针对的陈述与主线版本不同，请先核对："+Target)
+
+
 class Collection:
 	"""Closed selection of proof records plus the necessary, explicitly identified files."""
 	def __init__(self, View, Keys, *, Publish=False, Repository="", WithParts=True, SourcesOnly=False):
@@ -202,9 +213,12 @@ class Collection:
 		self.inherited_files = {F["path"] for K in self.inherited for F in View.rows[K]["files"] if F["role"]=="lean"}
 		self.selected = sorted(set(self.all)-set(self.inherited))
 		ensure(self.selected,"这些版本已在基线中")
+		if(Publish):
+			check_refutations(View,self.selected)
 		self.records = {K:deepcopy(View.raw[K]) for K in self.selected}
 		self.paths = {}
 		self.reasons = defaultdict(set)
+		self.verified = {}
 		self.chapters = {}
 		self.survey = []
 		self.hints = []
@@ -227,7 +241,9 @@ class Collection:
 			ensure(len(Raw)+sum(map(len,self.paths.values()))<=MAX_TOTAL,"本批过大，请分篇交付")
 			self.paths[Name] = Raw
 		if(Digest):
-			ensure(state.digest(self.paths[Name])==Digest,"原件已变化："+Name)
+			if(Name not in self.verified):
+				self.verified[Name] = state.digest(self.paths[Name])
+			ensure(self.verified[Name]==Digest,"原件已变化："+Name)
 		self.reasons[Name].add(Role)
 
 	def pinned_link(self, Name):
@@ -330,6 +346,63 @@ class Collection:
 				for F in ([Fact] if SourcesOnly else Packet["roots"].values()):
 					for Name,Digest in F.get("source_inputs",{}).items():
 						ensure(self.pins.setdefault(Name,Digest)==Digest,"已核验的导入版本冲突："+Name)
+
+	def check_overlay(self, Files, Origins):
+		"""Check each actual consumer, including imports reached through a sealed premise."""
+		if(len(self.all)==1):
+			return
+		Names = {N.casefold():N for N in Files}
+		Imports = {}
+		# Match by the verified entry, not which copy happened to supply equal bytes.
+		Digests = {self.verified[P] for P in Origins.values()}
+		def sheet(F):
+			return records.load_source_sheet(F,lambda N:self.paths[N] if N in self.paths else review.read(local(self.root,N),MAX_FILE))
+		for Key in self.all:
+			Row = self.view.rows[Key]
+			if(Key in self.view.reported or not any(F["role"]=="lean" and F["sha256"] in Digests for F in Row["files"])):
+				continue
+			Seal = seal_file(Row)
+			Packet = review.parse(self.paths[Seal["path"]]) if Seal["path"] in self.paths else sheet(Seal)
+			Fact = Packet["roots"][Row["formal"]["root"]]
+			Entry = records.source_name(Fact["file"])
+			if(Entry not in Files):
+				continue
+			# Prebuilt parents can name their entry only in source_inputs or the file table.
+			Recorded = records.portable_inputs({N:D for N,D in Packet.get("files",{}).items() if N.endswith(".lean")})
+			Declared = records.portable_inputs(Fact.get("source_inputs",{}))
+			Digest = Fact.get("source_sha256") or Declared.get(Entry) or Recorded.get(Entry)
+			if(Digest and self.verified[Origins[Entry]]!=Digest):
+				ensure(not any(F.get("sha256")==Digest for F in Row["files"] if F["role"]=="lean"),
+					Key+" · 入口源码版本冲突："+Entry)
+				continue
+			Exact = Packet.get("review_index")==3
+			if(Exact):
+				Expected = {N:D for N,_,D in records.source_locations(Row,Packet,self.view.rows,
+					Selected=True,Sheet=sheet,Legacy=self.prebuilt_imports)}
+			else:
+				# A historical receipt may list an imported helper without an individual claim.
+				Expected = set(Recorded.items()) | set(Declared.items())
+				Expected.update((F["path"],F["sha256"]) for F in Row["files"] if F["role"]=="lean")
+			Pending,Seen = [Entry],set()
+			while(Pending):
+				Parent = Pending.pop()
+				if(Parent in Seen):
+					continue
+				Seen.add(Parent)
+				if(Parent not in Imports):
+					Imports[Parent] = [relative_module(N) for N in lean_imports(Files[Parent].decode("utf-8-sig"))]
+				for Name in Imports[Parent]:
+					if(Name.casefold() not in Names):
+						continue
+					ensure(Names[Name.casefold()]==Name,Key+" · 导入模块大小写冲突："+Name)
+					Digest = self.verified[Origins[Name]]
+					if(Exact):
+						ensure(Name in Expected,Key+" · 同名本地源码会遮蔽原外部模块："+Name)
+						ensure(Expected[Name]==Digest,Key+" · 已核验的导入版本冲突："+Name)
+					else:
+						Matches = {D for N,D in Expected if ("/"+N).endswith("/"+Name)}
+						ensure(not Matches or Matches=={Digest},Key+" · 同名模块版本不一致："+Name)
+					Pending.append(Name)
 
 	def prebuilt_imports(self, Row, Packet, Link):
 		"""Old prebuilt proof: only walk imports of this exact, registered entry."""
@@ -544,12 +617,13 @@ def sources(View, Keys, Output=None):
 	"""Build a fresh source overlay. Never copy compiled modules or execute checkout files."""
 	import tempfile
 	Group = Collection(View,Keys,WithParts=False,SourcesOnly=True)
-	Files,Inputs,Tools = {},[],set()
+	Files,Inputs,Tools,Origins = {},[],defaultdict(list),{}
 	def add(Name, Original):
 		material_path("modules/"+Name)
 		ensure(Name.endswith(".lean") and Original in Group.paths,"找不到已核对的源码："+Name)
 		Data = Group.paths[Original]
 		ensure(Files.setdefault(Name,Data)==Data,"同一模块有不同源码："+Name)
+		Origins.setdefault(Name,Original)
 	for Key in Group.all:
 		Row = View.rows[Key]
 		if(Key in View.reported):
@@ -566,7 +640,7 @@ def sources(View, Keys, Output=None):
 		Tool = str(PurePosixPath(seal_file(Row)["path"]).parent/"lean-toolchain")
 		if(local(View.root,Tool).is_file()):
 			Group.add(Tool,"environment")
-			Tools.add(Group.paths[Tool].decode().strip())
+			Tools[Group.paths[Tool].decode().strip()].append(Key)
 		if(Key not in Group.entries):
 			continue
 		F = Group.targets[Key]
@@ -584,9 +658,14 @@ def sources(View, Keys, Output=None):
 	Declared = {I["file"] for I in Inputs if "verification" in I}
 	ensure(not Group.exact_overlay or Group.pins.keys()|Declared==Files.keys(),"导出了此声明核验范围之外的模块")
 	ensure(len(Files)==len({N.casefold() for N in Files}),"导入路径的大小写有冲突")
-	ensure(len(Tools)<=1,"上游工具链不一致，请按目标版本重新核对源码")
-	Result = dict(inputs=Inputs,paths=sorted(Files),toolchain=next(iter(Tools),None),external=sorted(Group.external),
+	Group.check_overlay(Files,Origins)
+	# A source-only overlay has no executable or reusable build state.
+	Result = dict(inputs=Inputs,paths=sorted(Files),toolchain=next(iter(Tools)) if len(Tools)==1 else None,external=sorted(Group.external),
 		imports=sorted({"import "+I["file"][:-5].replace("/",".") for I in Inputs}),advisory=True)
+	if(Tools):
+		Result["toolchains"] = [dict(version=T,claims=sorted(Keys)) for T,Keys in sorted(Tools.items())]
+	if(len(Tools)>1):
+		Result["notice"] = "来源使用多个 Lean 版本。只导出源码，请在目标工程重新编译。"
 	if(Group.legacy_imports):
 		Result["legacyImports"] = sorted(Group.legacy_imports)
 	if(Declared):

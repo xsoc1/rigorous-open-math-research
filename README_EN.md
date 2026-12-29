@@ -2,7 +2,7 @@
 
 [中文](README.md) | [Use and migration](docs/v2.0-guide.md) | [Implementation and validation](docs/v2.0-implementation-status.md)
 
-**[Download MathDesk 0.9.10 · Windows x64](https://github.com/xsoc1/rigorous-open-math-research/releases/download/mathdesk-v0.9.10/MathDesk.exe)** · [Headless CLI](https://github.com/xsoc1/rigorous-open-math-research/releases/download/mathdesk-v0.9.10/MathDesk-CLI.zip) · [Release notes](https://github.com/xsoc1/rigorous-open-math-research/releases/tag/mathdesk-v0.9.10) · For personal research and study.
+**[Download MathDesk 0.9.11 · Windows x64](https://github.com/xsoc1/rigorous-open-math-research/releases/download/mathdesk-v0.9.11/MathDesk.exe)** · [Headless CLI](https://github.com/xsoc1/rigorous-open-math-research/releases/download/mathdesk-v0.9.11/MathDesk-CLI.zip) · [Release notes](https://github.com/xsoc1/rigorous-open-math-research/releases/tag/mathdesk-v0.9.11) · For personal research and study.
 
 Researchers read proofs, choose routes and review contributions. External agents use the same project files and evidence checks without starting the desktop, installing separate skills or connecting an MCP server.
 
@@ -24,7 +24,7 @@ On Windows use `MathDesk.exe --cli` instead of the Python entry. Omit `--compact
 - **Collaborate.** Finish changes locally and open a draft PR from a topic branch. Triage research proposals and reviews, compare hypotheses and find affected proofs. GitHub evidence checks are opt-in. Hand a claimed issue to your local assistant or invite collaborators to review published proofs on GitHub. Read each claim’s review status and evidence at the PR revision. Maintainers can confirm merges and fast-forward a clean default branch. [Compare versions and request review](desktop/README.md#github).
 - **Connect an agent.** Use 接入助手 → 复制接入说明, or give the agent the command and the task. The same panel lets you select a text-only [writing standard](https://github.com/xsoc1/math-writing). The [public digest](https://github.com/xsoc1/math-frontier-digest) is a discovery source for agents, not a verdict.
 
-**Editing a shared survey?** [Plan the delivery](desktop/README.md#按整稿交付) to see which sections need attention. MathDesk carries over reviewed edits when the target branch has not changed the same section. Resolve competing edits first. Local reading links stay on this machine. For fast Lean diagnostics, use [develop check](plugins/lean-verify/skills/lean-verify/references/v2-development.md#quick-compiler-feedback).
+**Two results share a survey section?** [Preview them together](desktop/README.md#按整稿交付) with their common premises. Citing two results together never makes one a premise of the other. Resolve competing edits to the same section first. Local reading links stay on this machine. For fast Lean diagnostics, use [develop check](plugins/lean-verify/skills/lean-verify/references/v2-development.md#quick-compiler-feedback).
 
 ## Start with a question
 

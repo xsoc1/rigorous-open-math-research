@@ -10,7 +10,8 @@ import {Markdown} from "./read"
 type Group={survey?:ChapterEdit[],verification?:Verification,id:string,title:string,state:string,claims?:string[],required?:string[],declarations:number,parts?:string[],
 	external?:string[],reason?:string,blocked?:string[],local?:number,listed?:number,missing?:string[],successor?:string,
 	migrations?:Record<string,string>,return?:ReviewNote,owner?:string[]}
-type Plan={base:string,handoffs?:{count?:number,topic?:string,actor?:string,warning?:string},groups:Group[],changed:number,registered:number,unlisted:string[],invalid:string[],conflicts:string[]}
+type Joint={roots:string[],claims:string[],required:string[],survey:ChapterEdit[],articles:number,external:string[]}
+type Plan={base:string,joint?:Joint[],jointIssues?:{roots:string[],reason:string}[],handoffs?:{count?:number,topic?:string,actor?:string,warning?:string},groups:Group[],changed:number,registered:number,unlisted:string[],invalid:string[],conflicts:string[]}
 type Fact={root:string,id?:string,statement:string,declaration:string,needs:string[],premisesChecked?:boolean,status:string,occupied:boolean,locators:Record<string,string>}
 type Coverage={returnNote?:ReviewNote,entries:Fact[],offers:Fact[],main:string,blockers:string[],editorial:string[]}
 type Change={id:string,title:string,tags:string[],action:string,downstream:string[],causes:string[],before?:string,after?:string}
@@ -61,11 +62,10 @@ function PriorReview({api,id}:{api:Actions,id:string}){
 			{report.editorial.map((s,i)=><p key={i}>{s}</p>)}</details>}
 	</div>
 }
-function Branch({api,row,config,base}:{api:Actions,row:Group,config?:Config,base:string}){
+function Branch({api,claims,survey,config,base}:{api:Actions,claims:string[],survey?:boolean,config?:Config,base:string}){
 	const transfer=useTransfer(api)
-	const [branch,edit]=useState("codex/result-"+row.id.replace(/[^a-zA-Z0-9._-]/g,"-").toLowerCase())
-	const claims=[row.id]
-	const canStage=base&&row.state!=="survey"
+	const [branch,edit]=useState("codex/"+(claims.length>1?"joint-":"result-")+claims[0].replace(/[^a-zA-Z0-9._-]/g,"-").toLowerCase())
+	const canStage=base&&!survey
 	const send=(operation:"publish"|"share")=>transfer.run({operation,claims,repository:config?.repo,branch:operation==="share"?branch.trim()+"-package":branch.trim(),
 		...(operation==="publish"?{base}:{})},{config})
 	return <div className="flow-branch">
@@ -77,7 +77,7 @@ function Branch({api,row,config,base}:{api:Actions,row:Group,config?:Config,base
 			{config&&<button className="outline" disabled={transfer.busy||!branch.trim()} onClick={()=>send("share")}><Send/>生成回传链接</button>}
 			{!config&&api.data.git&&<button className="link" onClick={()=>api.go("board")}>连接 GitHub</button>}
 		</div>
-		<small>{row.state==="survey"?"成果包可单独交接。修订综述并确认相关章节后，再准备 PR。":base?"预检在独立目录进行，不修改研究分支。":"接收方从相同原稿接入。若要准备 PR，请先指定主线。"}{config?" 推送前还需确认。":""}</small>
+		<small>{survey?"成果包可单独交接。修订综述并确认相关章节后，再准备 PR。":base?"预检在独立目录进行，不修改研究分支。":"接收方从相同原稿接入。若要准备 PR，请先指定主线。"}{config?" 推送前还需确认。":""}</small>
 		{transfer.dialog}
 	</div>
 }
@@ -98,7 +98,7 @@ function Inspect({api,row,config,base}:{api:Actions,row:Group,config?:Config,bas
 		{row.return&&<PriorReview api={api} id={row.id}/>}
 		{(row.successor||alternatives.length>0)&&<p>核对后继版本：<Names api={api} ids={row.successor?[row.successor]:alternatives}/></p>}
 		{!!row.survey?.length&&<ChapterEdits api={api} items={row.survey} open={api.open}/>}
-		{row.claims?<Branch api={api} row={row} config={config} base={base}/>:null}
+		{row.claims?<Branch api={api} claims={[row.id]} survey={row.state==="survey"} config={config} base={base}/>:null}
 		{(!row.claims||row.verification)&&<div className="flow-branch">
 			<button className="outline" onClick={()=>{api.pick(row.id);api.go("collab")}}><Send/>按需复审</button>
 			{stand&&!stand.origin&&stand.files.some(f=>f.role==="proof")&&row.state!=="history"&&<details open={row.state==="bind"}>
@@ -129,6 +129,29 @@ function Impact({api,base}:{api:Actions,base:string}){
 		</details>)}</section>
 }
 
+function JointBatch({api,batch,config,base}:{api:Actions,batch:Joint,config?:Config,base:string}){
+	const [open,toggle]=useState(false)
+	const shared=batch.claims.filter(id=>!batch.roots.includes(id))
+	return <div className={"flow-row flow-bundle"+(open?" selected":"")}>
+		<div className="flow-summary">
+			<div><strong>{batch.roots.map(id=><Proposition key={id} id={id}>{title(api,id)}</Proposition>)}</strong>
+				{!!shared.length&&<p>一并交付：<Names api={api} ids={shared}/></p>}
+				<small>共用综述章节{batch.required.length>0&&" · 沿用 "+batch.required.length+" 项主线前提"}</small>
+			</div>
+			<button className={open?"outline":"primary"} aria-expanded={open} onClick={()=>toggle(!open)}>
+				{open?"收起":"预览 "+batch.articles+" 篇合稿"}<ChevronDown/></button>
+		</div>
+		{open&&<div className="flow-inspect">
+			{!!batch.required.length&&<details className="chapter-edits">
+				<summary>沿用主线的前提 · {batch.required.length}</summary><p><Names api={api} ids={batch.required}/></p>
+			</details>}
+			{!!batch.external.length&&<p>有外引公理：<Names api={api} ids={batch.external}/></p>}
+			<ChapterEdits api={api} items={batch.survey} open={api.open}/>
+			<Branch api={api} claims={batch.roots} config={config} base={base}/>
+		</div>}
+	</div>
+}
+
 export function Batches({api}:{api:Actions}){
 	const [config,setConfig]=useState<Config>(),[plan,setPlan]=useState<Plan>()
 	const [base,setBase]=useState<string>(),[edit,setEdit]=useState(""),[chooser,setChooser]=useState(false)
@@ -150,7 +173,11 @@ export function Batches({api}:{api:Actions}){
 		return ()=>{live=false}
 	},[api.root,api.data,base])
 	const groups=plan?.groups.filter(r=>!filter.trim()||(r.title+" "+r.id).toLowerCase().includes(filter.trim().toLowerCase()))||[]
-	const sections=groups.filter(r=>r.state==="survey")
+	const visible=new Set(groups.map(r=>r.id))
+	const joint=(plan?.joint||[]).filter(b=>b.claims.some(k=>visible.has(k)))
+	const included=new Set(joint.flatMap(b=>b.claims))
+	const sections=groups.filter(r=>r.state==="survey"&&!included.has(r.id))
+	const singles=groups.filter(r=>r.state==="survey"&&included.has(r.id))
 	const completed=groups.filter(r=>r.claims&&r.state!=="survey"),pending=groups.filter(r=>!r.claims&&r.state!=="history"),history=groups.filter(r=>r.state==="history")
 	const branch=base??(config?"origin/"+config.base:"")
 	const clear=(s:string)=>{setBase(s);setEdit(s);setChooser(false);select("");compare(false)}
@@ -195,6 +222,13 @@ export function Batches({api}:{api:Actions}){
 			{!plan.groups.length&&<div className="flow-empty"><PackageCheck/>{branch?"当前工作树没有待交付的新命题。":"还没有已登记的研究稿。"}
 				{branch&&<button className="link" onClick={()=>clear("")}>查看全部成果</button>}</div>}
 			{!groups.length&&!!plan.groups.length&&<p>没有找到这份稿件。</p>}
+			{plan.jointIssues?.filter(e=>e.roots.some(k=>visible.has(k))).map(e=>
+				<p key={e.roots.join(":")} className="alert">合稿待核对 · <Names api={api} ids={e.roots}/>：{e.reason}</p>)}
+			{!!joint.length&&<>
+				<h3><CheckCircle2/>可一起提交</h3>
+				{joint.map(b=><JointBatch key={b.roots.join(":")} api={api} batch={b} config={config} base={branch}/>)}
+				{!!singles.length&&<details className="flow-history"><summary>逐篇查看与分享 · {singles.length}</summary>{list(singles)}</details>}
+			</>}
 			{!!completed.length&&<><h3><CheckCircle2/>{branch?"可提交":"可分享"} <small>{completed.length}</small></h3>{list(completed)}</>}
 			{!!sections.length&&<><h3>先核对综述 <small>{sections.length}</small></h3>{list(sections)}</>}
 			{!!pending.length&&<><h3>待补齐 <small>{pending.length}</small></h3><p className="flow-caption">随稿附核验说明，写清核验状态、范围和 Lean 编译情况。未编译也可以提交。</p>{list(pending)}</>}

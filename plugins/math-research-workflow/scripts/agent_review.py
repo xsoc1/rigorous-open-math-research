@@ -94,6 +94,7 @@ def bind_files(Root, Rows, Selected, Goal, Pull=None):
 			return
 		Active.add(Key)
 		R = Index[Key]
+		results.require_relations(R)
 		ensure(R["kind"]!="withdrawn","已撤回: "+Key)
 		if(Key in Selected):
 			ensure(R["kind"] in review_evidence.DELIVERABLE and R["text"].strip(),"请选择有明确陈述的交付命题")

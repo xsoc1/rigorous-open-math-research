@@ -117,6 +117,11 @@ def local_links(Root, Names, Identifiers):
 				yield Name,"L"+str(I),Dest
 
 
+def claim_path(Root, Key):
+	Legacy = state.read_optional(reading.local(Root,CLAIMS)) if Key=="Q1" else None
+	return modules.claim_path(Key,modules.files(Root),Legacy)
+
+
 def changed_paths(Root, Rev):
 	Names = git(Root,"diff","--no-ext-diff","--no-textconv","--no-renames","--name-only","-z",Rev,"--")
 	Paths = set(filter(None,Names.decode().split("\0")))
@@ -170,7 +175,15 @@ def inspect(Root, Base):
 				if(delivery.private_path(N) and reading.local(Root,N).exists()):
 					note("public","只应保留在本地，不能作为公开交付",Name=N)
 		Catalog = results.catalog(Root)
-		Rows = {R["id"]:R for R in results.records(Catalog,lambda N:reading.local(Root,N))}
+		try:
+			Rows = {R["id"]:R for R in results.records(Catalog,lambda N:reading.local(Root,N))}
+		except ValueError:
+			for Group,Key,Reason in delta.broken_catalog(Old,Catalog):
+				if(Group=="impact"):
+					note(Group,Reason,Old[Key])
+				else:
+					note(Group,Reason,Name=claim_path(Root,Key),Loc="L1")
+			raise
 		Data = notes.load(Root)[1]
 		Keys = reading.targets(Root)
 		for Attr in ("main","frontier"):
@@ -204,17 +217,8 @@ def inspect(Root, Base):
 		Identifiers = dict(claim=Keys,ref=Data["sources"],topic=Data["topics"],sym=Data["symbols"])
 		for N,Loc,Link in local_links(Root,Paths,Identifiers):
 			note("links","引用失效: "+Link,Name=N,Loc=Loc)
-		Items = reading.manifest_rows(Root,MATERIALS,8_000_000,reading.SCHEMA,"items")
-		Reading = list(reading.affected(Items,Keys,Paths,Touched if Base else Keys))
-		if(Base):
-			for N in sorted(delivery.local_only(Root,Reading)):
-				note("public","共享清单引用了本机材料，请改用本机关联："+N,Name=N)
-		for N in Reading:
-			try:
-				reading.check_file(Root,N)
-			except (OSError,ValueError) as Error:
-				note("files",Error,Name=N)
-		Required,Invalid = delta.submissions(Old,Rows,Paths,Snapshot=not Base)
+		Misplaced = {}
+		Required,Invalid = delta.submissions(Old,Rows,Paths,Snapshot=not Base,RelationIssues=Misplaced)
 		for K,Reason in delta.history_issues(Old,Rows,Required,Paths):
 			note("impact",Reason,Rows.get(K) or Old[K])
 		for K,R in Rows.items():
@@ -230,6 +234,14 @@ def inspect(Root, Base):
 			note("links","循环依赖: "+" → ".join(Error.args[1]),Rows[Error.args[1][0]])
 		Focus = [K for K in Rows if K in Touched and Rows[K]["kind"] in evidence.DELIVERABLE and not Rows[K].get("aliasOf")]
 		Compared = results.checked_rows(Root,Catalog,Focus) if Focus else []
+		# A correction or counterexample can point at an ambiguous old row without citing it as proof.
+		Needed = {N for R in Compared if R["id"] in Required for N in R["closure"]}
+		Messages = set()
+		for K in sorted(Misplaced.keys() | {R["id"] for R in Compared}):
+			Issue = results.relation_issue(Rows[K])
+			if(Issue):
+				Messages.add(Issue)
+				note("links",Issue,Rows[K],Name=claim_path(Root,K),Loc="L1",Warn=K not in Misplaced and K not in Needed)
 		for R in Compared:
 			K = R["id"]
 			Report["checked"].append(K)
@@ -248,6 +260,8 @@ def inspect(Root, Base):
 					note("files","原件缺失、未绑定或版本不符",R,F["path"],F["locator"])
 			Info = R["check"]
 			for Issue in R["issues"]:
+				if(Issue in Messages):
+					continue
 				note("impact" if K in Report["downstream"] else "links",Issue,R)
 			for Issue in Info["appendix"]["missing"]:
 				note("links",Issue,R)
@@ -282,6 +296,16 @@ def inspect(Root, Base):
 			R = Rows[K]
 			if(R["kind"]=="withdrawn"):
 				note("impact","撤回范围与下游替换仍须审阅人确认",R,Warn=True)
+		Items = reading.manifest_rows(Root,MATERIALS,8_000_000,reading.SCHEMA,"items")
+		Reading = list(reading.affected(Items,Keys,Paths,Touched if Base else Keys))
+		if(Base):
+			for N in sorted(delivery.local_only(Root,Reading)):
+				note("public","共享清单引用了本机材料，请改用本机关联："+N,Name=N)
+		for N in Reading:
+			try:
+				reading.check_file(Root,N)
+			except (OSError,ValueError) as Error:
+				note("files",Error,Name=N)
 		Watch = {"claim-"+K for K in Touched}
 		for Group,Prefix in (("sources","ref-"),("topics","topic-"),("symbols","sym-")):
 			for K in Data[Group].keys()|Before[Group].keys():

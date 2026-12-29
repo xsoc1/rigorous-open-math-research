@@ -10,6 +10,7 @@ from zipfile import ZipFile, ZipInfo, ZIP_DEFLATED, BadZipFile
 import agent_review as review
 import project_modules as modules
 import flow_catalogue
+import flow_survey
 import research_state as state
 import result_record as records
 import review_evidence
@@ -21,7 +22,7 @@ from reading_materials import local
 from agent_review import ensure
 from flow_assets import parts, version, seal_file, proof_key, same_version, sources_for
 from flow_impact import coverage, require_scope
-from flow_materials import material_path, MAX_FILES, MAX_FILE, MAX_TOTAL, Collection
+from flow_materials import local_references, material_path, MAX_FILES, MAX_FILE, MAX_TOTAL, Collection
 
 FORMAT = "mathdesk/result-bundle-v1"
 CLAIMS = flow_catalogue.CLAIMS
@@ -36,11 +37,25 @@ def token(Manifest, Blobs):
 	return fingerprint(dict(manifest=Manifest,contents={K:state.digest(V) for K,V in Blobs.items()}))
 
 
+def refuted(Entries):
+	return {L["id"] for R in Entries.values() for L in R.get("links",[]) if L["type"]=="refutes"}
+
+
+def context_pin(Row, Refuted):
+	# Ordinary reading links and statements without pinned parents keep their v1 identity.
+	Content = records.signature(Row)
+	Parents = Row.get("binding",{}).get("parents")
+	if(Row["id"] in Refuted and Parents):
+		return fingerprint([Content,sorted(Parents.items())])
+	return Content
+
+
 def pack(Group):
 	ensure(not Group.publish,"发布差异不能代替跨机原件")
+	Refuted = refuted(Group.records)
 	Manifest = dict(schema=FORMAT,repository=Group.repository,commit=Group.commit,roots=Group.keys,
 		records=Group.records,pins={K:version(Group.records[K]) for K in Group.records},
-		context={K:records.signature(Group.view.raw[K]) for K in Group.context},
+		context={K:context_pin(Group.view.raw[K],Refuted) for K in Group.context},
 		files={N:state.digest(Raw) for N,Raw in Group.paths.items()})
 	Raw = state.json_bytes(Manifest)
 	ensure(len(Raw)<=6_000_000,"登记清单过大，请分批")
@@ -111,6 +126,7 @@ def proposal(View, Records, Files, *, Inherited=()):
 	Additions = []
 	for Key,Row in Records.items():
 		ensure(isinstance(Key,str) and re.fullmatch(r"[\w][\w.-]{0,71}",Key) and Key==Row["id"],"非法命题编号")
+		records.require_relations(Row)
 		ensure("reading_refs" not in Row,"请从来源项目导出实际阅读材料")
 		ensure(Row["kind"] in review_evidence.DELIVERABLE and not Row.get("aliasOf") and
 			(Row.get("author_ids") or any(verification_note.identifies(F) for F in Row["files"])),
@@ -294,9 +310,14 @@ def resolve_context(View, Manifest):
 	from flow_materials import source_repo, same_draft
 	Peer = Manifest["repository"]
 	SameRepo = bool(Peer and Peer.casefold()==source_repo(View.root).casefold())
+	Refuted = refuted(Manifest["records"])
 	for Key,Sig in Manifest["context"].items():
 		if(Key in View.raw):
-			ensure(records.signature(View.raw[Key])==Sig,"缺少相同上下文："+Key)
+			if(Key in Refuted):
+				ensure(context_pin(View.raw[Key],Refuted)==Sig,
+					"反例所指陈述或前提版本不一致，请核对两端原稿并重新打包："+Key)
+			else:
+				ensure(records.signature(View.raw[Key])==Sig,"缺少相同上下文："+Key)
 			ensure(all(F["state"]=="same" for F in View.rows[Key]["files"] if F["role"]=="proof"),
 				"本地所引原稿已变化或未绑定，不能自动接入："+Key)
 			continue
@@ -597,11 +618,18 @@ def proof_changes(View, Old, Row, Writes):
 def preview(View, Operation, Entries, Writes, Added, Source):
 	"""Readable intake impact. The token binds the exact input and the local destination."""
 	from flow_assets import descendants
-	Summary,Origins,Downstream = [],set(),set()
+	Summary,Origins,Downstream,Questions = [],set(),set(),set()
 	for K,R in Entries.items():
 		F = seal_file(R)
 		Prior = [L["id"] for L in R.get("links",[]) if L["type"]=="corrects"]
-		Origins.update(Prior)
+		Refuted = [L["id"] for L in R.get("links",[]) if L["type"]=="refutes"]
+		if(K in Added):
+			Questions.update(L["id"] for L in R.get("links",[]) if L["type"] in ("question","refutes")
+				and View.raw.get(L["id"],{}).get("kind") in ("question","open"))
+			Origins.update(Prior)
+			Origins.update(Refuted)
+			for Target in Refuted:
+				Downstream.update(descendants(View.users,Target))
 		Attached = any(H.get("type")=="corrects" and H.get("sameProof") is True
 			and H["id"] not in View.raw and H.get("version") and draft_projection(R,H["id"])==H["version"]
 			for H in R.get("history_links",[]))
@@ -613,25 +641,35 @@ def preview(View, Operation, Entries, Writes, Added, Source):
 		if(not F):
 			Note = verification_note.read(R["files"],lambda File: Writes.get(File["path"]) or review.read(local(View.root,File["path"])))
 			ensure(Note,K+" · 请补充核验说明")
-			Summary.append(dict(id=K,title=R["title"],text=R["text"],version=version(R),previous=Prior,
+			Summary.append(dict(id=K,title=R["title"],text=R["text"],version=version(R),previous=Prior,refutes=Refuted,
 				edits=Changes,sameDraftProof=Attached,needs=R.get("needs",[]),verification=Note,
 				count=0,reports=0,axioms=[],paperAxioms=[]))
 			continue
 		P = review.parse(Writes.get(F["path"]) or review.read(local(View.root,F["path"])))
-		Summary.append(dict(id=K,title=R["title"],text=R["text"],version=version(R),previous=Prior,edits=Changes,sameDraftProof=Attached,
+		Summary.append(dict(id=K,title=R["title"],text=R["text"],version=version(R),previous=Prior,refutes=Refuted,edits=Changes,sameDraftProof=Attached,
 			needs=R.get("needs",[]),formal=R["formal"]["declaration"],count=len(P["roots"]),
 			reports=len(P["reviewers"]),axioms=P["roots"][R["formal"]["root"]]["external_axioms"],
 			paperAxioms=sorted(P["citations"])))
 	Sections = []
-	if(Origins and (local(View.root,notes.INDEX).is_file() or modules.names(View.root,Survey=True))):
+	if(Origins and local(View.root,notes.PAPER).is_file()):
 		Book = notes.load(View.root)[1]
 		Impact = {}
 		notes.survey(View.root,Book,notes.claims(View.root),Impact=Impact)
-		for Title,(Name,Inputs) in Impact.items():
-			Text = review.read(local(View.root,Name)).decode("utf-8-sig")
-			if(Origins.intersection(Id for Kind,Id in notes.LINK.findall(Text) if Kind=="claim")):
+		for Title,(_,Inputs) in Impact.items():
+			if(flow_survey.claim_inputs(Inputs) & Origins):
 				Sections.append(Title)
+	# Reading links may be optional. Surface missing targets without gathering other files.
+	Missing = set()
+	for Name,Raw in Writes.items():
+		if(Name.endswith(".md")):
+			for _,Target in local_references(Raw.decode("utf-8-sig"),Name):
+				if(Target not in Writes and not local(View.root,Target).exists()):
+					Missing.add((Name,Target))
 	Result = dict(source=Source,claims=list(Entries),added=Added,records=Summary,downstream=sorted(Downstream),
 		sections=Sections,paths=sorted(Writes),total=sum(len(Raw) for Raw in Writes.values()))
+	if(Questions):
+		Result["questions"] = sorted(Questions)
+	if(Missing):
+		Result["missingReferences"] = [dict(path=N,target=T) for N,T in sorted(Missing)]
 	Result["token"] = token(dict(operation=Operation,destination=str(View.root),summary=Result,records=Entries),Writes)
 	return Result

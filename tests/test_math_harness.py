@@ -96,6 +96,27 @@ class HandoffTests(unittest.TestCase):
 		self.assertIsNone(Older["before"])
 		self.assertEqual(Older["entries"][0]["verdict"], "draft")
 
+	def test_explicit_focus_is_replayed_but_does_not_change_the_claimed_task(self):
+		File = self.Root/"state/claims.json"
+		File.parent.mkdir()
+		Rows = [dict(id=K,title=K,kind="question",text=K+"?",needs=[],files=[]) for K in ("First","Second")]
+		File.write_text(json.dumps(dict(schema="mathdesk/claims-v1",claims=Rows)),encoding="utf8")
+		Note = dict(self.Note,focus="Second")
+		command("record",*self.Project,Data=dict(Note,focus="missing"),Failure=True)
+		self.assertTrue(command("record",*self.Project,Data=Note)["local_only"])
+		self.assertFalse((self.Root/"state/handoffs").exists())
+		self.assertEqual(command("record",*self.Project,Data=Note)["status"],"replayed")
+		command("record",*self.Project,Data=dict(Note,focus="First"),Failure=True)
+		def current(*Args):
+			return command("brief",*self.Project,"--compact",*Args)["lean"]["desk_now"]["focus"]
+		self.assertEqual(current(),"Second")
+		F = self.Root/".research-state/assignments.json"
+		F.parent.mkdir(exist_ok=True)
+		Row = dict(repo="owner/study",repository=2,number=3,account="owner",reason="",body="",updated="a",title="a",focus="First")
+		F.write_text(json.dumps(dict(schema="mathdesk/assignments-v1",items=[Row])),encoding="utf8")
+		self.assertEqual(current(),"First")
+		self.assertEqual(current("--claim","Second"),"Second")
+
 	def test_recent_import_comes_from_the_recorded_version_without_extending_the_proof(self):
 		self.Proof.write_text("import Mathlib\n")
 		command("record",*self.Project,Data=self.Note)

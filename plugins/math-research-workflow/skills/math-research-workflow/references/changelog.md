@@ -1,5 +1,9 @@
 # Release history
 
+## 2.41.0 · MathDesk 0.9.11 (2026-12-29)
+
+Use joint delivery selections without changing premises. Preview affected sections on receipt, keep explicit handoff focus, and check dependency and refutation fields before transfer.
+
 ## 2.40.0 · MathDesk 0.9.10 (2026-12-29)
 
 Preflight new results, separate private notes and preview edits to shared survey sections. Explicit queries show literal hits separately from project recommendations.

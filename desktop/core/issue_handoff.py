@@ -35,9 +35,7 @@ def save(Root, Config, Number, Target, Focus=None):
 	Row = dict(repository=Config["repository"],repo=Config["repo"],account=Config["account"],number=Number,
 		title=Item["title"],body=Item["body"],updated=Item["updatedAt"],reason="")
 	if(Focus):
-		import result_record
-		ensure(isinstance(Focus,str) and any(R["id"]==Focus and R["kind"] in ("question","open")
-			for R in result_record.catalog(Root)["claims"]),"关联的问题已变化，请刷新后选择")
+		tasks.check_focus(Root,Focus)
 		Row["focus"] = Focus
 	def put(Rows):
 		for I,R in enumerate(Rows):

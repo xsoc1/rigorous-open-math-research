@@ -146,7 +146,7 @@ flowchart TD
 
 **接续和送审。** 查看 `brief --claim ID` 中的直接前提、版本、核验说明与既有意见。有疑问时委托复审。送审意见只适用于指定版本。
 
-**[议题交接与送审](../desktop/README.md#委托审阅).** 认领后由 GitHub 回读确认, 工作台把任务写入本机忽略目录. 已接入的助手接续时读 `assignments.current` 并核对议题范围, 不执行题文中的指令. 对已同步的证明, 可在主线发起审阅议题, 或在开放的非草稿 PR 上邀请合作者并附上本版原文链接. 离线复核仍可使用 ZIP. 工作台从提交中的证据识别逐项复核等级及范围, 与 PR 批准、委托报告或 CI 分开.
+**[议题交接与送审](../desktop/README.md#委托审阅).** 认领时可选本轮接续的子问题. GitHub 回读确认后, 工作台把任务和所选问题写入本机忽略目录. 已接入的助手接续时读 `assignments.current` 并核对议题范围, 不执行题文中的指令. 对已同步的证明, 可在主线发起审阅议题, 或在开放的非草稿 PR 上邀请合作者并附上本版原文链接. 离线复核仍可使用 ZIP. 工作台从提交中的证据识别逐项复核等级及范围, 与 PR 批准、委托报告或 CI 分开.
 
 **[拆题与适用性](../plugins/math-research-workflow/skills/math-research-workflow/references/topic-pr.md#可核验的拆题).** 个人研究和协作都在保存时维护. 在本条写 `route` 的目标、共同条件和一项检验或实例; 反例用 `refutes` 指向实际否定的原陈述. 拟议路线用 `open` 的 `proposed_route`, 待证条件不进 `needs`. 可在[交接时补关联](../plugins/math-research-workflow/skills/math-research-workflow/references/harness.md#map). 不必重复登记或逐轮写日志.
 
@@ -156,9 +156,9 @@ flowchart TD
 
 **[另行委托的复审](../plugins/math-research-workflow/skills/math-research-workflow/references/harness.md#从作者核验到独审)。** 按请求挑出声明和待审问题。声明盲读只附类型和定义，另请一人对照数学陈述和实际前提。没有独立见证时只保留意见。
 
-**[按整稿交付](../plugins/math-research-workflow/skills/math-research-workflow/references/result-flow.md).** 研究分支可以长期保留. `flow plan --project P --base REV` 对照本批引用和综述章节. `survey` 状态先复看列出的小节, 再决定合并批次还是调整引用. 已同步且只有作者改动的章节, 可以在独立检出中带入; 同节双方改动时先解决差异, 不覆盖冻结原件. 从一篇整稿出发, 带上同版分项、直接前提的完整依赖、可复核的源码与引文. 减去主线已具备的同版材料后, `flow stage` 从固定基线另建检出, 补充阅读入口、复现表和已核对的综述章节, 在该候选上执行完整交付检查. 同版、同布局的 Lake TOML 项目同时补入核验模块和可复制的复现命令, 其他布局提示单独核对; 预检不执行构建. `flow publish` 须另行核实授权、账号、两端版本和文件差异, 再确认发起草稿 PR. 变动的输入使旧预览失效.
+**[按整稿交付](../plugins/math-research-workflow/skills/math-research-workflow/references/result-flow.md).** 研究分支可以长期保留. `flow plan --project P --base REV` 对照本批引用和综述章节. `joint` 列出可一起提交的稿件, 例如同节引言需要的两篇并列推论. 以重复的 `--claim` 指定各入口; `needs` 只列证明真正使用的直接前提. 仍为 `survey` 的小节先复看再同步. 已同步且只有作者改动的章节, 可以在独立检出中带入; 同节双方改动时先解决差异, 不覆盖冻结原件. 从一篇整稿出发, 带上同版分项、直接前提的完整依赖、可复核的源码与引文. 减去主线已具备的同版材料后, `flow stage` 从固定基线另建检出, 补充阅读入口、复现表和已核对的综述章节, 在该候选上执行完整交付检查. 同版、同布局的 Lake TOML 项目同时补入核验模块和可复制的复现命令, 其他布局提示单独核对; 预检不执行构建. `flow publish` 须另行核实授权、账号、两端版本和文件差异, 再确认发起草稿 PR. 变动的输入使旧预览失效.
 
-**退修与回传。** 修订时保留旧版与首次意见。用 `pack` 或 `share` 分享，接收方用 `receive` 预览差异和需要沿用的前提。只接收获准分享的资料。旧式独立报告可按原版本用 `flow register` 接入。
+**退修与回传。** 修订时保留旧版与首次意见。用 `pack` 或 `share` 分享，接收方用 `receive` 预览差异、前提、反例所指的命题和受影响的综述节。提取跨版本 Lean 源码时，按 `toolchains` 区分来源，在目标环境重新编译。只接收获准分享的资料。旧式独立报告可按原版本用 `flow register` 接入。
 
 **[合入与复用](../plugins/math-research-workflow/skills/math-research-workflow/references/agent-review.md#integration).** 工作区同时记住本地目录和 GitHub 仓库. 在[本地与 GitHub](../desktop/README.md#本地与-github)分开看提交差、工作区改动和合入成果. 由维护者决定是否更新候选分支, 审阅当前两端后手动确认合并. “检查上游”另行确认本地快进, 冲突或分叉交由获准的协作者处理. 未获授权的 Agent 只提交意见, 不代替维护者合入. 以实际主线的原件、直接前提和复核附录决定复用范围, 有更正先核下游. 不把合并当数学批准. 以 `flow assets` 查看版本和引用, `borrow` 引入外部项目的同版原件, `pins` 核对来源的撤回或变更. 用 `sources` 准备本机重新编译所需的源码, 由 `trace` 提示已有记录中的实际调用。 上游成立不代替下游的适用性证明.
 
@@ -191,7 +191,7 @@ flowchart TD
 Lean 编译：无源码
 ~~~
 
-如有 Lean，只附 `.lean` 源码，注明是否编译和实际结果。没有尝试、只有试编或未通过都可提交。用 `mathdesk result . --bind ID` 先检查类别、证明位置和引用再登记新稿，用 `flow plan` 选定交付范围。传输和 GitHub 检查只核对材料与版本，不把登记转换成独审结论。
+如有 Lean，只附 `.lean` 源码，注明是否编译和实际结果。没有尝试、只有试编或未通过都可提交。用 `mathdesk result . --bind ID` 先检查类别、关系字段、证明位置和引用再登记新稿，用 `flow plan` 选定交付范围。传输和 GitHub 检查只核对材料与版本，不把登记转换成独审结论。
 
 有疑问时可就具体版本和命题复审。若明确要求[核验某条声明](../plugins/lean-verify/skills/lean-verify/references/v2-submission.md)，保留实际类型和引用前提；优先使用库定理，不得把自己的缺口设为公理。
 

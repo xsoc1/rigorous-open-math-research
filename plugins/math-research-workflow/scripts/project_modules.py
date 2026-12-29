@@ -128,6 +128,15 @@ def unpack(Files):
 	return Rows,Question
 
 
+def claim_path(Key, Files, Legacy):
+	Name = RESULTS+Key+"/claim.json"
+	if(Name in Files):
+		return Name
+	if(Key=="Q1" and MARKER in Files and (not Legacy or not any(R["id"]==Key for R in decode(Legacy)["claims"]))):
+		return MARKER
+	return "state/claims.json"
+
+
 def claims(Base, Parts):
 	Rows,Q = Parts
 	# Keep a new project's opening question stable before and after its first PR.

@@ -175,6 +175,7 @@ def record(Root, Note):
 	if(not isinstance(Note,dict)):
 		raise ValueError("expected a handoff object")
 	Note = Note.copy()
+	Focus = Note.pop("focus",None)
 	Materials = Note.pop("materials",[])
 	if(not isinstance(Materials,list)):
 		raise ValueError("expected a materials array")
@@ -190,7 +191,7 @@ def record(Root, Note):
 		Key = Note["id"]
 		if(Key in Entries):
 			Ticket = load_entry(Entries[Key])
-			if(Ticket["note"] != Note or Ticket.get("materials",[])!=Materials or Ticket.get("map")!=Map):
+			if(Ticket["note"] != Note or Ticket.get("materials",[])!=Materials or Ticket.get("map")!=Map or Ticket.get("focus")!=Focus):
 				raise ValueError("id already belongs to a different handoff")
 			return result(status="replayed", id=Key, revision=list(Entries).index(Key)+1, head=len(Entries))
 		if(Note["base"] != len(Entries)):
@@ -199,6 +200,9 @@ def record(Root, Note):
 		for Name in Paths:
 			material(Root, Name)
 		Row = result(note=Note, at=state.utc_now(), inputs=state.input_snapshot(Root, Paths))
+		if(Focus is not None):
+			issue_assignments.check_focus(Root,Focus)
+			Row["focus"] = Focus
 		if(Materials):
 			Row["materials"] = Materials
 		if(Map):
@@ -206,7 +210,7 @@ def record(Root, Note):
 		# The ticket itself contains the original paths and working notes. Never
 		# leave those in an untracked-but-publishable state/handoffs file.
 		Names = [*Paths,*(I["path"] for I in Materials)]
-		Private = bool(public_delivery.local_only(Root,Names)) or any(P.parent==Root/PRIVATE_LOG for P in Entries.values())
+		Private = Focus is not None or bool(public_delivery.local_only(Root,Names)) or any(P.parent==Root/PRIVATE_LOG for P in Entries.values())
 		Location = (PRIVATE_LOG if Private else "state/handoffs")+"/"+filename(Note)
 		Target = local(Root,Location)
 		if(Private):
@@ -304,6 +308,8 @@ def history(Root, Limit=10, Before=None, Capture=None):
 					Entry["import_window"] = 50
 			except (OSError,ValueError,KeyError,TypeError) as Error:
 				Entry["import_issue"] = str(Error)[:160]
+		if(isinstance(Data.get("focus"),str)):
+			Entry["focus"] = Data["focus"]
 		# Keep only the cursor. Conditions, refutations and grades come from the live catalogue.
 		if(isinstance(Data.get("map"),dict) and isinstance(Data["map"].get("claim"),str)):
 			Entry["map_claim"] = Data["map"]["claim"]
@@ -339,6 +345,8 @@ def brief(Root, Count=1, Capture=None, *, Claim=None, Cache=None):
 		Rows = reading_materials.manifest_rows(Root,"state/claims.json",1_000_000,"mathdesk/claims-v1","claims")
 		Current = (Report.get("assignments") or {}).get("current") or {}
 		Link = Current.get("focus")
+		if(not Current and Report["entries"]):
+			Link = Report["entries"][0].get("focus")
 		if(not Focus and not Link and (K:=Current.get("suggested"))):
 			Path = "research/results/"+K+"/question.md"
 			if(any(R["id"]==K and R.get("kind") in ("question","open") and
@@ -348,7 +356,7 @@ def brief(Root, Count=1, Capture=None, *, Claim=None, Cache=None):
 			if(any(R["id"]==Link and R["kind"] in ("question","open") for R in Rows)):
 				Focus = Link
 			else:
-				Warnings.append("本地交接关联的问题已变化，请重新选择")
+				Warnings.append("交接关联的问题已变化，请重新选择")
 		if(any("assembly" in R or "proposed_route" in R or "route" in R or R.get("kind")=="counterexample" for R in Rows) or any(local(Root,K).is_file()
 			for K in ("state/research.json","docs/living-survey.md",".research-state/intake.json","research/modules.json"))):
 			import research_notes, intake

@@ -22,6 +22,8 @@ mathdesk read --project P --path research_map.md
 
 Desk 只在认领并交接后写本机 `.research-state/assignments.json`. 讨论更新不改任务, 题目或正文改动、改派、关闭和断开连接会在同步时暂停交接. 由用户刷新后确认新的范围. 单击“结束本地交接”只移出本机队列. 无任务时原有接续方式不变, 不需后台服务.
 
+认领时选择“接续问题”可覆盖议题正文中的旧链接。没有认领任务的合作者可以在 `record` 输入顶层显式写 `"focus":"Q2"`，指向项目中已有的 `question` 或 `open` 条目。带此选择的交接和后续接续仅存本机。下次 `brief` 读取最新一条交接；`--claim` 只覆盖这一次。材料关联、问题评论和接收成果本身不改认领范围。
+
 **接着用一条结论.** 例如 `brief --project P --claim T3`. 不指定时先看当前任务, 再看仍匹配原稿的近期退修和主线. 补证编译通过不会清除整篇退修.
 看 `lean.desk_now` 而非历史的 `last_checked_targets`. `chain` 汇总本项及所有已登记前提的当前核对结果. `closure` 至多展开九项, 优先保留直接前提和首个上游断点:
 `code` 为当前核验范围, `same/files` 是与绑定版本相符的原件数/总数, 不等于整项通过.
@@ -57,7 +59,7 @@ python scripts/math_harness.py init --project P --lang zh --title "二次多项�
 
 ## 协作交付
 
-[按整稿交付与版本复用](result-flow.md): `flow plan --project P --base REV` 分出可独立预检的批次. 工作台和命令行共用 `mathdesk/flow-v1`. 只在明确准备交付、复用或接收时调用.
+[按整稿交付与版本复用](result-flow.md): `flow plan --project P --base REV` 分出可独立预检的批次, 共同交付看 `joint`. 工作台和命令行共用 `mathdesk/flow-v1`. 只在明确准备交付、复用或接收时调用.
 
 [本地核对、工作分支与草稿 PR](topic-pr.md). 运行 `pr --lang zh` 读取模板. `modules --project P` 检查混合索引和受影响的小节. 旧项目保持原布局. 两者均不写仓库或连接远端. 同页说明可选的命题接口、研究提案和增量检查 `ci --project P --base REV`.
 

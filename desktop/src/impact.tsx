@@ -5,7 +5,7 @@ import "./impact.css"
 
 type Statement={reduction?:Reduction,challenges?:Reduction["conditions"],test?:string,text:string,needs:string[],interface?:StatementParts,formal?:{scope?:string,declaration?:string,coverage?:string,assumptions?:Record<string,string>}}
 export type Variant=Statement&{id:string,title:string,previous?:Statement,changed:boolean,added:boolean,removed:boolean,
-	tags:string[],causes:string[],downstream:string[],eligible:boolean,linkOnly?:Record<string,string>,updateBranch?:boolean,proof?:{path:string,locator:string}}
+	tags:string[],causes:string[],downstream:string[],relationIssue?:string,eligible:boolean,linkOnly?:Record<string,string>,updateBranch?:boolean,proof?:{path:string,locator:string}}
 export function CitationNotice({sources}:{sources?:Record<string,string>})
 {
 	const links=Object.entries(sources||{})
@@ -67,6 +67,7 @@ export function MathChange({change:c,names,side=["基线","候选稿"],openProof
 		{clause(c,c.removed?side[0]+" · 已移除":pair?side[1]:"")}
 	</div>
 	return <div className="math-change">
+		{c.relationIssue&&<p className="alert">{c.relationIssue}</p>}
 		{c.changed&&<div className="delta-tags"><GitCompareArrows/>{c.tags.length?c.tags.join(" · "):"复看下游"}</div>}
 		{c.causes.length>0&&<p className="delta-reason">需复看的依据：{names(c.causes)}</p>}
 		{c.downstream.length>0&&<p className="delta-reason">影响 {c.downstream.length} 项：{names(c.downstream)}</p>}

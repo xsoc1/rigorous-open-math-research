@@ -30,7 +30,7 @@ FILES = {"register","receive","trace"}
 PROJECTS = {"borrow","pins","assets"}
 CONFIRM = {"register","receive","borrow","part","stage","publish","share"}
 NETWORK = {"publish","share"}
-MULTIPLE = {"sources","borrow","stage","publish","pack","share"}
+MULTIPLE = {"plan","sources","borrow","stage","publish","pack","share"}
 
 
 def validate(Request, Source, Output, Confirm):
@@ -48,7 +48,7 @@ def validate(Request, Source, Output, Confirm):
 		else:
 			ensure(isinstance(Value,str) and 0<len(Value)<=512 and not re.search(r"[\x00-\x1f]",Value),"字段无效："+K)
 	N = len(Request.get("claims",[]))
-	if(Op in MULTIPLE or Op in ("part","register","coverage")):
+	if(Op!="plan" and (Op in MULTIPLE or Op in ("part","register","coverage"))):
 		ensure(N,"请选择成果")
 	ensure(Op in MULTIPLE or N<=1,"只选一项来查看详情")
 	if(Op in ("stage","publish","impact")):
@@ -160,8 +160,13 @@ def dispatch(Root, Request, Source, Output, Confirm, Cache, Connection):
 	Key = next(iter(Request.get("claims",())),None)
 	View = view(Source if Source and Op=="assets" else Root,Request.get("base",""),Cache)
 	if(Op=="plan"):
-		ensure(not Key or Key in View.rows,"未找到指定命题")
-		return release.plan(View,Request.get("repository",""),Key)
+		Keys = Request.get("claims",[])
+		ensure(set(Keys)<=View.rows.keys(),"未找到指定命题")
+		Repo = Request.get("repository","")
+		Plan = release.plan(View,Repo,Key if len(Keys)==1 else None)
+		if(len(Keys)>1):
+			Plan["selection"] = release.batch(View,Keys,Repo,Detailed=True)
+		return Plan
 	if(Op=="assets"):
 		ensure(Request.get("fields","summary") in ("summary","index"),"fields 选 summary 或 index")
 		return dict(items=View.assets(Request.get("query",""),Key,Request.get("fields")=="index"),

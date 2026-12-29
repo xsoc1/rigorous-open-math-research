@@ -37,6 +37,7 @@ def register(Root, Request):
 	Key = Key or "p-"+uuid.uuid4().hex[:12]
 	if(not re.fullmatch(r"[\w.-]{1,72}", Key)):
 		raise ValueError("编号只能包含字母、数字、汉字或 . - _")
+	results.require_relations(dict(Request,id=Key))
 	Row = dict(id=Key,title=harness.require_text(Request["title"],"标题",140),
 		text=harness.require_text(Request["text"],"结论",12000),kind=Request["kind"],files=[])
 	if(Row["kind"] not in ("question","lemma","result","counterexample","method","open")):
@@ -281,6 +282,7 @@ def export(Root, Data, Key, Output):
 		raise ValueError("所选条目已经变化")
 	Nodes = [dict(R) for R in Data["claims"] if R["id"] in Selected["closure"]]
 	for R in Nodes:
+		results.require_relations(R)
 		if(R.get("local_only")):
 			raise ValueError("本机交接仅供本地阅读，请另行整理可共享的研究稿")
 		if(R["kind"]=="handoff" and R["id"].startswith("交接:")):

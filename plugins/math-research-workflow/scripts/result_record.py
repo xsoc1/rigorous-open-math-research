@@ -88,7 +88,44 @@ def signature(Row):
 	return state.digest(json.dumps(Payload,sort_keys=True,ensure_ascii=False,separators=(",",":")).encode())
 
 
+# Claim fields only: a handoff note can legitimately use a top-level refutes.
+RELATION_HINTS = {
+	"dependencies": 'dependencies → needs，直接前提写作 "needs": ["ID"]',
+	"refutes": 'refutes → links，反例写作 "links": [{"type":"refutes","id":"ID"}]'
+}
+
+
+def relation_issue(Row):
+	Hints = [Hint for Field,Hint in RELATION_HINTS.items() if Row.get(Field)]
+	return Row["id"]+" · 请核对命题字段："+"；".join(Hints) if Hints else ""
+
+
+def require_relations(Row):
+	Issue = relation_issue(Row)
+	if(Issue):
+		raise ValueError(Issue)
+
+
+def relation_sources(Index):
+	"""Only proof edges propagate an unresolved declaration. Corrections may still point to it."""
+	Bad = {K:K for K,R in Index.items() if relation_issue(R)}
+	if(not Bad):
+		return Bad
+	Users = {}
+	for K,Row in Index.items():
+		for Parent in evidence_needs(Row):
+			Users.setdefault(Parent,[]).append(K)
+	Queue = sorted(Bad)
+	for Key in Queue:
+		for Child in Users.get(Key,[]):
+			if(Child not in Bad):
+				Bad[Child] = Bad[Key]
+				Queue.append(Child)
+	return Bad
+
+
 def bind(Row, Index):
+	require_relations(Row)
 	if("binding" in Row):
 		raise ValueError("已有版本, 请追加新条目并用 corrects 指向原条目")
 	if(not Row.get("text","").strip() or not Row.get("title","").strip()):
@@ -109,6 +146,7 @@ def bind(Row, Index):
 		if(P in Seen):
 			continue
 		Node = Index.get(P,{})
+		require_relations(Node)
 		if(not Node.get("binding") or not Node.get("files") or any(not F.get("sha256") for F in Node["files"])):
 			raise ValueError("先绑定证明前提的原件: "+P)
 		Seen.add(P)
@@ -628,6 +666,8 @@ def records(Data, CheckPath=None):
 			if(isinstance(Record["purpose"],str)):
 				Row["purpose"] = Record["purpose"].strip()
 		Row.update({K:Record[K] for K in ("text","gap","next","kind","needs") if K in Record})
+		# Keep mistaken fields visible to delta checks, without inferring edges or changing signatures.
+		Row.update({K:Record[K] for K in RELATION_HINTS if Record.get(K)})
 		if(not all(isinstance(Row[K], str) for K in ("title","text","gap","next","kind"))
 			or not isinstance(Row["needs"], list) or not all(isinstance(K, str) for K in Row["needs"])):
 			raise ValueError("清单字段不正确: "+Key)
@@ -730,6 +770,9 @@ def resolve(Root, Rows, Checked, Catalogue=None):
 				Row["issues"].append("未找到依赖: "+Key)
 				return
 			Row["closure"].append(Key)
+			Issue = relation_issue(Node)
+			if(Issue):
+				Row["issues"].append(Issue)
 			Active.add(Key)
 			if(Node["kind"] == "withdrawn"):
 				Row["issues"].append(Key+" 已撤回, 暂停引用")
@@ -786,6 +829,7 @@ def evidence(Root, Data, Key):
 
 def review_input(Root, Row):
 	"""Give a fresh reader exact originals, never pre-fill an opinion."""
+	require_relations(Row)
 	from reading_materials import local
 	from review_evidence import cited_sources
 	import research_notes
@@ -834,7 +878,10 @@ def main():
 	if(Args.bind is None):
 		Data = catalog(Root)
 		if(Args.review_input is not None):
-			Row = {R["id"]:R for R in records(Data)}[Args.review_input]
+			Index = {R["id"]:R for R in records(Data)}
+			Row = Index[Args.review_input]
+			if(Origin:=relation_sources(Index).get(Args.review_input)):
+				require_relations(Index[Origin])
 			verification_note.attach(Root,Row,local,Discover=True)
 			Result = review_input(Root,Row)
 		else:

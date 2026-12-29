@@ -16,6 +16,11 @@
 .flow-summary{display:flex;justify-content:space-between;align-items:center;gap:18px;padding:16px 2px}
 .flow-summary>div{min-width:0}
 .flow-summary>button{flex-shrink:0}
+.flow-bundle .flow-summary{padding:19px 2px}
+.flow-bundle .flow-summary strong{display:grid;gap:6px;font-size:17px;line-height:1.55}
+.flow-bundle .flow-summary .proposition{padding:0;color:var(--accent);font:inherit;text-align:left}
+.flow-bundle .flow-summary p{margin:7px 0;font-size:15px;line-height:1.6}
+.flow-bundle .flow-summary small{margin-top:8px}
 .flow-summary>div>button{font-size:16px;font-weight:600;color:var(--ink);padding:0;line-height:1.6}
 .flow-summary>div>button:hover{color:var(--accent)}
 .flow-summary small{display:block;color:var(--muted);margin-top:5px;font-size:14px}

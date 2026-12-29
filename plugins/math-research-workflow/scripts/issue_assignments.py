@@ -10,6 +10,14 @@ LOCK = ".research-state/assignments.lock"
 SCHEMA = "mathdesk/assignments-v1"
 
 
+def check_focus(Root, Key):
+	"""Only an explicit, existing research question can be pinned by the operator."""
+	import result_record
+	if(not isinstance(Key,str) or not re.fullmatch(r"[\w.-]{1,72}",Key)
+		or not any(R["id"]==Key and R.get("kind") in ("question","open") for R in result_record.catalog(Root)["claims"])):
+		raise ValueError("关联的问题已变化，请刷新后选择")
+
+
 def check_local(Root):
 	if((Root/".git").exists() and public_delivery.ignored(Root,{PATH,LOCK})!={PATH,LOCK}):
 		raise ValueError("请先将 /.research-state/ 作为本机目录加入忽略规则，并确认任务清单未被 Git 跟踪")
@@ -66,17 +74,18 @@ def brief(Root):
 		return None
 	Ready = [R for R in Rows if not R["reason"]]
 	def ticket(R):
-		return dict(repo=R["repo"],account=R["account"],number=R["number"],title=R["title"],updated=R["updated"],
+		Item = dict(repo=R["repo"],account=R["account"],number=R["number"],title=R["title"],updated=R["updated"],
 			url="https://github.com/"+R["repo"]+"/issues/"+str(R["number"]))
+		if(R.get("focus")):
+			Item["focus"] = R["focus"]
+		return Item
 	Current = ticket(Ready[0]) if Ready else None
 	if(Current):
 		Body = Ready[0]["body"]
 		Current["excerpt"] = excerpt(Body)
 		if(Current["excerpt"]!=Body):
 			Current.update(truncated=True,characters=len(Body),full=f"items[{Rows.index(Ready[0])}].body")
-		if("focus" in Ready[0]):
-			Current["focus"] = Ready[0]["focus"]
-		else:
+		if("focus" not in Current):
 			# A single explicit question link is a reading hint, not a persistent assignment.
 			Pattern = r"https://github\.com/"+re.escape(Current["repo"])+r"/blob/[\w./-]+/research/results/([\w.-]{1,72})/question\.md(?=[#?\s)>]|$)"
 			Questions = set(re.findall(Pattern,Body))

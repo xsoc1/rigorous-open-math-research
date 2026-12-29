@@ -101,7 +101,7 @@ def index(Config, Pr, Trees=None, Sources=None, *, CandidateOnly=False, Reader=N
 		ensure(Originals.keys()==set(First.values()),"远端命题清单不完整")
 		Files = {Key:Originals[R] for Key,R in Refs.items()}
 	ensure(any(N in (Name,modules.MARKER) for Rev,N in Files),"此 PR 没有命题清单，仍可阅读变更和讨论")
-	def read(Rev):
+	def read(Rev, Previous):
 		Data = review.parse(Files[Rev,Name]) if (Rev,Name) in Files else dict(schema="mathdesk/claims-v1",claims=[])
 		Parts = {}
 		if((Rev,modules.MARKER) in Files):
@@ -120,8 +120,21 @@ def index(Config, Pr, Trees=None, Sources=None, *, CandidateOnly=False, Reader=N
 			Book = review.parse(Files[Rev,research_notes.INDEX]) if (Rev,research_notes.INDEX) in Files else {G:{} for G in modules.GROUPS}
 			modules.registry(Book,modules.unpack(Parts))
 			Sources[Rev] = Book["sources"]
-		return {I["id"]:I for I in review.results.records(Data)}
-	return read(Head),{} if CandidateOnly else read(Base),Files
+		try:
+			return {I["id"]:I for I in review.results.records(Data)}
+		except ValueError as Error:
+			import claim_changes
+			Other = []
+			for Group,K,Reason in claim_changes.broken_catalog(Previous,Data):
+				Side = Base if Group=="impact" else Rev
+				Locations = {N for (Revision,N) in Files if Revision==Side}
+				Owner = modules.claim_path(K,Locations,Files.get((Side,Name)))
+				Other.append(Owner+" · "+Reason)
+			if(Other):
+				raise ValueError("；".join([str(Error),*Other])) from Error
+			raise
+	Before = {} if CandidateOnly else read(Base,{})
+	return read(Head,Before),Before,Files
 
 
 def lean_changes(Config, Index, Head, Paths, Reader=None, *, Root=None):

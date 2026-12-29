@@ -100,7 +100,7 @@ def outline(Rows, Affected=()):
 	return Out
 
 
-def relation_inputs(Rows, Seen, Corrections, Affected):
+def relation_inputs(Rows, Seen, Corrections, Affected, *, Watched=None):
 	"""The text at the far end of a map edge matters even when the ID is unchanged."""
 	Names = set()
 	for Name in Seen:
@@ -114,9 +114,16 @@ def relation_inputs(Rows, Seen, Corrections, Affected):
 		if(R.get("kind")=="counterexample"):
 			Names.update(L["id"] for L in R.get("links",[]) if L["type"]=="refutes")
 		Names.update(Corrections.get(Key,[]))
-	Names.update(K for T in list(Names) for K in Corrections.get(T,[]))
 	if(not Names):
 		return None
+	Pending = list(Names)
+	while(Pending):
+		for Key in Corrections.get(Pending.pop(),[]):
+			if(Key not in Names):
+				Names.add(Key)
+				Pending.append(Key)
+	if(Watched is not None):
+		Watched.update(Names)
 	import research_state as state
 	# Moving the same counterexample from A to B changes the edge, even if
 	# this chapter already mentions both A and B and neither text changed.
@@ -197,6 +204,7 @@ def connect(Root, Update, Materials=None):
 		if(not Row or Row.get("aliasOf") or Row["kind"]=="withdrawn" or not Row["text"].strip()):
 			raise ValueError("use a current claim with an explicit statement: "+Key)
 		Raw = next(R for R in Data["claims"] if R["id"]==Key)
+		results.require_relations(Raw)
 		Modular = modules.RESULTS+Key+"/claim.json"
 		if(Modular in Files):
 			Name,Old = Modular,Files[Modular]

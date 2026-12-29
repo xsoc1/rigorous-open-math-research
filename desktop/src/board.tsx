@@ -26,7 +26,7 @@ type Job=Partial<ReviewSeed>&{sheet?:string,preparation?:string,auto?:boolean,pa
 	report?:{verdict:string,claim_results:{id:string,reason:string,verdict:string}[],findings:string[],limitations:string[]}}
 type Assignment={position:number,reason:string,focus?:string}
 export type Feed={assignments?:Record<number,Assignment>,assignmentError?:string,activity?:Record<string,{number:number,reason:string,tab:string}[]>,detail?:Item,items:Item[],at:number,more:boolean,jobs:Record<number,Job>}
-type Form={handoff?:boolean,updatedAt?:string,method?:string,head?:string,base?:string,proposal?:boolean,action:string,number:number,title:string,body:string,ref:string}
+type Form={focus?:string,handoff?:boolean,updatedAt?:string,method?:string,head?:string,base?:string,proposal?:boolean,action:string,number:number,title:string,body:string,ref:string}
 type Plan=Form&{config:Config,target?:Item,source?:string,files?:number,decision?:string,review?:string,check?:string,methods?:string[],behind?:number}
 const pages:Record<string,string>={activity:"协作动态",issues:"研究问题",board:"研究贡献"}
 const states:Record<string,string>={SUCCESS:"通过",PENDING:"进行中",EXPECTED:"等待运行",ERROR:"运行错误",FAILURE:"未通过"}
@@ -84,7 +84,15 @@ export function Board({api,handoff,compareMerged,page}:{api:Actions,page:string,
 	const d=feed?.detail?.number===selected?feed.detail:undefined
 	const assigned=d?.assignees.nodes.some(u=>u.login===config?.account)
 	const assignment=feed?.assignments?.[selected]
-	const questions=assignment&&!assignment.reason?api.data.claims.filter(c=>c.kind==="question"||c.kind==="open"):[]
+	const questions=api.data.claims.filter(c=>c.kind==="question"||c.kind==="open")
+	function focusPicker(value:string|undefined,onPick:(key:string)=>void){
+		return questions.length>0&&<label className="gb-focus">接续问题
+			<select disabled={busy||!!problem} value={value||""} onChange={e=>onPick(e.target.value)}>
+				<option value="">不指定</option>
+				{questions.map(c=><option key={c.id} value={c.id}>{c.title}</option>)}
+			</select>
+		</label>
+	}
 	const job=feed?.jobs[selected]
 	const external=useProofStatus(root,config,activity?undefined:d)
 	const names=(keys:string[])=>keys.map(k=>variants?.find(v=>v.id===k)?.title||api.data.reading[k]?.title||k).join("、")
@@ -286,12 +294,7 @@ export function Board({api,handoff,compareMerged,page}:{api:Actions,page:string,
 						{assignment.reason?<strong>交接暂停 · {assignment.reason}</strong>:
 							<><strong>{assignment.position===1?"本机接续任务":"本机队列 · 第 "+assignment.position+" 项"}</strong>
 							<small>Agent 下次接续时读取，不会打断当前工作。</small>
-							{questions.length>0&&<label className="gb-focus">接续问题
-								<select disabled={busy||!!problem} value={assignment.focus||""} onChange={e=>delegate(false,e.target.value)}>
-									<option value="">不指定</option>
-									{questions.map(c=><option key={c.id} value={c.id}>{c.title}</option>)}
-								</select>
-							</label>}</>}
+							{focusPicker(assignment.focus,id=>delegate(false,id))}</>}
 						<button className="link" disabled={busy} onClick={()=>delegate(true)}>结束本地交接</button>
 					</div>}
 					{!pull(d)&&feed?.assignmentError&&<p role="alert" className="alert">{feed.assignmentError}</p>}
@@ -395,7 +398,13 @@ export function Board({api,handoff,compareMerged,page}:{api:Actions,page:string,
 								edit(f);preview(undefined)
 								void run(async()=>preview(await req<Plan>("plan",{config,form:f})))
 							}}/>同时交给本机 Agent</label>}
-						{form.handoff&&<p>认领成功后写入本项目的 .research-state/assignments.json。已接入的 Agent 在下次接续时读取，不会自动启动或提交。</p>}
+						{form.handoff&&<>
+							{focusPicker(form.focus,id=>{
+								const focus=id||undefined
+								edit({...form,focus});preview({...plan,focus})
+							})}
+							<small>选定的问题会出现在下次接续简报中，优先于议题正文中的链接。只在本机交接，不会启动 Agent。</small>
+						</>}
 						{plan.target?.headRefOid&&<p>候选 {plan.target.headRefOid.slice(0,10)} → {plan.target.baseRefName} @ {plan.target.baseRefOid.slice(0,10)}</p>}
 						{form.title&&<h3>{form.title}</h3>}{form.body&&<Markdown text={form.body}/>}
 						<div className="bar"><button disabled={busy} onClick={branchAction?close:()=>preview(undefined)}>{branchAction?"取消":"返回修改"}</button>

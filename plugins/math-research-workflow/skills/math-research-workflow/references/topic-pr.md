@@ -67,7 +67,7 @@ python scripts/math_harness.py modules --project P
 python scripts/math_harness.py brief --project P --claim Pair
 ```
 
-先看 `flow plan --project P --base origin/main` 列出的受影响节。修订和同步后，`flow stage` 在独立检出中按小节合并：主线未改这一节时带入作者修订，其他小节保留主线内容。双方都改过同一节且内容不同时，先与主线合稿，再重新同步。预览确认以前不要改动发布分支。
+先看 `flow plan --project P --base origin/main` 列出的受影响节。若 `joint` 中有共同批次，用各入口的 `--claim` 一同预检，不在推论之间添加虚假的 `needs`。修订和同步后，`flow stage` 在独立检出中按小节合并：主线未改这一节时带入作者修订，其他小节保留主线内容。双方都改过同一节且内容不同时，先与主线合稿，再重新同步。预览确认以前不要改动发布分支。
 
 复核依据随本节提交. 更改一条前提会提示所有受影响的章节, 只同步一节不会消除其余提示. `modules --show` 只输出合成索引, Desk、审阅包和合入复用读相同的原件. 元数据检查不代替对证明的核验. 研究者不并行改总清单、总图或 GitHub 导出稿.
 

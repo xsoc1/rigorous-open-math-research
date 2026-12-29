@@ -99,6 +99,19 @@ class FlowTests(unittest.TestCase):
 				confirm_external(Packet,File)
 		confirm_external(Packet,[dict(role="axioms",state="same",sha256="a"*64)])
 
+	def test_counterexample_context_identifies_target_premises(self):
+		from types import SimpleNamespace
+		Target = dict(id="Goal",needs=["Premise"],text="statement",files=[],binding=dict(version=2,parents={"Premise":"a"*64}))
+		Claim = dict(id="C",links=[dict(type="refutes",id="Goal")])
+		Group = SimpleNamespace(publish=False,repository="",commit="",keys=["C"],records={"C":Claim},paths={},
+			view=SimpleNamespace(raw={"Goal":Target}),context={"Goal"})
+		_,Incoming = exchange.pack(Group)
+		View = SimpleNamespace(raw=Group.view.raw,rows={"Goal":Target})
+		exchange.resolve_context(View,Incoming)
+		Target["binding"]["parents"]["Premise"] = "b"*64
+		with self.assertRaisesRegex(ValueError,"前提版本"):
+			exchange.resolve_context(View,Incoming)
+
 	def test_same_content_does_not_excuse_different_premise_versions(self):
 		A = dict(id="R",kind="result",needs=["P"],text="statement",binding=dict(version=2,parents={"P":"one"}))
 		A["binding"]["content"] = records.signature(A)
@@ -267,11 +280,89 @@ class FlowTests(unittest.TestCase):
 		self.assertEqual(Info["paths"],["Base.lean","Entry.lean"])
 		self.assertEqual(Info["external"],["Mathlib"])
 		self.assertEqual(Info["imports"],["import Entry"])
+		(Folder/"lean-toolchain").write_text("leanprover/lean4:v4.35.0")
+		self.assertEqual(materials.sources(View,["A"])["toolchain"],"leanprover/lean4:v4.35.0")
+		(Folder/"older").mkdir()
+		(Folder/"older/lean-toolchain").write_text("leanprover/lean4:v4.31.0")
+		Paper["files"][-1] = dict(source("older/LEAN.json",json.dumps(Packet)),role="build")
+		Mixed = materials.sources(View,["A"],self.Base/"export")
+		self.assertIsNone(Mixed["toolchain"])
+		self.assertIn("重新编译",Mixed["notice"])
+		self.assertEqual([T["claims"] for T in Mixed["toolchains"]],[["paper"],["A"]])
+		self.assertEqual(sorted(P.name for P in (self.Base/"export").iterdir()),["Base.lean","Entry.lean"])
 		Bad = self.Base/"no-output"
 		(Folder/"Base.lean").write_text("different version")
 		with self.assertRaisesRegex(ValueError,"原件已变化"):
 			materials.sources(View,["A"],Bad)
 		self.assertFalse(Bad.exists())
+
+	def test_mixed_overlay_keeps_each_consumers_local_and_external_imports(self):
+		from types import SimpleNamespace
+		def paper(Key, Tool, Exact, Helper, Module="Core", Extra=None):
+			Folder = self.Root/Key
+			Folder.mkdir(exist_ok=True)
+			(Folder/"lean-toolchain").write_text(Tool)
+			Files = []
+			def add(Name, Body, Role="lean"):
+				Pathname = Folder/Name
+				Pathname.parent.mkdir(exist_ok=True)
+				Pathname.write_text(Body,encoding="utf8")
+				Files.append(dict(role=Role,path=Key+"/"+Name,sha256=records.state.file_hash(Pathname)))
+				return Files[-1]["sha256"]
+			Name = Key+".lean"
+			Entry = add(Name,"import "+Module+"\n")
+			Inputs = {Name:Entry}
+			if(Helper):
+				Local = materials.relative_module(Module)
+				Inputs[Local] = add(Local,Helper)
+			if(Extra):
+				Inputs["Premise.lean"] = add("Premise.lean",Extra)
+			Fact = dict(file=Name,declaration=Key,source_sha256=Entry,expected_type="True",external_axioms=[])
+			Packet = dict(catalog_goal=Key,roots={Key:Fact})
+			if(Exact):
+				Packet.update(review_index=3,files=Inputs)
+				Fact.update(source_inputs=Inputs,premises={})
+			add("LEAN.json",json.dumps(Packet),"build")
+			return dict(id=Key,title=Key,text="True",files=Files,formal=dict(root=Key))
+		Rows = {"New":paper("New","v4.35",True,"def value := 1")}
+		View = SimpleNamespace(root=self.Root,reported=set(),tree={},rows=Rows,raw=Rows,
+			closure=lambda Keys,Parts,*,SourcesOnly,Publish:Keys)
+		Bad = self.Base/"bad"
+		for Exact,Helper,Why in [(False,"def value := 0","版本不一致"),(True,"","遮蔽")]:
+			Rows["Old"] = paper("Old","v4.31",Exact,Helper)
+			with self.assertRaisesRegex(ValueError,Why):
+				materials.sources(View,["Old","New"],Bad)
+			self.assertFalse(Bad.exists())
+		Rows["Old"] = paper("Old","v4.31",False,"def value := 1")
+		self.assertEqual(materials.sources(View,["New","Old"])["paths"],["Core.lean","New.lean","Old.lean"])
+		# Only the old receipt still names its helper. The other selected paper's
+		# unused namesake is not authority to replace that import.
+		Rows["Old"] = paper("Old","v4.31",False,"def value := 0",Module="Lib.Core")
+		Rows["New"] = paper("New","v4.35",True,"def value := 1",Module="Lib.Core")
+		Old = Rows["Old"]["files"]
+		OldSeal = self.Root/Old[-1]["path"]
+		Packet = json.loads(OldSeal.read_bytes())
+		Packet["files"] = {r"Lib\Core.lean":Old.pop(1)["sha256"]}
+		OldSeal.write_bytes(json.dumps(Packet).encode())
+		Old[-1]["sha256"] = records.state.file_hash(OldSeal)
+		with self.assertRaisesRegex(ValueError,"版本不一致"):
+			materials.sources(View,["Old","New"],Bad)
+		Helper = Rows["New"]["files"][1]
+		Rows["New"] = paper("New","v4.35",True,"",Module="Mathlib")
+		Rows["New"]["files"].append(Helper)
+		with self.assertRaisesRegex(ValueError,"版本不一致"):
+			materials.sources(View,["Old","New"],Bad)
+		# A transitive premise's external import must stay external as well.
+		Rows["Premise"] = paper("Premise","v4.35",True,"")
+		Rows["New"] = paper("New","v4.35",True,"def value := 1")
+		Rows["Old"] = paper("Old","v4.31",False,"",Module="Premise")
+		Rows["Old"]["needs"] = ["Premise"]
+		View.closure = lambda Keys,Parts,*,SourcesOnly,Publish:[*Keys,*Rows["Old"]["needs"]]
+		for Copy in (None,"import Core\n"):
+			Rows["New"] = paper("New","v4.35",True,"def value := 1",Extra=Copy)
+			with self.assertRaisesRegex(ValueError,"Premise.*遮蔽"):
+				materials.sources(View,["Old","New"],Bad)
+			self.assertFalse(Bad.exists())
 
 	def test_full_collection_keeps_a_helper_that_is_not_a_separate_claim(self):
 		from types import SimpleNamespace
@@ -716,12 +807,117 @@ class NoteTest(unittest.TestCase):
 		Item["needs"] = ["Parent","Parent"]
 		test("needs")
 		del Item["needs"]
+		Item["dependencies"] = [{"id":"A"}]
+		test("dependencies → needs")
+		del Item["dependencies"]
+		Item["refutes"] = ["A"]
+		test("refutes → links")
+		del Item["refutes"]
+		Item["custom_field"] = {"refutes":"not a claim field"}
 		Item["kind"] = "theorem"
 		test(None)
 		Bound = json.loads(File.read_bytes())
 		self.assertEqual((Bound["kind"],Bound["files"][0]["locator"]),("result","L1"))
 		self.assertEqual(self.flow("plan",Fields=dict(base="HEAD"))["ready"],1)
 		self.assertTrue(research_check.check(self.root,"HEAD")["ok"])
+
+	def test_misplaced_relations_cannot_travel_as_an_empty_binding(self):
+		self.assertEqual(self.manuscript("无源码").returncode,0)
+		File = self.folder/"claim.json"
+		self.git("add","research")
+		self.git("commit","-qm","registered")
+		Base = self.git("rev-parse","HEAD")
+		# This is the shape an older client could bind; no canonical edge has changed.
+		Broken = dict(json.loads(File.read_bytes()),dependencies=[{"id":"Proof"}],refutes=["Goal"])
+		File.write_bytes(json.dumps(Broken).encode())
+		self.git("add","research")
+		self.git("commit","-qm","ignored fields")
+		Report = research_check.check(self.root,Base)
+		self.assertFalse(Report["ok"])
+		self.assertFalse(Report["changes"][0]["eligible"])
+		self.assertIn("dependencies",Report["changes"][0]["relationIssue"])
+		self.assertEqual(Report["checks"]["links"]["issues"][0]["path"],"research/results/Root/claim.json")
+		with self.assertRaisesRegex(ValueError,"dependencies.*refutes"):
+			review_snapshot.check_registration(self.root,{},Base,self.git("rev-parse","HEAD"))
+		self.assertEqual(self.flow("plan",Fields=dict(base=Base))["ready"],0)
+		Pack = self.flow("pack")
+		self.assertEqual(Pack["status"],"blocked")
+		self.assertIn("dependencies",Pack["error"])
+		with self.assertRaisesRegex(ValueError,"dependencies"):
+			records.review_input(self.root,Broken)
+		with self.assertRaisesRegex(ValueError,"dependencies"):
+			review.prepare(self.root,["Root"])
+		self.assertEqual(self.flow("assets")["items"][0]["mode"],"reading")
+		with self.assertRaisesRegex(ValueError,"refutes"):
+			exchange.proposal(assets.Library(self.dest),{"Root":Broken},{})
+		# A pre-existing mistake stays visible but cannot block an unrelated branch.
+		self.assertTrue(research_check.check(self.root,"HEAD")["ok"])
+		# A new proof cannot promote the faulty dependency by referring to it.
+		Other = self.folder.parent/"New"
+		Other.mkdir()
+		Next = dict(id="New",title="New",kind="lemma",text="then",files=Broken["files"],needs=["Root"])
+		(Other/"claim.json").write_text(json.dumps(Next),encoding="utf8")
+		New = next(R for R in research_check.check(self.root,"HEAD")["changes"] if R["id"]=="New")
+		self.assertFalse(New["eligible"])
+		self.assertIn("Root",New["relationIssue"])
+		Run = subprocess.run([sys.executable,"-I","-B","-X","utf8",str(SOURCE/"cli/mathdesk.py"),"result",str(self.root),
+			"--review-input","New"],capture_output=True,cwd=SOURCE)
+		self.assertNotEqual(Run.returncode,0)
+		self.assertIn("dependencies",Run.stderr.decode())
+
+	def test_legacy_bad_edge_does_not_block_a_correction_or_authorize_rewriting_it(self):
+		import research_routes
+		self.assertEqual(self.manuscript("无源码").returncode,0)
+		Pathname = self.folder/"claim.json"
+		Old = dict(json.loads(Pathname.read_bytes()),kind="counterexample")
+		del Old["binding"]
+		records.bind(Old,{})
+		Old["refutes"] = ["Q1"]
+		Pathname.write_bytes(json.dumps(Old).encode())
+		self.git("add","research")
+		self.git("commit","-qm","old mistake")
+		self.folder = self.folder.parent/"Fix"
+		self.folder.mkdir()
+		Fix = dict(Old,id="Fix",links=[dict(type="corrects",id="Root")])
+		del Fix["refutes"],Fix["binding"]
+		Fix["files"] = []
+		for F in Old["files"]:
+			File = F["path"].replace("/Root/","/Fix/")
+			shutil.copyfile(self.root/F["path"],self.root/File)
+			Fix["files"].append(dict(F,path=File))
+		records.bind(Fix,{})
+		(self.folder/"claim.json").write_bytes(json.dumps(Fix).encode())
+		Check = research_check.check(self.root,"HEAD")
+		self.assertTrue(Check["ok"],Check["checks"])
+		self.assertEqual(Check["checks"]["links"]["state"],"warn")
+		Before = Pathname.read_bytes()
+		with self.assertRaisesRegex(ValueError,"refutes"):
+			research_routes.connect(self.root,dict(claim="Root",refutes=["Fix"]))
+		self.assertEqual(Pathname.read_bytes(),Before)
+		# A relation error must not mask an unrelated removal or point at a fictional central ledger.
+		Pathname.unlink()
+		Marker = self.root/"research/modules.json"
+		Marker.write_bytes(json.dumps(dict(schema="mathdesk/modules-v1",
+			question=dict(id="Q1",kind="question",title="Goal",text="?",dependencies=["X"]))).encode())
+		Base = self.git("rev-parse","HEAD")
+		for Dangling in [True,False]:
+			if(not Dangling):
+				(self.folder/"claim.json").unlink()
+				(self.root/"state").mkdir(exist_ok=True)
+				(self.root/"state/materials.json").write_text(json.dumps(dict(schema="mathdesk/materials-v1",
+					items=[dict(claims=["Root"],path="old.md",group="笔记",title="Old",usage="context")])),encoding="utf8")
+				self.git("add","state/materials.json")
+			self.git("add","research")
+			self.git("commit","-qm","broken relations")
+			Check = research_check.check(self.root,Base)["checks"]
+			self.assertEqual(Check["impact"]["state"],"fail")
+			self.assertIn("research/modules.json",[P["path"] for P in Check["links"]["issues"]])
+			with self.assertRaises(ValueError) as Error:
+				review_snapshot.check_registration(self.root,{},Base,self.git("rev-parse","HEAD"))
+			self.assertIn("research/modules.json",str(Error.exception))
+			self.assertIn("移除",str(Error.exception))
+			if(Dangling):
+				self.assertIn("research/results/Root/claim.json",str(Error.exception))
 
 	def test_proof_with_unrecognized_kind_cannot_skip_submission(self):
 		self.assertEqual(self.manuscript(None).returncode,0)
@@ -793,6 +989,148 @@ class NoteTest(unittest.TestCase):
 		self.git("commit","-qm","share the original too")
 		review_snapshot.check_registration(self.root,{},Base,self.git("rev-parse","HEAD"))
 		self.assertTrue(research_check.check(self.root,Base)["ok"])
+
+	def test_joint_plan_uses_only_the_reviewed_siblings_and_shared_premise(self):
+		import research_notes as notes
+		Intro = self.root/notes.PAPER
+		Intro.parent.mkdir()
+		Intro.write_bytes(b"# Survey\n## Bound\nStart.\n")
+		notes.apply(self.root,dict(sync="*"))
+		self.git("add","docs","state")
+		self.git("commit","-qm","survey")
+		self.assertEqual(self.manuscript("无源码").returncode,0)
+		Top = self.folder
+		Index = {"Root":json.loads((Top/"claim.json").read_bytes())}
+		for Key in ("Left","Right","Other"):
+			Folder = Top.parent/Key
+			Folder.mkdir()
+			Item = dict(Index["Root"],id=Key,title=Key,needs=[] if Key=="Other" else ["Root"])
+			Item.pop("binding")
+			Item["files"] = [dict(F,path=F["path"].replace("/Root/","/"+Key+"/")) for F in Item["files"]]
+			for N in ("proof.md","verification.md"):
+				shutil.copyfile(Top/N,Folder/N)
+			records.bind(Item,Index)
+			(Folder/"claim.json").write_bytes(json.dumps(Item).encode())
+		Intro.write_bytes(b"# Survey\n## Bound\n[A](#claim-Left) and [B](#claim-Right).\n")
+		Plan = dict(schema=flow.SCHEMA,operation="plan",base="HEAD")
+		self.assertFalse(flow.execute(self.root,Plan)["joint"])
+		notes.apply(self.root,dict(sync="*"))
+		Ready = flow.execute(self.root,Plan)
+		[Batch] = Ready["joint"]
+		self.assertEqual(Ready["ready"],2)  # Other remains independent.
+		self.assertEqual(Batch["roots"],["Left","Right"])
+		self.assertEqual(Batch["claims"],["Left","Right","Root"])
+		Preview = flow.execute(self.root,dict(Plan,claims=Batch["roots"]))["selection"]
+		self.assertEqual(Preview["details"]["claims"],Batch["claims"])
+		Stage = flow.execute(self.root,dict(Plan,operation="stage",claims=Batch["roots"],branch="test/both"))
+		self.assertEqual(Stage["status"],"preview",Stage)
+		self.assertEqual(Stage["claims"],Batch["claims"])
+		# An optional shared chapter may also travel with both, without blocking either alone.
+		Intro.write_bytes(b"# Survey\n## Bound\nStart.\n")
+		Split = self.root/"research/survey/pair.md"
+		Split.parent.mkdir()
+		Split.write_bytes(b"## Pair\n[A](#claim-Left) and [B](#claim-Right).\n")
+		notes.apply(self.root,dict(sync="*"))
+		Optional = flow.execute(self.root,Plan)
+		self.assertEqual(Optional["joint"][0]["roots"],Batch["roots"])
+		self.assertTrue(all(G["state"]=="candidate" for G in Optional["groups"]))
+		(Split.parent/"other.md").write_bytes(b"## Unrelated\n[Other](#claim-Other)\n")
+		(Split.parent/"other.sync.json").write_bytes(b'{"text":"old"}')
+		Partial = flow.execute(self.root,Plan)
+		self.assertEqual(Partial["joint"][0]["roots"],Batch["roots"])
+		self.assertEqual(next(G for G in Partial["groups"] if G["id"]=="Other")["state"],"survey")
+		(Top.parent/"Right/proof.md").write_bytes(b"different")
+		self.assertFalse(flow.execute(self.root,Plan)["joint"])
+
+	def test_two_refutations_share_a_watched_target_and_pin_its_statement(self):
+		import research_notes as notes
+		Page = self.root/notes.PAPER
+		Page.parent.mkdir()
+		Page.write_bytes(b"# Survey\n## Target\n[Q](#claim-Goal)\n")
+		Goal = dict(id="Goal",title="Question",text="Positive?",kind="question",files=[])
+		Target = self.folder.parent/"Goal/claim.json"
+		Target.parent.mkdir()
+		Target.write_bytes(json.dumps(Goal).encode())
+		notes.apply(self.root,dict(sync="*"))
+		self.git("add","state","research","docs")
+		self.git("commit","-qm","base")
+		self.assertEqual(self.manuscript("无源码").returncode,0)
+		Draft = json.loads((self.folder/"claim.json").read_bytes())
+		del Draft["binding"]
+		for Key in ("Root","Second"):
+			Folder = self.folder.parent/Key
+			if(Key!="Root"):
+				shutil.copytree(self.folder,Folder)
+			Claim = dict(Draft,id=Key,kind="counterexample",links=[dict(type="refutes",id="Goal")])
+			Claim["files"] = [dict(F,path=F["path"].replace("/Root/","/"+Key+"/")) for F in Draft["files"]]
+			records.bind(Claim,{})
+			(Folder/"claim.json").write_bytes(json.dumps(Claim).encode())
+		notes.apply(self.root,dict(sync="*"))
+		Plan = self.flow("plan",Fields=dict(base="HEAD"))
+		self.assertEqual(Plan["ready"],1)
+		self.assertEqual(Plan["joint"][0]["roots"],["Root","Second"])
+		self.assertEqual([G["state"] for G in Plan["groups"]],["survey","survey"])
+		Stage = dict(schema=flow.SCHEMA,operation="stage",base="HEAD",branch="test/two",claims=["Root","Second"])
+		self.assertEqual(flow.execute(self.root,Stage)["status"],"preview")
+		Target.write_bytes(json.dumps(dict(Goal,text="Nonnegative?")).encode())
+		self.assertIn("反例针对的陈述",flow.execute(self.root,Stage)["error"])
+
+	def test_joint_selection_resolves_parts_via_unique_owners(self):
+		Groups = [dict(id=K,state="survey",claims=[K,K+"Part"],parts=[K+"Part"],
+			survey=[dict(action="review",missing=[Other+"Part"])]) for K,Other in [("A","B"),("B","A")]]
+		self.assertEqual(list(release.selections(Groups)),[(["A","B"],("A","APart","B","BPart"))])
+
+	def test_refutation_preview_matches_the_section_not_the_whole_page(self):
+		import research_notes as notes
+		Goal = dict(id="Goal",title="Bound",kind="question",text="?",files=[])
+		for Project in (self.root,self.dest):
+			P = Project/"research/results/Goal/claim.json"
+			P.parent.mkdir()
+			P.write_text(json.dumps(Goal),encoding="utf8")
+		Intro = self.dest/notes.PAPER
+		Intro.parent.mkdir()
+		Older = dict(Goal,id="Older")
+		Parent = self.dest/"research/results/Older/claim.json"
+		Parent.parent.mkdir()
+		Parent.write_bytes(json.dumps(Older).encode())
+		# A direct link plus the earlier question corrected by the target.
+		Last = "Older"
+		for Key in ("First","Later","Recent","Goal"):
+			P = self.dest/"research/results"/Key/"claim.json"
+			P.parent.mkdir(exist_ok=True)
+			P.write_bytes(json.dumps(dict(Goal,id=Key,links=[dict(type="corrects",id=Last)])).encode())
+			Last = Key
+		Reader = self.dest/"research/results/Reader/claim.json"
+		Reader.parent.mkdir()
+		Reader.write_bytes(json.dumps(dict(Goal,id="Reader",needs=["Goal"])).encode())
+		Intro.write_bytes(b"# Survey\n## Related\n[Goal](#claim-Goal)\n## Earlier\n[Old](#claim-Older)\n## Other\nSeparate.\n")
+		self.assertEqual(self.manuscript("无源码",Link=True).returncode,0)
+		Pathname = self.folder/"claim.json"
+		Claim = dict(json.loads(Pathname.read_bytes()),kind="counterexample",links=[dict(type="refutes",id="Goal")])
+		del Claim["binding"]
+		records.bind(Claim,{})
+		Pathname.write_text(json.dumps(Claim),encoding="utf8")
+		File = self.base/"counter.zip"
+		self.flow("pack",Output=File)
+		View = self.flow("receive",Root=self.dest,Source=File)
+		self.assertEqual(View["sections"],["Related","Earlier"])
+		notes.apply(self.dest,dict(sync="*"))
+		View = self.flow("receive",Root=self.dest,Source=File)
+		self.assertEqual(View["sections"],["Related","Earlier"])
+		self.assertIn("Reader",View["downstream"])
+		self.assertEqual(View["records"][0]["refutes"],["Goal"])
+		self.assertEqual(View["records"][0]["previous"],[])
+		self.assertEqual(View["questions"],["Goal"])
+		self.assertTrue(View["missingReferences"][0]["target"].endswith("Scratch.lean"))
+		self.flow("receive",Root=self.dest,Source=File,Confirm=View["token"])
+		self.assertEqual(notes.summary(self.dest)["revisit"],["Related","Earlier"])
+		self.assertEqual(self.flow("receive",Root=self.dest,Source=File)["sections"],[])
+		Book = self.dest/notes.INDEX
+		Data = json.loads(Book.read_bytes())
+		Data["baseline"]["Earlier"] = {"text":"old"}
+		Book.write_bytes(json.dumps(Data).encode())
+		notes.apply(self.dest,dict(sync=["Related"]))
+		self.assertEqual(notes.summary(self.dest)["revisit"],["Earlier"])
 
 	def test_survey_stage_preserves_upstream_sections_and_rejects_competing_text(self):
 		import research_notes as notes

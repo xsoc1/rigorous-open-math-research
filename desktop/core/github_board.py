@@ -207,6 +207,10 @@ def change(Root, Config, Form):
 		if(Delegate):
 			ensure(Item["updatedAt"]==Form["updatedAt"],"议题已变化，请刷新后重新认领")
 			Plan["handoff"] = True
+			if(Form.get("focus")):
+				import issue_assignments
+				issue_assignments.check_focus(Root,Form["focus"])
+				Plan["focus"] = Form["focus"]
 		if(Action=="comment"):
 			ensure(Body,"请填写评论")
 			Plan.update(body=Body)
@@ -391,11 +395,13 @@ def dispatch(Root, Request, Cache):
 		if(Op=="plan"):
 			return Plan
 		ensure(Plan==Request["confirmed"],"目标、版本或正文已变，请重新预览")
+		# Changing the local focus is not a second GitHub assignment.
+		Focus = Plan.pop("focus",None)
 		Result = send(Store,Plan)
 		if(Plan.get("handoff")):
 			import issue_handoff
 			try:
-				Result["assignment"] = issue_handoff.save(Root,Config,Plan["number"],Plan["target"])
+				Result["assignment"] = issue_handoff.save(Root,Config,Plan["number"],Plan["target"],Focus)
 			except (ValueError,OSError) as Error:
 				Result["assignmentError"] = str(Error)
 		return Result

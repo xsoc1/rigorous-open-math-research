@@ -7,7 +7,6 @@ import public_delivery as public
 from reading_materials import local
 import research_check as checks
 import research_notes as notes
-import research_routes as routes
 import research_state as state
 
 
@@ -17,6 +16,10 @@ def select(View, Keys):
 	if(not hasattr(View,"survey")):
 		View.survey = Survey(View)
 	return View.survey.select(Keys)
+
+
+def claim_inputs(Inputs):
+	return {N[6:] for N in Inputs if N.startswith("claim-")}
 
 
 class Survey:
@@ -74,15 +77,14 @@ class Survey:
 		for Entry in self.sections:
 			Title = Entry["title"]
 			Page,Inputs = self.impact[Title]
-			Used = {N[6:] for N in Inputs if N.startswith("claim-")}
-			Affected = bool(Targets & Used) or bool(Targets and any(
-				Targets.intersection(routes.targets(View.rows[K]["route"])) for K in Used if View.rows.get(K,{}).get("route")))
+			Used = claim_inputs(Inputs)
+			Affected = bool(Targets & Used)
 			if(not Used & Selected and not Affected):
 				continue
 			Item = dict(title=Title,path=Page)
 			Rows.append(Item)
 			Missing = sorted(Used-View.before.keys()-Selected)
-			if(Missing and Page not in View.tree and not Affected):
+			if(Missing and Page not in View.tree):
 				Item.update(action="deferred",missing=Missing)
 				continue
 			if(Missing):

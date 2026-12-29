@@ -35,10 +35,10 @@ Use a project-relative path and a real line or section (e.g. `§2`).
 Keep original source and review locations in `files` as `source` and
 `review`. Open questions and methods may have only a `note` or `source`;
 describe the obstacle in `gap`. No invented proof or review status.
-Use `needs` only for direct proof inputs; reverse references are automatic.
-Optional `links` take objects like `{"type":"question","id":"main"}`.
-Other types are `source`, `related`, `specializes`, `generalizes`,
-`refutes`, `corrects` and `part` (uses a local step). None makes a premise.
+Use `"needs":["Lemma"]` for direct proof inputs. Reverse references are automatic.
+Use `"links":[{"type":"refutes","id":"T"}]` to identify the exact statement contradicted. Neither `dependencies` nor a top-level `refutes` records an edge.
+Other link types are `question`, `source`, `related`, `specializes`, `generalizes`,
+`corrects` and `part` (uses a local step). None makes a premise.
 Save a [route](topic-pr.md#可核验的拆题) or the exact target of a counterexample
 on its own record. Reverse links come from the current catalogue. A proposed
 route uses `proposed_route` on an `open` note instead of a proved result. The [CLI](harness.md#map)

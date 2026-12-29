@@ -1,5 +1,5 @@
 """Plan and verify a small, pinned contribution without touching a research checkout."""
-from collections import defaultdict
+from collections import Counter, defaultdict
 from pathlib import Path
 import json
 import os
@@ -23,7 +23,7 @@ import proof_delivery
 from agent_review import ensure
 from reading_materials import local
 from flow_assets import Library, paper_axioms, parts, proof_key, seal_file, same_version
-from flow_materials import Collection
+from flow_materials import Collection, check_refutations
 from flow_exchange import proposal, commit_additions, token
 
 
@@ -43,6 +43,93 @@ def new_handoffs(View):
 		return dict(warning="交接记录不完整，请核对工作树中的接续记录。")
 
 
+def batch(View, Roots, Repo="", Detailed=False):
+	All = View.closure(Roots,Publish=bool(View.base))
+	Include = [K for K in All if not View.integrated(K)]
+	ensure(Include,"这些版本已在主线中")
+	if(View.base):
+		check_refutations(View,Include)
+	Survey = flow_survey.select(View,Include)
+	Problems = flow_survey.blockers(Survey)
+	Entry = dict(roots=Roots,state="candidate" if View.base else "portable",
+		claims=Include,required=sorted(set(All)-set(Include)),details={},
+		articles=len({proof_key(View.rows[K]) or K for K in Include}),
+		external=[K for K in All if paper_axioms(View.rows[K])])
+	if(Survey):
+		Entry["survey"] = Survey
+	if(Problems):
+		Entry.update(state="survey",reason=Problems)
+	elif(Detailed and View.base):
+		Entry["details"] = Collection(View,Roots,Publish=True,Repository=Repo).describe()
+	return Entry
+
+
+def selections(Groups):
+	"""Suggest only sets named by a shared section. Co-citation never creates a proof edge."""
+	ByKey = {G["id"]:G for G in Groups if "claims" in G}
+	Owners = defaultdict(set)
+	Required = defaultdict(set)
+	Seeds = set()
+	Seen = set()
+	for K,G in ByKey.items():
+		if(G["state"]=="candidate"):
+			Seen.add(tuple(G["claims"]))
+		for Part in G["parts"]:
+			Owners[Part].add(K)
+		for Section in G.get("survey",[]):
+			Missing = Section.get("missing")
+			if(not Missing):
+				continue
+			if(Section["action"]=="review"):
+				Required[K].update(Missing)
+			elif(Section["action"]=="deferred"):
+				# New, independent chapters are optional. Don't bundle unrelated chapters together.
+				Seeds.add(tuple(sorted({K,*Missing})))
+		if(Required[K]):
+			Seeds.add((K,))
+	for Seed in sorted(Seeds):
+		Include,Chosen,Pending = set(),set(),set(Seed)
+		while(Pending):
+			K = Pending.pop()
+			if(K in Include):
+				continue
+			if(K not in ByKey):
+				if(len(Owners[K])!=1):
+					break
+				[K] = Owners[K]
+			Chosen.add(K)
+			Include.update(ByKey[K]["claims"])
+			Pending.update(Required[K]-Include)
+		else:
+			Names = tuple(sorted(Include))
+			if(len(Chosen)<2 or Names in Seen):
+				continue
+			Seen.add(Names)
+			# A selected corollary already includes its lemma and its articles.
+			Counts = Counter(N for K in Chosen for N in ByKey[K]["claims"])
+			for K in sorted(Chosen):
+				if(all(Counts[N]>1 for N in ByKey[K]["claims"])):
+					Counts.subtract(ByKey[K]["claims"])
+					Chosen.remove(K)
+			if(1<len(Chosen)<=256):
+				yield sorted(Chosen),Names
+
+
+def joint_batches(View, Groups):
+	Joint,Issues = [],[]
+	for Roots,Names in selections(Groups):
+		try:
+			Entry = batch(View,Roots)
+			ensure(tuple(Entry["claims"])==Names,"合稿所需原件有变化，请核对范围")
+			if(Entry["state"]=="candidate"):
+				Joint.append(Entry)
+			else:
+				Issues.append(dict(roots=Roots,reason=Entry["reason"]))
+		except (ValueError,OSError) as Error:
+			Issues.append(dict(roots=Roots,reason=str(Error)))
+	return Joint,Issues
+
+
 def plan(View, Repo="", Detailed=None):
 	"""Read the actual review queue; build only metadata, not a second release ledger."""
 	Rows = list(View.rows.values())
@@ -53,6 +140,7 @@ def plan(View, Repo="", Detailed=None):
 		K = Row["id"]
 		Previous = View.before.get(K)
 		try:
+			records.require_relations(Row)
 			verification_note.require_kind(Row,Historical=not View.base,Previous=Previous)
 		except ValueError as Error:
 			if(Previous):
@@ -61,7 +149,8 @@ def plan(View, Repo="", Detailed=None):
 				if(not delta.change_tags(Previous,Row,Paths)):
 					continue
 			Invalid.append(dict(id=K,title=Row["title"],state="blocked",reason=str(Error)))
-	Changed = [K for K in Keys if not View.integrated(K)]
+	InvalidKeys = {G["id"] for G in Invalid}
+	Changed = [K for K in Keys if K not in InvalidKeys and not View.integrated(K)]
 	import lean_step
 	State = lean_step.progress(View.root)[2]
 	Queue = proof_delivery.plan(View.root,Rows,Changed,State["checked"],Notes=View.returns,Busy=lean_step.busy(State))
@@ -76,27 +165,13 @@ def plan(View, Repo="", Detailed=None):
 		Reason = ""
 		if(A["state"] in ("sealed","recorded")):
 			try:
-				Batch = View.closure([K],Publish=bool(View.base))
-				Include = [N for N in Batch if not View.integrated(N)]
-				Present = sorted(set(Batch)-set(Include))
-				Details = {}
-				Survey = flow_survey.select(View,Include)
-				Problems = flow_survey.blockers(Survey)
-				if(Detailed==K and View.base and not Problems):
-					Details = Collection(View,[K],Publish=True,Repository=Repo).describe()
-				RootKeys = {proof_key(View.rows[N]) or N for N in Include}
-				Entry = dict(id=K,title=Row["title"],state="candidate" if View.base else "portable",
-					claims=Include,required=Present,articles=len(RootKeys),parts=[P for P in View.pieces[K] if P in Include],
-					external=[N for N in Batch if paper_axioms(View.rows[N])],
-					declarations=A["listed"],details=Details)
-				if(Survey):
-					Entry["survey"] = Survey
-				if(Problems):
-					Entry.update(state="survey",reason=Problems)
+				Entry = batch(View,[K],Repo,Detailed==K)
+				Entry.update(id=K,title=Row["title"],declarations=A["listed"],
+					parts=[P for P in View.pieces[K] if P in Entry["claims"]])
 				if("verification" in A):
 					Entry["verification"] = A["verification"]
 				Groups.append(Entry)
-				Covered.update(Include)
+				Covered.update(Entry["claims"])
 				continue
 			except (OSError,ValueError) as Error:
 				Reason = str(Error)
@@ -111,8 +186,9 @@ def plan(View, Repo="", Detailed=None):
 			Groups.append(dict(id=K,title=View.rows[K]["title"],state="reuse",reason=Actions[K]["action"],owner=parts(View.rows[K],View.rows)))
 	Groups.sort(key=lambda I:(0 if "claims" in I else 2 if I["state"]=="history" else 1,
 		len(I.get("claims",[])),I["title"]))
-	return dict(base=View.base,mode="modules" if View.modular else "ledger",groups=Groups,
-		handoffs=new_handoffs(View),registered=len(Keys),changed=len(Changed)+len(Invalid),ready=sum(1 for I in Groups if I["state"]=="candidate"),
+	Joint,Issues = joint_batches(View,Groups) if View.base else ([],[])
+	return dict(base=View.base,mode="modules" if View.modular else "ledger",groups=Groups,joint=Joint,jointIssues=Issues,
+		handoffs=new_handoffs(View),registered=len(Keys),changed=len(Changed)+len(Invalid),ready=len(Joint)+sum(1 for I in Groups if I["state"]=="candidate"),
 		conflicts=Queue["conflicts"],unlisted=Queue["unlisted"],invalid=Queue["invalid"])
 
 

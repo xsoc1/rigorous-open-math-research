@@ -164,6 +164,20 @@ class Collaboration(unittest.TestCase):
 			Query["head"] = self.Info["item"]["headRefOid"] = self.commit("remove")
 			self.assertEqual(snapshot.status(self.Root,self.Config,Query)[0]["check"]["tierLabel"],"已移除")
 
+	def test_pr_lists_misplaced_fields_and_removals_together(self):
+		self.project()
+		self.Base = self.Head
+		self.Index.write_bytes(review.state.json_bytes(dict(schema="mathdesk/claims-v1",
+			claims=[dict(self.Row,id="B",dependencies=["A"])])))
+		self.Head = self.commit("replace with invalid new submission")
+		Query = self.pull()
+		with patch.object(board,"verify",return_value=self.Info):
+			Rows = {R["id"]:R for R in snapshot.status(self.Root,self.Config,Query)}
+		self.assertIn("state/claims.json",Rows["B"]["issues"][0])
+		self.assertEqual(Rows["A"]["check"]["tierLabel"],"已移除")
+		with self.assertRaisesRegex(ValueError,"dependencies.*移除"):
+			snapshot.check_registration(self.Root,self.Config,self.Base,self.Head)
+
 	def test_claim_is_ordered_local_and_closed_or_changed_items_pause(self):
 		self.git("init","--initial-branch=main")
 		def Add(N,Text):
@@ -210,6 +224,33 @@ class Collaboration(unittest.TestCase):
 		self.assertTrue(Current["excerpt"].endswith("Keep the last condition"))
 		self.assertLessEqual(len(Current["excerpt"]),1600)
 		self.assertEqual(tasks.read(self.Root)[1][0]["body"],Body)
+
+	def test_claim_preview_locks_question_and_does_not_send_it_to_github(self):
+		Question = dict(id="Q",kind="open",text="Other?",title="Other",needs=[],files=[])
+		Index = self.Root/"state/claims.json"
+		Index.parent.mkdir()
+		Index.write_bytes(review.state.json_bytes(dict(schema="mathdesk/claims-v1",claims=[Question])))
+		Home = board.folder(self.Root,self.Dir)
+		Home.mkdir(parents=True)
+		(Home/"connection.json").write_bytes(review.state.json_bytes(self.Config))
+		Item = dict(self.Read,id="9",__typename="Issue")
+		Form = dict(action="claim",number=9,updatedAt="a",handoff=True,focus="Q")
+		def request(Op,**More):
+			return board.dispatch(self.Root,dict(op="board-"+Op,config=self.Config,form=Form,**More),self.Dir)
+		with patch.object(board,"verify",return_value=dict(item=Item)),patch.object(board,"perform",return_value={"url":self.Source}) as Send:
+			Preview = request("plan")
+			self.assertEqual(Preview["focus"],"Q")
+			self.assertFalse((self.Root/tasks.PATH).exists())
+			with self.assertRaisesRegex(ValueError,"重新预览"):
+				request("send",confirmed=dict(Preview,focus="Other"))
+			Send.assert_not_called()
+			self.assertEqual(request("send",confirmed=Preview)["assignment"]["focus"],"Q")
+			self.assertNotIn("focus",Send.call_args.args[0])
+			self.assertEqual(tasks.brief(self.Root)["current"]["focus"],"Q")
+			Form.update(focus="Missing")
+			with self.assertRaisesRegex(ValueError,"问题"):
+				request("plan")
+			Send.assert_called_once()
 
 	def test_remove_is_local_only_and_corrupt_input_is_preserved(self):
 		with patch.object(handoff,"ticket",return_value=self.Read):

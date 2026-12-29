@@ -2,7 +2,7 @@
 
 [English](README_EN.md) | [使用与迁移](docs/v2.0-guide.md) | [实施与验证](docs/v2.0-implementation-status.md)
 
-**[下载 MathDesk 0.9.10 · Windows x64 单文件版](https://github.com/xsoc1/rigorous-open-math-research/releases/download/mathdesk-v0.9.10/MathDesk.exe)** · [纯命令行版](https://github.com/xsoc1/rigorous-open-math-research/releases/download/mathdesk-v0.9.10/MathDesk-CLI.zip) · [版本说明](https://github.com/xsoc1/rigorous-open-math-research/releases/tag/mathdesk-v0.9.10) · 仅供个人研究学习使用.
+**[下载 MathDesk 0.9.11 · Windows x64 单文件版](https://github.com/xsoc1/rigorous-open-math-research/releases/download/mathdesk-v0.9.11/MathDesk.exe)** · [纯命令行版](https://github.com/xsoc1/rigorous-open-math-research/releases/download/mathdesk-v0.9.11/MathDesk-CLI.zip) · [版本说明](https://github.com/xsoc1/rigorous-open-math-research/releases/tag/mathdesk-v0.9.11) · 仅供个人研究学习使用.
 
 研究者在工作台上读证明、判断路线和协作. 助手通过同一套内核建仓、调研、记录进展和核验. 关闭窗口或完全退出后, 助手仍能工作; Git 仓库保留可独立读取的原件.
 
@@ -24,7 +24,7 @@
 - **协作**: [在本地完成, 通过草稿 PR 提议合入](plugins/math-research-workflow/skills/math-research-workflow/references/topic-pr.md). 在“协作动态”处理提案、退修和待审成果. 从变动的假设追到受影响的证明, 按需开启 GitHub 交付检查. 认领后把任务留给本机助手. 可通过 GitHub 邀请合作者审阅, 在 PR 上逐项核对外部复核等级和依据. 维护者可手动合并并快进本地主线. [比较与审阅](desktop/README.md#github)
 - **交给助手**: 点“接入助手 → 复制接入说明”, 或直接给出命令和任务. 在同一处更新 [math-writing](https://github.com/xsoc1/math-writing) 或导入个人标准. [数学日报](https://github.com/xsoc1/math-frontier-digest)只供助手找线索, 工作台展示经核对的文献.
 
-**两个人改同一篇综述时**，先看[交付批次](desktop/README.md#按整稿交付)。主线未改过的章节可以随稿带入；同一节双方都改过，先看差异再合稿。本机笔记关联仍可查阅，不会随成果包发出。只想试编一份 Lean 源码时，用 [develop check](plugins/lean-verify/skills/lean-verify/references/v2-development.md#quick-compiler-feedback)。
+**两篇推论共用一节综述时**，在[交付批次](desktop/README.md#按整稿交付)点“预览合稿”。工作台会带上共同前提，并保留每篇自己的证明依赖。同一节双方都改过，先看差异再合稿。本机笔记关联仍可查阅，不会随成果包发出。只想试编一份 Lean 源码时，用 [develop check](plugins/lean-verify/skills/lean-verify/references/v2-development.md#quick-compiler-feedback)。
 
 ## 从一个问题开始
 

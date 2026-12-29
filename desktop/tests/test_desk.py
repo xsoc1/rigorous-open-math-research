@@ -340,6 +340,10 @@ class DeskTests(unittest.TestCase):
 			Item = self.Root/Name
 			Item.write_text(Body,encoding="utf8")
 			Files.append(dict(role=Role,path=Name,stamp=str(Item.stat().st_mtime_ns),locator="L1" if Role=="proof" else ""))
+		for Key in ("dependencies","refutes"):
+			with self.assertRaisesRegex(ValueError,Key):
+				self.run_op("register",id="L",kind="result",title="标题",text="结论",needs=[],files=Files,base="",**{Key:["Q1"]})
+			self.assertFalse((self.Root/"state/claims.json").exists())
 		self.run_op("register",id="L",kind="result",title="标题",text="结论",needs=[],files=Files,base="")
 		Row = self.run_op("snapshot")["claims"][0]
 		self.assertEqual(Row["check"]["code"],"reported")
