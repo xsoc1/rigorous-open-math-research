@@ -1,5 +1,9 @@
 # Release history
 
+## 2.40.0 · MathDesk 0.9.10 (2026-12-29)
+
+Preflight new results, separate private notes and preview edits to shared survey sections. Explicit queries show literal hits separately from project recommendations.
+
 ## 2.39.0 · MathDesk 0.9.9 (2026-12-28)
 
 Submit a verification note with the proof. Lean is optional; share only source and state the build outcome. Review selected claims separately when needed. Earlier reviewed records retain their original scope.

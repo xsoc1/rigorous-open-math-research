@@ -50,6 +50,11 @@ Register in MathDesk, or after writing a new row run from the plugin root:
 python scripts/result_record.py PROJECT --bind even-square
 ```
 
+Use `lemma`, `result`, `counterexample` or `method` for a proof. On an unbound row, `--bind`
+normalizes `theorem` to `result`. Only a sole `research/results/ID/proof.md` defaults to
+`L1`. Give an explicit locator for an excerpt. Use `links[].type`, not `rel`, and key
+`research.sources` by source ID. Correct any field error before binding.
+
 This binds the new record, anchor, files and direct premise versions.
 Keep the old version and issue a fresh ID linked by `corrects` when
 mathematics or evidence changes. Never delete a binding to re-sign changed
@@ -155,7 +160,11 @@ For example, a finite scan helps compare candidates but cannot prove optimality:
   the claim and moves these links out of the draft. For an existing
   entry a path alone suffices, e.g. `"materials":[{"path":"experiments/grid.csv"}]`.
   For a bound claim use `link`, never rebind just to add reading.
-- **Files only:** merge into `state/materials.json`, shaped as
+- **Private reading:** link files in `research/work/local/` or ignored by Git through
+  `link` or `record`. They are indexed in `.research-state/materials.json`, never in
+  the shared claim. Tickets with local inputs and their continuation stay local.
+  Link a separate public copy to share it.
+- **Files only:** merge shared material into `state/materials.json`, shaped as
   `{"schema":"mathdesk/materials-v1","items":[...]}`. Use the same items
   with explicit `claims`. One row per project-relative path with forward
   slashes. Union the IDs. Preserve unrelated rows. Reconcile conflicting

@@ -9,6 +9,7 @@ import tempfile
 from urllib.parse import quote
 
 import agent_review as review
+import claim_changes as delta
 import project_modules as modules
 import public_delivery as public
 import research_check as checks
@@ -16,6 +17,8 @@ import research_notes as notes
 import research_state as state
 import result_record as records
 import review_evidence
+import verification_note
+import flow_survey
 import proof_delivery
 from agent_review import ensure
 from reading_materials import local
@@ -44,12 +47,26 @@ def plan(View, Repo="", Detailed=None):
 	"""Read the actual review queue; build only metadata, not a second release ledger."""
 	Rows = list(View.rows.values())
 	Keys = [R["id"] for R in Rows if R["kind"] in review_evidence.DELIVERABLE and not R.get("aliasOf")]
+	Invalid = []
+	Paths = None
+	for Row in Rows:
+		K = Row["id"]
+		Previous = View.before.get(K)
+		try:
+			verification_note.require_kind(Row,Historical=not View.base,Previous=Previous)
+		except ValueError as Error:
+			if(Previous):
+				if(Paths is None):
+					Paths = checks.changed_paths(View.root,View.base)
+				if(not delta.change_tags(Previous,Row,Paths)):
+					continue
+			Invalid.append(dict(id=K,title=Row["title"],state="blocked",reason=str(Error)))
 	Changed = [K for K in Keys if not View.integrated(K)]
 	import lean_step
 	State = lean_step.progress(View.root)[2]
 	Queue = proof_delivery.plan(View.root,Rows,Changed,State["checked"],Notes=View.returns,Busy=lean_step.busy(State))
 	Actions = {I["id"]:I for I in Queue["items"]}
-	Groups = []
+	Groups = list(Invalid)
 	Covered = set()
 	for K in Changed:
 		Row = View.rows[K]
@@ -63,13 +80,19 @@ def plan(View, Repo="", Detailed=None):
 				Include = [N for N in Batch if not View.integrated(N)]
 				Present = sorted(set(Batch)-set(Include))
 				Details = {}
-				if(Detailed==K and View.base):
+				Survey = flow_survey.select(View,Include)
+				Problems = flow_survey.blockers(Survey)
+				if(Detailed==K and View.base and not Problems):
 					Details = Collection(View,[K],Publish=True,Repository=Repo).describe()
 				RootKeys = {proof_key(View.rows[N]) or N for N in Include}
 				Entry = dict(id=K,title=Row["title"],state="candidate" if View.base else "portable",
 					claims=Include,required=Present,articles=len(RootKeys),parts=[P for P in View.pieces[K] if P in Include],
 					external=[N for N in Batch if paper_axioms(View.rows[N])],
 					declarations=A["listed"],details=Details)
+				if(Survey):
+					Entry["survey"] = Survey
+				if(Problems):
+					Entry.update(state="survey",reason=Problems)
 				if("verification" in A):
 					Entry["verification"] = A["verification"]
 				Groups.append(Entry)
@@ -89,7 +112,7 @@ def plan(View, Repo="", Detailed=None):
 	Groups.sort(key=lambda I:(0 if "claims" in I else 2 if I["state"]=="history" else 1,
 		len(I.get("claims",[])),I["title"]))
 	return dict(base=View.base,mode="modules" if View.modular else "ledger",groups=Groups,
-		handoffs=new_handoffs(View),registered=len(Keys),changed=len(Changed),ready=sum(1 for I in Groups if I["state"]=="candidate"),
+		handoffs=new_handoffs(View),registered=len(Keys),changed=len(Changed)+len(Invalid),ready=sum(1 for I in Groups if I["state"]=="candidate"),
 		conflicts=Queue["conflicts"],unlisted=Queue["unlisted"],invalid=Queue["invalid"])
 
 
@@ -107,7 +130,7 @@ def git(Root, *Args, Identity=False, Timeout=90):
 		"-c","core.hooksPath="+os.devnull,"-c","core.fsmonitor=false","-c","submodule.recurse=false",
 		"-c","credential.interactive=false",*Args]
 	P = subprocess.run(Cmd,cwd=Root,env=Env,capture_output=True,timeout=Timeout,**state.hidden_child_options())
-	ensure(P.returncode==0,"Git 未完成，请核对分支和工作目录："+P.stderr.decode("utf8","replace")[:310])
+	ensure(P.returncode==0,"Git 未完成，请核对分支和工作目录："+(P.stderr or P.stdout).decode("utf8","replace")[:310])
 	return P.stdout.decode("utf8","strict").strip()
 
 
@@ -257,21 +280,32 @@ def update_readers(Root, Group):
 		append_index(Root,"research_map.md",Declared,Protected,Reported=True)
 		Changed["reported"] = len(Entries)
 	Changed["articles"] = len(Seen)
-	if(Group.chapters):
-		Data = notes.load(Root)[1]
+	Titles = [I["title"] for I in Group.survey if I["action"]!="deferred"]
+	if(Titles):
+		# Apply only selected, acknowledged chapters; derive their stamps on target data.
+		Changed["revised"] = Group.view.survey.apply(Root,Group.survey)
+		Owned,Writes = {},{}
+		Prior,Data = notes.load(Root,Owned)
+		Before = notes.shared_index(Data,Owned)
 		Rows = notes.claims(Root)
-		Writes = {}
-		# Only unchanged chapters already reviewed in the source can move. Do not clear
-		# unrelated warnings or silently sign prose changes in the working project.
-		Book = notes.survey(Root,Data,Rows,list(Group.chapters.values()),Writes)
+		Group.view.survey.portable(Root,Data)
+		Inputs = {}
+		Book = notes.survey(Root,Data,Rows,Titles,Writes,Basis=Inputs)
+		Group.view.survey.check_inputs(Root,Titles,Inputs)
+		if(notes.shared_index(Data,Owned)!=Before):
+			ensure(notes.INDEX not in Protected,"综述索引已绑定")
+			Data["revision"] += 1
+			state.atomic_write(local(Root,notes.INDEX),notes.shared_index(Data,Owned),Prior)
+			Changed["revised"].append(notes.INDEX)
 		for File,(Body,Old) in Writes.items():
 			ensure(File not in Protected,"综述同步记录已绑定")
 			state.atomic_write(local(Root,File),Body,Old)
-		ensure(not any(s["issues"] for s in Book["sections"]),"先对照受影响的其他综述小节")
+		Pending = [s["title"] for s in Book["sections"] if s["issues"]]
+		ensure(not Pending,"先对照受影响的综述小节："+"；".join(Pending))
 		ensure(public.PAGE not in Protected,"GitHub 阅读版已冻结")
 		Out = public.refresh(Root,Book,Rows,Data["topics"],notes.LINK)
 		ensure(Out["status"]=="current","阅读版尚需处理："+str(Out.get("reason",Out["status"])))
-		Changed["survey"] = list(Group.chapters.values())
+		Changed["survey"] = Titles
 	return Changed
 
 def check_files(Root, Base):
@@ -293,7 +327,7 @@ def assemble(View, Group, Folder, Branch):
 		commit_additions(Target,Writes,Old,Inherited=Existing)
 	with modules.snapshot():
 		Pages = update_readers(Folder,Group)
-	Generated = list(Writes)+["research_map.md","REPRODUCE.md",public.PAGE,".gitignore"]
+	Generated = list(Writes)+Pages.get("revised",[])+["research_map.md","REPRODUCE.md",public.PAGE,".gitignore"]
 	if(Pages.get("lake",{}).get("added")):
 		Generated.append("lakefile.toml")
 	Generated += [Name[:-3]+".sync.json" for Name in Group.chapters]
@@ -311,7 +345,7 @@ def assemble(View, Group, Folder, Branch):
 	git(Folder,"-c","core.whitespace=-blank-at-eol,-blank-at-eof,-space-before-tab","diff","--cached","--check")
 	GeneratedText = [N for N in Files if N not in Group.paths]
 	if(GeneratedText):
-		git(Folder,"--literal-pathspecs","diff","--cached","--check","--",*GeneratedText)
+		git(Folder,"-c","core.whitespace=cr-at-eol","--literal-pathspecs","diff","--cached","--check","--",*GeneratedText)
 	Description = Group.describe()
 	Titles = [View.rows[K]["title"] for K in Group.keys]
 	Title = "；".join(Titles)[:180]

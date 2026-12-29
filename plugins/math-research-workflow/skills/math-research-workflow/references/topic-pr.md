@@ -58,7 +58,7 @@ Lean 编译：无源码
 
 ## 只改受影响的综述节
 
-整合人维护 `docs/living-survey.md` 的总题和导言、共享主线及前沿. 既有小节保留. 新小节放 `research/survey/`, 以短前缀控制排序, 标题不得重复. 仍用 [原有链接写法](living-research.md), 如 `[两组的估计](#claim-Pair)`. 先核对正文和实际前提, 对本节提交 `{"sync":["两组的计数"]}`. 不使用全书 `*` 代替阅读. 在已安装工作流目录运行:
+整合人维护 `docs/living-survey.md` 的总题和导言、共享主线及前沿. 已有小节按原题名修订, 不覆盖已有证明原件. 新小节放 `research/survey/`, 以短前缀控制排序, 标题不得重复. 仍用 [原有链接写法](living-research.md), 如 `[两组的估计](#claim-Pair)`. 先核对正文和实际前提, 对本节提交 `{"sync":["两组的计数"]}`. 不使用全书 `*` 代替阅读. 在已安装工作流目录运行:
 
 ```sh
 python scripts/result_record.py P --bind Pair
@@ -66,6 +66,8 @@ python scripts/math_harness.py research --project P --input section.json
 python scripts/math_harness.py modules --project P
 python scripts/math_harness.py brief --project P --claim Pair
 ```
+
+先看 `flow plan --project P --base origin/main` 列出的受影响节。修订和同步后，`flow stage` 在独立检出中按小节合并：主线未改这一节时带入作者修订，其他小节保留主线内容。双方都改过同一节且内容不同时，先与主线合稿，再重新同步。预览确认以前不要改动发布分支。
 
 复核依据随本节提交. 更改一条前提会提示所有受影响的章节, 只同步一节不会消除其余提示. `modules --show` 只输出合成索引, Desk、审阅包和合入复用读相同的原件. 元数据检查不代替对证明的核验. 研究者不并行改总清单、总图或 GitHub 导出稿.
 

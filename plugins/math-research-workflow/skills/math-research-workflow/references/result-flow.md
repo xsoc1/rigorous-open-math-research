@@ -2,6 +2,8 @@
 
 在 [命题记录](result-record.md#verification-note) 旁写 `verification.md`，登记核验状态、范围和 Lean 编译情况。没有源码也可提交。用 `mathdesk result P --bind ID` 绑定新版本，再选择提交或分享。只交实际列出的 `.lean` 源码。以下命令也可用 `MathDesk.exe --cli` 或可信安装的 `python -I -B -X utf8 cli/mathdesk.py`。
 
+成果包的 `commit` 是打包时工作树的基线，可能不含未提交的稿件。以包中实际原件和登记版本为准；`pack` 的 `versions` 与接收预览的 `source.versions` 可逐项对照。
+
 ## 先看实际缺口
 
 ```sh
@@ -12,6 +14,7 @@ mathdesk flow impact --project P --base origin/main
 
 - `P` 是研究目录. `origin/main` 应换成已获取的目标主线或提交. 不给 `--base` 时按本机全部登记列出, 不推断哪些成果已合入.
 - `candidate` 表示可从基线分出交付稿，`portable` 表示可本地分享。`claims` 列出本批登记，`required` 列出主线已有的同版前提。`verification` 是随稿说明，不产生独审结论。`delivery` 将登记齐全的新稿列作 `recorded`。
+- `state: survey` 表示登记已齐，组装分支前还有章节需处理。`survey` 中列出章节和原因。`review` 要复看内容或补齐同批引用，`conflict` 要先处理双改或冻结原件。`add/edit/sync` 分别指新增、修订、同步依据；`deferred` 表示新节另行交付。可以单独导出成果包。
 - 如需查询旧记录，用 `flow coverage` 读取已登记的声明、报告和定位；它不扫描正文寻找额外断言。`returnNote.findings` 保留逐条意见。先核对受影响的文件与版本。
 - `impact` 比较前后两个版本中的直接前提、来源、假设和受影响的下游. `display` 仅涉及显示, `compare` 提示对照改稿与旧版, `recheck` 需重核受影响目标, `hold` 暂停复用, `inspect` 需核对变更范围. 变更提示不是数学裁决.
 

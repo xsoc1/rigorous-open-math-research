@@ -21,13 +21,37 @@ export function title(api:Actions,id:string){
 	return api.data.reading[id]?.title||api.data.claims.find(c=>c.id===id)?.title||id
 }
 
+export type ChapterEdit={path:string,title:string,action:"edit"|"sync"|"review"|"conflict"|"deferred"|"add",
+	reason?:string,missing?:string[],comparison?:{ancestor:string,main:string,author:string}}
+const chapterActions={edit:"修订",sync:"同步依据",review:"待核对",conflict:"需合并",deferred:"暂不带入",add:"新增"}
+
+export function ChapterEdits({api,items,open}:{api:Actions,items:ChapterEdit[],open?:(path:string)=>void}){
+	const count=items.filter(i=>i.reason).length
+	return <details className="chapter-edits" open={count>0}>
+		<summary>{count?"须先核对综述 · "+count:"随稿处理的综述 · "+items.length}</summary>
+		{items.map(i=><div key={i.title}>
+			<span className={i.reason?"chapter-hold":""}>{chapterActions[i.action]}</span>
+			<div>{open?<button className="link" onClick={()=>open(i.path)}>{i.title}</button>:<strong>{i.title}</strong>}
+				{i.reason&&<p>{i.missing?"本节还引用了《"+i.missing.map(id=>title(api,id)).join("》《")+"》。请随同一批次交付。":i.reason}</p>}
+				{i.comparison&&<details><summary>查看首处差异</summary>
+					{([["ancestor","共同版本"],["main","当前主线"],["author","本次修订"]] as const).map(([key,name])=>
+						<div className="chapter-diff" key={key}><b>{name}</b>
+							{key==="main"&&i.comparison!.main===i.comparison!.ancestor?<span>与共同版本相同</span>:
+								i.comparison![key]?<Markdown text={i.comparison![key]} names={api.data.reading}/>:<span>此处无正文</span>}
+						</div>)}
+				</details>}
+			</div>
+		</div>)}
+	</details>
+}
+
 type RecordInfo={verification?:Verification,id:string,title:string,text:string,needs:string[],previous:string[],edits:{line?:number,original?:string,revised?:string,before?:string,after?:string}[],reports:number,axioms:string[],paperAxioms:string[],sameDraftProof?:boolean}
 type LakeInfo = {status:"configured",command:string,added:string[],targets:string[]}|{status:"manual",reason:string}
 type Detail = Envelope & {
 	token?:string,paths?:string[],diff?:{path:string,add:string,remove:string}[],records?:RecordInfo[],claims?:string[],
 	account?:{account:string,private:boolean},repository?:string,branch?:string,body?:string,base?:string,
-	source?:{repository?:string,commit?:string},sections?:string[],downstream?:string[],
-	reading?:{reported?:number,articles:number,lake?:LakeInfo,survey?:string[],totals?:{before:{articles:number,declarations:number},after:{articles:number,declarations:number}}},selection?:{legacyImports?:string[],required:string[],changes:{type:string,path?:string,missing?:string[]}[],imports:Record<string,string>},
+	source?:{repository?:string,commit?:string,package?:string},sections?:string[],downstream?:string[],
+	reading?:{reported?:number,articles:number,lake?:LakeInfo,survey?:string[],totals?:{before:{articles:number,declarations:number},after:{articles:number,declarations:number}}},selection?:{survey?:ChapterEdit[],legacyImports?:string[],required:string[],changes:{type:string,path?:string,missing?:string[]}[],imports:Record<string,string>},
 	checks?:{ok:boolean,issues:{category:string,message?:string,reason?:string,path?:string}[]},
 	legacyImports?:string[],attachment?:{url:string},pull?:{url:string,number:number},file?:string,directory?:string,
 	links?:{declaration:string,id?:string}[],offers?:{owner:string,declaration:string}[]
@@ -51,7 +75,8 @@ function Scope({api,info:d}:{api:Actions,info:Detail}){
 		{d.directory&&d.operation==="stage"&&<p>变更已暂存。可从新目录比较差异并继续提交，原研究分支保持不变。</p>}
 		{d.operation==="sources"&&<p>请用目标项目的 Lean 环境编译这些源码，再核对新证明是否真的调用了相应声明。</p>}
 		{!!historical?.length&&<p className="alert">以下源码来自旧稿对应的 Git 版本，未单独核验，请对照原库后重新编译：{historical.join("、")}</p>}
-		{d.source?.repository&&<p>来源：{d.source.repository}　{d.source.commit?.slice(0,10)}</p>}
+		{d.source?.repository&&<p>来源：{d.source.repository}{d.source.commit&&" · 工作树基线 "+d.source.commit.slice(0,10)}</p>}
+		{d.source?.package&&<p className="flow-caption">以包内原件为准 · 成果包 {d.source.package.slice(0,12)}。打包时尚未提交的改动不在基线中。</p>}
 		{d.account&&<p><strong>{d.account.account}</strong> → {d.repository}（{d.account.private?"私有":"公开"}）<br/>新分支：{d.branch}</p>}
 		{d.operation==="share"&&d.status==="preview"&&<p>将原件上传到独立附件分支，生成可交给合作者的链接。能访问该仓库的人都能下载。</p>}
 		{d.records?.filter(r=>r.edits.length>0).map(r=><div className="flow-edits" key={r.id}>
@@ -89,7 +114,7 @@ function Scope({api,info:d}:{api:Actions,info:Detail}){
 			</div>)}
 		{d.selection&&Object.keys(d.selection.imports).length>0&&<details className="flow-record"><summary>本地导入模块 · {Object.keys(d.selection.imports).length}</summary>
 			{Object.entries(d.selection.imports).map(([mod,path])=><div className="flow-call" key={mod}><strong>{mod}</strong><small>{path}</small></div>)}</details>}
-		{!!d.reading?.survey?.length&&<p>同步综述：{d.reading.survey.join("、")}</p>}
+		{d.selection?.survey?.length?<ChapterEdits api={api} items={d.selection.survey}/>:!!d.reading?.survey?.length&&<p>同步综述：{d.reading.survey.join("、")}</p>}
 		{!!unresolved?.length&&<details className="flow-note"><summary>需另外核对的阅读材料 · {unresolved.length}</summary>
 			{unresolved.map((i,k)=><p key={k}>{i.path}：{i.missing?"涉及本次以外的命题，未随本批提交":"请核对相关阅读链接"}</p>)}</details>}
 		{!!d.paths?.length&&<details className="flow-files"><summary>查看文件{d.diff?"差异":"范围"} · {d.paths.length}</summary>

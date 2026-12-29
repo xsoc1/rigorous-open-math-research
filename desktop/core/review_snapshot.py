@@ -87,6 +87,49 @@ def snapshots(Root, Config, Base, Head):
 	return Reader,Old,integration.changed(Trees[Old],Trees[Head])
 
 
+def check_reading(Reader, Old, Head, Data, Index, Paths):
+	"""Resolve references in the pinned trees, including deletions without an index edit."""
+	from public_delivery import private_path
+	import reading_materials as reading
+	import research_notes as notes
+	Tree = Reader.trees[Head]
+	Keys = {K for K,R in Index.items() if R["kind"]!="handoff" and not R.get("aliasOf")}
+	Table = "problems/README.md"
+	Queries = [(Head,N) for N in (Table,reading.SHARED) if N in Tree]
+	Extra = Reader.read(Queries,Limits=queue.EVIDENCE) if Queries else {}
+	if(Table in Tree):
+		Keys.update(reading.table_keys(Extra[Head,Table].decode("utf-8-sig")))
+	elif(not Index and "state/claims.json" not in Tree and "research_map.md" in Tree):
+		Map = Head,"research_map.md"
+		Keys.update(reading.map_keys(Reader.read([Map],Limits=queue.EVIDENCE)[Map].decode("utf-8-sig")))
+	Items = []
+	if(reading.SHARED in Tree):
+		Book = review.parse(Extra[Head,reading.SHARED])
+		ensure(Book.get("schema")==reading.SCHEMA and isinstance(Book.get("items"),list),"材料清单格式有误")
+		Items = Book["items"]
+
+	def registry(Rev):
+		Parts = modules.unpack({N:Data[Rev,N] for N in modules.tracked(Reader.trees[Rev])})
+		Book = review.parse(Data[Rev,notes.INDEX]) if (Rev,notes.INDEX) in Data else {K:{} for K in modules.GROUPS}
+		modules.registry(Book,Parts)
+		return Parts,Book
+
+	Parts,After = registry(Head)
+	Before = registry(Old)[1]
+	Touched = {K for K,R in Index.items() if any(F["path"] in Paths for F in R["files"])}
+	Names = set(reading.affected(modules.materials(Items,Parts),Keys,Paths,Touched))
+	for Group in modules.GROUPS:
+		for K,Item in After[Group].items():
+			if(Item!=Before[Group].get(K) or Item.get("path") in Paths):
+				notes.validate(None,Group,Item,Keys,CheckFiles=False)
+				if("path" in Item):
+					Names.add(Item["path"])
+	for Name in sorted(Names):
+		review.safe_name(Name)
+		ensure(not private_path(Name),"共享清单引用了本机材料："+Name)
+		ensure(Name in Tree and Tree[Name][0] in ("100644","100755"),"提交中没有对应的阅读材料："+Name)
+
+
 def check_registration(Root, Config, Base, Head):
 	"""Apply the same registration rule even without a repository workflow."""
 	import claim_changes as delta
@@ -98,6 +141,7 @@ def check_registration(Root, Config, Base, Head):
 	Private = [N for N in Paths & Reader.trees[Head].keys() if private_path(N)]
 	ensure(not Private,"请从 PR 中移出本机材料或编译产物："+", ".join(sorted(Private)[:5]))
 	Index,Before,Data = queue.index(Config,dict(head=Head,base=Old),Reader.trees,Reader=Reader)
+	check_reading(Reader,Old,Head,Data,Index,Paths)
 	Required,Invalid = delta.submissions(Before,Index,Paths)
 	for Key,Reason in delta.history_issues(Before,Index,Required,Paths):
 		raise ValueError(Key+" · "+Reason)
@@ -132,6 +176,7 @@ def status(Root, Config, Request, Tasks=None):
 	Index,Before,Data = queue.index(Config,dict(head=Head,base=Old),Reader.trees,Book,Reader=Reader)
 	Lean = queue.lean_changes(Config,Index,Head,Paths,Reader,Root=Root)
 	Rows = delta.compare(Before,Index,Paths,delta.source_changes(Book[Old],Book[Head],Paths),Lean=Lean)
+	delta.submissions(Before,Index,Paths)
 	Selected = [C["id"] for C in Rows if C["changed"] and C["id"] in Index
 		and Index[C["id"]]["kind"] in review.review_evidence.DELIVERABLE]
 	Results = checks(Reader,Head,Index,Data,Selected,Tasks) if Selected else []

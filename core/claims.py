@@ -82,9 +82,7 @@ def register(Root, Request):
 			Row["files"].append(dict(path=Name,role=Role,locator=str(Ref.get("locator","")),sha256=research_state.file_hash(Item)))
 		if(not Row["files"]):
 			raise ValueError("至少绑定一份原件")
-		verification_note.attach(Root,Row,library.checked)
-		if(Row["kind"] in verification_note.DELIVERABLE):
-			verification_note.read(Row["files"],lambda F: library.checked(Root,F["path"]).read_bytes())
+		verification_note.prepare(Root,Row,library.checked)
 		results.bind(Row,{R["id"]:R for R in All["claims"]})
 		Data["claims"].append(Row)
 		Body = research_state.json_bytes(Row if Modular else Data)
@@ -237,7 +235,8 @@ def collect(Root, Files, Report, Warnings, Catalogue=False):
 	for Entry in Report["entries"]:
 		N = Entry["note"]
 		Rows.append(unit("交接:"+N["id"], N["topic"], N["finding"], "handoff",
-			gap=N.get("gap",""), next=N["next"], files=[artifact(P,"note",S) for P,S in Entry["files"].items()]))
+			gap=N.get("gap",""), next=N["next"], local_only=Entry.get("local_only",False),
+			files=[artifact(P,"note",S) for P,S in Entry["files"].items()]))
 	Lookup = {R["id"]:R for R in Rows}
 	if(not Catalogue):
 		results.resolve(Root,Rows,library.checked)
@@ -281,6 +280,15 @@ def export(Root, Data, Key, Output):
 	if(not Selected):
 		raise ValueError("所选条目已经变化")
 	Nodes = [dict(R) for R in Data["claims"] if R["id"] in Selected["closure"]]
+	for R in Nodes:
+		if(R.get("local_only")):
+			raise ValueError("本机交接仅供本地阅读，请另行整理可共享的研究稿")
+		if(R["kind"]=="handoff" and R["id"].startswith("交接:")):
+			# Historical tickets can also contain ignored paths whose files disappeared.
+			Item = harness.ledger(Root)[R["id"].removeprefix("交接:")]
+			Ticket = harness.load_entry(Item)
+			public_delivery.require_shared(Root,[Item.relative_to(Root).as_posix(),*Ticket["inputs"],
+				*(M["path"] for M in Ticket.get("materials",[]))])
 	# A reverse reading link must not export a private neighbour's title or ID.
 	Linked = {L["id"] for R in Nodes for L in R["context"]}
 	Hidden = public_delivery.local_only(Root,public_delivery.records_for(Root,Linked)) if Linked else set()

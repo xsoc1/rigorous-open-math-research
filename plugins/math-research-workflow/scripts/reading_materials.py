@@ -9,6 +9,8 @@ import research_state as state
 import project_modules as modules
 
 SCHEMA = "mathdesk/materials-v1"
+PRIVATE = ".research-state/materials.json"
+SHARED = "state/materials.json"
 GROUPS = {"文献","工具卡","复核","计算","实验数据","笔记","手稿","历史与实验"}
 SKIP = {"node_modules", "venv", "build", "target", "dist", "__pycache__", "_xsoc1_work"}
 # The file catalogue describes research material, not the machine's evidence
@@ -110,22 +112,72 @@ def targets(Root, Linked=None):
 	elif(not Table.is_file()):
 		Map = local(Root,"research_map.md")
 		if(Map.is_file()):
-			for Block in re.findall(r"```mermaid\s*\n(.*?)```",Map.read_text(encoding="utf-8-sig"),re.S):
-				Keys.update(list(dict.fromkeys(re.findall(r'([\w.-]+)\["[^"\n]+"\]',Block)))[:100])
-				if(Keys):
-					break
+			Keys.update(map_keys(Map.read_text(encoding="utf-8-sig")))
 	if(Table.is_file()):
-		Header = False
-		for Line in Table.read_text(encoding="utf-8-sig").splitlines():
-			if(not Line.startswith("|")):
-				Header = False
-				continue
-			Cells = [C.strip() for C in re.split(r"(?<!\\)\|",Line.strip("|"))]
-			if(Cells[0].lower() in ("编号","id","problem id")):
-				Header = True
-			elif(Header and len(Cells)>=3 and re.fullmatch(r"[\w][\w.-]{0,71}",Cells[0])):
-				Keys.add(Cells[0])
+		Keys.update(table_keys(Table.read_text(encoding="utf-8-sig")))
 	return Keys
+
+
+def map_keys(Text):
+	Keys = set()
+	for Block in re.findall(r"```mermaid\s*\n(.*?)```",Text,re.S):
+		Keys.update(list(dict.fromkeys(re.findall(r'([\w.-]+)\["[^"\n]+"\]',Block)))[:100])
+		if(Keys):
+			break
+	return Keys
+
+
+def table_keys(Text):
+	Keys = set()
+	Header = False
+	for Line in Text.splitlines():
+		if(not Line.startswith("|")):
+			Header = False
+			continue
+		Cells = [C.strip() for C in re.split(r"(?<!\\)\|",Line.strip("|"))]
+		if(Cells[0].lower() in ("编号","id","problem id")):
+			Header = True
+		elif(Header and len(Cells)>=3 and re.fullmatch(r"[\w][\w.-]{0,71}",Cells[0])):
+			Keys.add(Cells[0])
+	return Keys
+
+
+def affected(Items, Keys, Paths, Touched=()):
+	"""Reading links belong to their manifest, not to a mathematical signature."""
+	Owners = set(Touched)
+	Owners.update(M[1] for N in Paths if (M:=modules.CLAIM.fullmatch(N)))
+	for Item in Items:
+		Name = fields(Item,Keys)
+		if(Name in Paths or SHARED in Paths or Owners.intersection(Item["claims"])):
+			yield Name
+
+
+def reader_rows(Root):
+	"""Only the local reader sees this overlay. Export and proof resolution use the shared list."""
+	Shared = manifest_rows(Root,SHARED,8_000_000,SCHEMA,"items")
+	Private = manifest_rows(Root,PRIVATE,8_000_000,SCHEMA,"items")
+	if(not Private):
+		return Shared
+	Index = {I["path"]:I for I in Shared}
+	for Item in Private:
+		Name = fields(Item,None)
+		Other = Index.get(Name)
+		if(Other):
+			Item = dict(Other,claims=list(dict.fromkeys(Other["claims"]+Item["claims"])))
+		Index[Name] = Item
+	return list(Index.values())
+
+
+def private_state(Root, Name):
+	"""Do not write a local reading list or ticket into a trackable path in old Git projects."""
+	import public_delivery as public
+	if(not (Root/".git").exists() or Name in public.ignored(Root,[Name])):
+		return
+	File = local(Root,".research-state/.gitignore")
+	if(not File.exists()):
+		state.atomic_write(File,b"*\n",None)
+	if(Name not in public.ignored(Root,[Name])):
+		raise ValueError("请先把 .research-state/ 排除在 Git 跟踪范围外："+Name)
 
 
 def unlinked(Root, Names):
@@ -137,7 +189,7 @@ def unlinked(Root, Names):
 	Keys = targets(Root,Linked)
 	if(not Keys):
 		return []
-	for Item in manifest_rows(Root,"state/materials.json",8_000_000,SCHEMA,"items"):
+	for Item in reader_rows(Root):
 		if(Item["path"] in Candidates):
 			Linked.add(fields(Item,Keys))
 	return sorted(Candidates-Linked)[:8]
@@ -154,12 +206,30 @@ def check_file(Root, Name):
 
 
 def merge(Root, Items, Claim=None, *, KeepMetadata=False):
-	"""Caller holds claims.lock. Validate the entire batch before a single replacement."""
-	if(not isinstance(Items,list) or not Items):
-		raise ValueError("expected a nonempty materials array")
+	"""The caller holds claims.lock. Validate both lists first; retries add no duplicates."""
+	import public_delivery as public
+	if(not isinstance(Items,list) or not Items or not all(isinstance(I,dict) and isinstance(I.get("path"),str) for I in Items)):
+		raise ValueError("expected a nonempty materials array with paths")
 	Keys = targets(Root)
+	for I in Items:
+		check_file(Root,I["path"])
+	Hidden = public.local_only(Root,[I["path"] for I in Items])
+	Writes = []
+	Added = 0
+	for Name in (PRIVATE,SHARED):
+		Part = [I for I in Items if (I["path"] in Hidden)==(Name==PRIVATE)]
+		if(Part):
+			Added += prepare(Root,Part,Claim,KeepMetadata,Keys,Name,Writes)
+	for Target,Body,Old in Writes:
+		if(Target==Root/PRIVATE):
+			private_state(Root,PRIVATE)
+		state.atomic_write(Target,Body,Old)
+	return Added
+
+
+def prepare(Root, Items, Claim, KeepMetadata, Keys, Ledger, Writes):
 	# Appending a reading link to one independently owned result keeps it sharded.
-	Files = modules.files(Root)
+	Files = modules.files(Root) if Ledger==SHARED else {}
 	if(Files and Claim is None and not KeepMetadata and all(isinstance(I,dict) and I.get("claims")==Items[0].get("claims") for I in Items)):
 		Owners = Items[0].get("claims")
 		if(isinstance(Owners,list) and len(Owners)==1 and Owners[0] in modules.unpack(Files)[0]):
@@ -174,7 +244,6 @@ def merge(Root, Items, Claim=None, *, KeepMetadata=False):
 				if(Row.keys()-{"claims","path","group","title","usage"} or any(Old.get(K,Row[K])!=Row[K] for K in ("title","group","usage"))):
 					raise ValueError("conflicting reading metadata: "+Pathname)
 				fields(Row,Keys)
-				check_file(Root,Pathname)
 				if(Owners[0] not in Old.get("claims",[])):
 					Draft.setdefault("materials",[]).append({K:V for K,V in Row.items() if K!="claims"})
 					Current[Pathname] = Row
@@ -183,15 +252,15 @@ def merge(Root, Items, Claim=None, *, KeepMetadata=False):
 				Body = state.json_bytes(Draft)
 				if(len(Body)>1_000_000):
 					raise ValueError("oversized module: "+Name)
-				state.atomic_write(local(Root,Name),Body,Files[Name])
+				Writes.append((local(Root,Name),Body,Files[Name]))
 			return Added
-	Target = local(Root,"state/materials.json")
+	Target = local(Root,Ledger)
 	if(Target.exists() and Target.stat().st_size>8_000_000):
-		raise ValueError("manifest too large: state/materials.json")
+		raise ValueError("manifest too large: "+Ledger)
 	Old = state.read_optional(Target)
 	Data = manifest([]) if Old is None else json.loads(Old)
 	if(not isinstance(Data,dict) or Data.get("schema")!=SCHEMA or not isinstance(Data.get("items"),list)):
-		raise ValueError("invalid state/materials.json")
+		raise ValueError("invalid "+Ledger)
 	Index = {}
 	for Item in Data["items"]:
 		Name = fields(Item,None)
@@ -215,9 +284,8 @@ def merge(Root, Items, Claim=None, *, KeepMetadata=False):
 				if(KeepMetadata):
 					Item[Key] = Current[Key]
 				if(Item.setdefault(Key,Current[Key])!=Current[Key]):
-					raise ValueError("reading metadata conflict; reconcile state/materials.json: "+Name)
+					raise ValueError("reading metadata conflict; reconcile "+Ledger+": "+Name)
 		fields(Item,Keys)
-		check_file(Root,Name)
 		if(Current is None):
 			Current = dict(Item,claims=[])
 			Data["items"].append(Current)
@@ -229,7 +297,7 @@ def merge(Root, Items, Claim=None, *, KeepMetadata=False):
 	if(Added):
 		Body = state.json_bytes(Data)
 		if(len(Body)>8_000_000):
-			raise ValueError("state/materials.json exceeds MathDesk's 8 MB limit")
+			raise ValueError(Ledger+" exceeds MathDesk's 8 MB limit")
 		modules.materials(Data["items"],modules.unpack(Files))
-		state.atomic_write(Target,Body,Old)
+		Writes.append((Target,Body,Old))
 	return Added

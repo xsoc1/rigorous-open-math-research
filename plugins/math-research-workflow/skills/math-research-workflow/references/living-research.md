@@ -105,7 +105,7 @@ python scripts/math_harness.py intake --project P --feed digest.sqlite3 --query 
 ```
 
 MathDesk 单文件版内置公开 math-frontier-digest, 仅供 Agent 本机匹配. brief 自动匹配近三日,
-intake 默认查本机全库. 显式 --feed 优先于 MATH_RESEARCH_FEED, 再用内置或更新后的公开副本.
+intake 默认查本机全库. 指定 `--query` 时，`leads` 返回标题或正文含该短语的未收录线索，`related` 单列项目推荐；`--save` 不保存推荐项。 显式 --feed 优先于 MATH_RESEARCH_FEED, 再用内置或更新后的公开副本.
 获准联网调研时用 intake --project P --refresh, 必要时更新一次固定公开地址的副本 (缓存一天).
 查询和项目不出机. 更新失败看 warning, 仍可查已有副本. 有显式来源或环境覆盖时不请求网络.
 独立插件没有副本时仍用 --feed. 候选不进入读者页面, 核实后再登记正式引用.

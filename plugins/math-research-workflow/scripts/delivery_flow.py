@@ -90,7 +90,8 @@ def intake(View, Op, Request, Source, Confirm):
 			ensure(flow_github.LINK.fullmatch(Request["link"])[1].casefold()==Manifest["repository"].casefold(),
 				"附件仓库与成果来源不一致，请向发送者核实")
 		Records = Manifest["records"]
-		Origin = dict(repository=Manifest["repository"],commit=Manifest["commit"],link=Request.get("link"),package=state.digest(Raw))
+		Origin = dict(repository=Manifest["repository"],commit=Manifest["commit"],link=Request.get("link"),
+			package=state.digest(Raw),versions=Manifest["pins"])
 	else:
 		if(Op=="borrow"):
 			Peer = view(Source)
@@ -134,7 +135,8 @@ def outbound(View, Op, Request, Output, Confirm, Connection):
 		return dict(Result,status=Status)
 	Group = materials.Collection(View,Keys)
 	Raw,Manifest = exchange.pack(Group)
-	Result = dict(Group.describe(),status="preview",repository=Group.repository,commit=Group.commit,bytes=len(Raw))
+	Result = dict(Group.describe(),status="preview",repository=Group.repository,commit=Group.commit,
+		versions=Manifest["pins"],bytes=len(Raw))
 	if(Account):
 		Result.update(account=Account,branch=Request["branch"])
 		Result["token"] = exchange.fingerprint([Request,Account,Manifest])

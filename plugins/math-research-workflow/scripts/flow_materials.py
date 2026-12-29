@@ -8,6 +8,7 @@ import re
 from urllib.parse import quote, unquote, urlsplit
 
 import project_modules as modules
+import flow_survey
 import public_delivery as public
 import research_check as checks
 import research_notes as notes
@@ -205,6 +206,7 @@ class Collection:
 		self.paths = {}
 		self.reasons = defaultdict(set)
 		self.chapters = {}
+		self.survey = []
 		self.hints = []
 		self.imports = {}
 		self.external = set()
@@ -447,7 +449,7 @@ class Collection:
 			if(not Name.endswith(".md")):
 				continue
 			for Dest,Pathname in local_references(Raw.decode("utf-8-sig"),Name):
-				if(Pathname in self.paths or any(Pathname==modules.RESULTS+K+"/claim.json" for K in self.records)):
+				if(Pathname in self.paths or Pathname in self.chapters or any(Pathname==modules.RESULTS+K+"/claim.json" for K in self.records)):
 					continue
 				if(self.publish and Pathname in self.view.tree):
 					ensure(self.view.matches(Pathname,local(self.root,Pathname)),"基线引用的原件版本不同："+Pathname)
@@ -467,33 +469,23 @@ class Collection:
 				self.hints.append(dict(type="reference",path=Name,target=Pathname))
 
 	def chapters_for_release(self):
-		if(not self.view.modular or not modules.names(self.root,Survey=True)):
-			return
 		View = self.view
-		if(not hasattr(View,"book")):
-			View.data = notes.load(self.root)[1]
-			View.impact = {}
-			Book = notes.survey(self.root,View.data,notes.claims(self.root),Impact=View.impact)
-			View.book = {s["title"]:s for s in Book["sections"]}
+		self.survey = flow_survey.select(View,self.selected)
+		Problems = flow_survey.blockers(self.survey)
+		ensure(not Problems,"请先处理综述："+Problems)
 		Have = set(self.records)|View.before.keys()
-		for Title,Section in View.book.items():
-			Page,Inputs = View.impact[Title]
-			if(not modules.SECTION.fullmatch(Page)):
+		for Section in self.survey:
+			Page,Title = Section["path"],Section["title"]
+			if(Section["action"]=="deferred"):
+				self.hints.append(dict(type="deferred",path=Page,missing=Section["missing"]))
 				continue
-			Raw = review.read(local(self.root,Page))
-			Links = notes.LINK.findall(Raw.decode("utf-8-sig"))
+			Links = notes.LINK.findall(View.survey.version(Page,Title))
 			Used = {v for t,v in Links if t=="claim"}
-			if(not Used.intersection(self.selected)):
-				continue
-			if(Used-Have):
-				self.hints.append(dict(type="deferred",path=Page,missing=sorted(Used-Have)))
-				continue
-			ensure(not Section["issues"],"先核对受影响的综述："+Title+" · "+"；".join(Section["issues"]))
 			for Kind,Key in Links:
 				if(Kind=="claim"):
 					continue
 				Group = {"ref":"sources","topic":"topics","sym":"symbols"}[Kind]
-				Entry = View.data[Group][Key]
+				Entry = View.survey.data[Group][Key]
 				if(Key in View.registry[Group]):
 					ensure(Entry==View.registry[Group][Key],"主线中的同名引用不同："+Key)
 					continue
@@ -503,15 +495,24 @@ class Collection:
 				# never manufacture a new proof citation for the successor.
 				Item = deepcopy(Entry)
 				ensure(not set(Item.get("depends",[]))-Have,"本节引用依赖未交付的声明："+Key)
-				Owner = next(K for K in self.selected if K in Used)
+				Owner = next((K for K in self.selected if K in Used),self.keys[0])
 				if("claims" in Item):
 					Item["claims"] = [K for K in Item["claims"] if K in Have] or [Owner]
 				self.records[Owner].setdefault("research",{}).setdefault(Group,{})[Key] = Item
 				if(Item.get("path")):
 					self.add(Item["path"],"reference")
 				self.hints.append(dict(type="citation",id=Key,claim=Owner))
-			self.chapters[Page] = Title
-			self.add(Page,"chapter")
+			if(Page!=notes.PAPER):
+				self.chapters[Page] = Title
+			if(Section["action"]=="add"):
+				self.add(Page,"chapter")
+				ensure(self.paths[Page].decode("utf-8-sig")==View.survey.version(Page,Title),"综述已变化："+Title)
+			else:
+				if(Section["action"]=="edit" and self.reasons[Page]=={"reading"}):
+					# Reading links do not freeze chapters. The selected text is applied
+					# separately, never passed to the immutable originals writer.
+					ensure(self.paths.pop(Page).decode("utf-8-sig")==View.survey.version(Page,Title),"综述已变化："+Title)
+				self.reasons[Page].add("chapter")
 
 	def collect(self):
 		self.originals()
@@ -534,7 +535,7 @@ class Collection:
 					raise ValueError("主线已有不同原件，不能覆盖："+Name)
 
 	def describe(self):
-		return dict(claims=self.selected,required=self.inherited,chapters=self.chapters,legacyImports=sorted(self.legacy_imports),
+		return dict(claims=self.selected,required=self.inherited,chapters=self.chapters,survey=self.survey,legacyImports=sorted(self.legacy_imports),
 			paths=sorted(self.paths),imports=self.imports,external=sorted(self.external),changes=self.hints,
 			total=sum(map(len,self.paths.values())))
 

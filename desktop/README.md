@@ -1,6 +1,6 @@
-# MathDesk 0.9.9 · Windows 数学研究台
+# MathDesk 0.9.10 · Windows 数学研究台
 
-**[下载 MathDesk 0.9.9 · Windows x64](https://github.com/xsoc1/rigorous-open-math-research/releases/download/mathdesk-v0.9.9/MathDesk.exe)** · [0.9.9 版本说明](https://github.com/xsoc1/rigorous-open-math-research/releases/tag/mathdesk-v0.9.9) · 仅供个人研究学习使用.
+**[下载 MathDesk 0.9.10 · Windows x64](https://github.com/xsoc1/rigorous-open-math-research/releases/download/mathdesk-v0.9.10/MathDesk.exe)** · [0.9.10 版本说明](https://github.com/xsoc1/rigorous-open-math-research/releases/tag/mathdesk-v0.9.10) · 仅供个人研究学习使用.
 
 直接运行这一个文件, 即可离线阅读内置示例或打开已有项目. 从 0.8.5 或更早版本升级时, 先右键托盘图标选 **退出 MathDesk**, 再用下载的 EXE 替换原文件. 从 0.8.6 起, 可在软件内更新到后续正式版.
 
@@ -37,7 +37,7 @@
 
 ## 单文件版的命令行
 
-不打开窗口时, 直接给 EXE 指定命令. 图形界面只在双击或提供一个现有目录的绝对路径时打开. 原来的 `--cli` 和 `--plugin-root` 都保留. 若机器不需要图形程序, 可用 [MathDesk-CLI.zip](https://github.com/xsoc1/rigorous-open-math-research/releases/download/mathdesk-v0.9.9/MathDesk-CLI.zip) 里的 `python -I -B -X utf8 cli/mathdesk.py` 替换下面的 `.\MathDesk.exe`. 两种入口共用项目读取、交付和核验逻辑.
+不打开窗口时, 直接给 EXE 指定命令. 图形界面只在双击或提供一个现有目录的绝对路径时打开. 原来的 `--cli` 和 `--plugin-root` 都保留. 若机器不需要图形程序, 可用 [MathDesk-CLI.zip](https://github.com/xsoc1/rigorous-open-math-research/releases/download/mathdesk-v0.9.10/MathDesk-CLI.zip) 里的 `python -I -B -X utf8 cli/mathdesk.py` 替换下面的 `.\MathDesk.exe`. 两种入口共用项目读取、交付和核验逻辑.
 
 在放置 `MathDesk.exe` 的目录打开 PowerShell. 将示例中的项目路径换成实际目录. 管道让 PowerShell 等待命令完成并显示结果:
 
@@ -57,11 +57,17 @@
 
 首次启动将版本文件释放到 `%LOCALAPPDATA%\MathDesk\bin`, 更新后的公开资料在同级 `public` 目录. 本地项目和独立工作区不会随 EXE 复制. 使用 Windows 10/11 x64 的 WebView2 和 .NET Framework 4.8. 自带隔离 Python、PyYAML 和备用 MinGit; 优先用现有 Git. GitHub 操作另需用户授权的 gh, 编译证明另需相应版本 Lean/Lake. 运行程序不需要安装 Node 或 Rust.
 
-[项目许可及适用范围](https://github.com/xsoc1/rigorous-open-math-research/tree/mathdesk-v0.9.9#许可与来源)见仓库首页. 程序包同时附带 LICENSE 和 LICENSE-LEGACY-MIT. 第三方组件保留原许可, 见随包 third-party.txt、runtime/LICENSE.txt 及 git/LICENSE.txt. [MinGit 上游和源码](https://github.com/git-for-windows/git/releases/tag/v2.56.1.windows.2)与[构建脚本](https://github.com/git-for-windows/build-extra). 研究地图移植自 [math-notes 的绘图实现](https://github.com/xsoc1/math-notes/blob/46e9960/.github/pages/graph.js), 只使用当前项目的命题与实际登记的关系.
+[项目许可及适用范围](https://github.com/xsoc1/rigorous-open-math-research/tree/mathdesk-v0.9.10#许可与来源)见仓库首页. 程序包同时附带 LICENSE 和 LICENSE-LEGACY-MIT. 第三方组件保留原许可, 见随包 third-party.txt、runtime/LICENSE.txt 及 git/LICENSE.txt. [MinGit 上游和源码](https://github.com/git-for-windows/git/releases/tag/v2.56.1.windows.2)与[构建脚本](https://github.com/git-for-windows/build-extra). 研究地图移植自 [math-notes 的绘图实现](https://github.com/xsoc1/math-notes/blob/46e9960/.github/pages/graph.js), 只使用当前项目的命题与实际登记的关系.
 
 ## 按整稿交付
 
 在 **交付核对 → 交付批次** 选择基线。展开“查看交付”能读到命题、直接前提、编译状态和核验说明；选择“修订影响”可追到受影响的后续文章。
+
+同一批可以包含一篇新证明和依赖它的推论。如果单独提交第一篇会让综述缺少依据，点“查看章节”找到引用它们的那一节，再选包含两篇的批次。
+
+- **准备分支前**：依次查看“先核对综述”下的提示。确认正文和相关命题后，只同步读过的章节。同一节在主线和作者稿上分别有改动时，点“查看首处差异”对照共同版本、当前主线和本次修订。先合稿，再刷新。
+- **生成分支时**：预检只在独立目录中应用本批修订，保留主线上的其他章节。已被命题绑定的原件不会被章节合并覆盖。GitHub 阅读版从合成结果重新生成。
+- **登记前**：新稿会先检查类别、引用和原件位置。收到 `links[0].type` 等提示时，改对该字段再登记即可。每个成果目录只有一份 `proof.md` 时，缺省位置为 `L1`；引用其中一段，请填写实际位置。
 
 ### 核验说明
 
@@ -157,6 +163,16 @@ Lean 编译：无源码
 “研究地图”在有标记时显示主线、前沿和全部. “交付核对 → 逐项核对”按直接引用次数列出待整项核验的结果,
 区分受阻分支、受争议引文影响的结果与独立验收. 研究中可用 lean --suspend / --resume
 保留原目标, 单文件版可从 `MathDesk.exe --cli lean --help` 查看核验参数, 实际编译使用项目的 Lean/Lake 工具链. intake 从指定本地资料中找线索, 不常驻抓取.
+
+### 快速试编 Lean
+
+在依赖已经构建、工具链可信的项目中，检查磁盘上的源文件：
+
+~~~powershell
+.\MathDesk.exe develop --project D:\Research\Paper --output D:\Research\Diagnostics --direct check --file Proof.lean
+~~~
+
+另有草稿时，追加 `--candidate D:\Research\Draft.lean` 即可在目标路径的上下文试编。输出目录放在项目外。用已有共享环境时以 `--workspace 工作区 --environment 环境名` 代替 `--direct`。这个命令只报告本次编译及诊断，不重建导入库、不改项目源码。要让工具核对依赖后写回候选，仍用 `trial` 与 `save`。
 
 ## 存储管理
 
@@ -261,6 +277,8 @@ Desk 与 [工作流插件](../plugins/math-research-workflow/skills/math-researc
 计算表或其他证书在 `purpose` 写明所解决的问题、符号和判读方法, 说明何处还需要解析证明. 该段随预览、证明和导出稿显示. 和题名一样, 它是阅读说明, 不扩大原陈述的核验范围.
 
 ## 给现有命题补充阅读资料
+
+用 `link` 或 `record` 关联 `research/work/local/` 里的私人试算或 Git 忽略的资料时，关联保存在 `.research-state/materials.json`。工作台可双向查看，协作者只收到你明确共享的原件。涉及本机资料的交接及其后续记录也保存在本机。若要分享，先整理可公开的副本，再关联该副本。
 
 研究时在 CLI 交接中加入 `materials`, 或在新命题中写入同名数组再绑定版本.
 只补阅读资料时运行 `mathdesk.cmd link --project P --input links.json`, 输入为 `{"materials":[...]}`, 数组格式同下.

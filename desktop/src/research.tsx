@@ -314,7 +314,8 @@ export function Delivery({api}:{api:Actions})
 			<button aria-pressed={!detail} onClick={()=>show(false)}>交付批次</button>
 			<button aria-pressed={detail} onClick={()=>show(true)}>逐项核对</button></div></div>
 		{!detail?<Batches api={api}/>:<>
-		<div className="inline flow-draft"><button className="outline" disabled={busy||!r} onClick={output}><Download/>导出研究稿</button></div>
+		<div className="inline flow-draft">{r?.local_only?<small>本机交接 · 仅供本地阅读</small>:
+			<button className="outline" disabled={busy||!r} onClick={output}><Download/>导出研究稿</button>}</div>
 		<AssemblyQueue api={api}/>
 		<CheckQueue api={api}/>
 		{!r?<p>先选择有原文的命题，或记录一份交接。</p>:<>

@@ -589,7 +589,7 @@ class DevelopSession:
 		Inventory = self.Feedback.inventory(self.Feedback.import_header(Text))
 		return {Name: {"path": PathValue, "sha256": sha256_file(PathValue)} for Name, PathValue in Inventory.items()}
 
-	def trial(self, FileName, Candidate):
+	def candidate(self, FileName, Candidate):
 		self.require_current_tools()
 		FilePath = project_file(self.Runtime.Root, FileName)
 		Raw = Path(Candidate).read_bytes()
@@ -598,6 +598,25 @@ class DevelopSession:
 			raise ValueError("candidate source must be nonempty")
 		if(Text.startswith("\ufeff")):
 			raise ValueError("candidate source must be UTF-8 without BOM")
+		return FilePath,Raw,Text
+
+	def check(self, FileName, Candidate=None):
+		"""One compiler invocation against available imports. Never a save receipt."""
+		Source = project_file(self.Runtime.Root,FileName) if Candidate is None else Path(Candidate)
+		FilePath,Raw,Text = self.candidate(FileName,Source)
+		Feedback = self.Feedback.cli_feedback(FilePath,Text,"diagnostics")
+		if(Source.read_bytes()!=Raw):
+			Feedback.update(status="stale",reason="source changed during compilation")
+		self.require_current_tools()
+		Report = self.Runtime.LogDir/(Feedback["execution"]["job_id"]+".check.json")
+		Info = dict(schema="lean-development-check/v1",status="compiled" if feedback_passed(Feedback) else "incomplete",
+			source=str(Source.resolve()),environment=self.Feedback.Environment,feedback=Feedback,exact_root_passed=False,
+			scope="diagnostics only; imports not rebuilt or sealed; cannot authorize save or verification")
+		write_json(Report,Info)
+		return dict(Info,log=str(Report))
+
+	def trial(self, FileName, Candidate):
+		FilePath,Raw,Text = self.candidate(FileName,Candidate)
 		Directory = self.Runtime.LogDir / "development" / uuid.uuid4().hex
 		Directory.mkdir(parents=True)
 		CandidatePath = Directory / "Candidate.lean"
@@ -1101,7 +1120,9 @@ def serve(Session):
 			if(Action == "close"):
 				print(json.dumps({"status": "closed", "exact_root_passed": False}), flush=True)
 				return 0
-			if(Action == "trial"):
+			if(Action == "check"):
+				Result = Session.check(Request["file"],Request.get("candidate"))
+			elif(Action == "trial"):
 				Result = Session.trial(Request["file"], Request["candidate"])
 			elif(Action == "save"):
 				Result = Session.save(Request["receipt"])
@@ -1145,6 +1166,9 @@ def make_parser():
 	Probe.add_argument("--name", action="append", required=True)
 	Probe.add_argument("--import", dest="imports", action="append", default=[])
 	Probe.add_argument("--type-representation", choices=TYPE_REPRESENTATIONS, default=None)
+	Quick = Sub.add_parser("check",help="compile a buffer using prepared imports; no save or verification")
+	Quick.add_argument("--file",required=True)
+	Quick.add_argument("--candidate",help="alternative source text; defaults to the project file")
 	Trial = Sub.add_parser("trial")
 	Trial.add_argument("--file", required=True)
 	Trial.add_argument("--candidate", required=True)
@@ -1190,6 +1214,8 @@ def main():
 			write_json(Runtime.LogDir / "search-result.json", Result)
 		elif(Arguments.action == "probe"):
 			Result = Session.probe(Arguments.name, Arguments.imports, Arguments.type_representation) if Arguments.type_representation is not None else Session.probe(Arguments.name, Arguments.imports)
+		elif(Arguments.action == "check"):
+			Result = Session.check(Arguments.file,Arguments.candidate)
 		elif(Arguments.action == "trial"):
 			Result = Session.trial(Arguments.file, Arguments.candidate)
 		elif(Arguments.action == "save"):

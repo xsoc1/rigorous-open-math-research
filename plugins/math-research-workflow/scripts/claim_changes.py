@@ -3,6 +3,7 @@ import re
 from collections import defaultdict
 
 import review_evidence
+import verification_note
 from result_record import evidence_needs, signature
 
 QUANTIFIER = re.compile(r"\\(?:forall|exists|nexists)(?![a-zA-Z])!?|[∀∃∄]!?|对任意|对于任意|对每个|存在唯一|存在")
@@ -101,12 +102,13 @@ def history_issues(Old, New, Required, Paths):
 			yield Key,"新稿不能继承旧格式的核验等级。请附作者核验说明，或提供本版声明与原件对应的记录"
 
 
-def submissions(Old, New, Paths):
+def submissions(Old, New, Paths, *, Snapshot=False):
 	"""Only a new or edited result needs a registration. Impact does not resubmit old work."""
 	Required,Invalid = set(),set()
 	for Key,Row in New.items():
 		if(not change_tags(Old.get(Key),Row,Paths)):
 			continue
+		verification_note.require_kind(Row,Historical=Snapshot,Previous=Old.get(Key))
 		Alias = Row.get("aliasOf")
 		if(Alias):
 			Original = New.get(Alias) if isinstance(Alias,str) else None

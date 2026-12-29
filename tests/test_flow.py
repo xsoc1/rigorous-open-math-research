@@ -664,7 +664,10 @@ class NoteTest(unittest.TestCase):
 
 	def manuscript(self, Compile, Source=False, *, Link=False, Targets=False, Needs=(), Extra=()):
 		Text = "对所有实数 x，都有 x²≥0。"
-		(self.folder/"proof.md").write_text("# 实数的平方非负\n\n"+Text+"\n由实数的全序及乘法的保序性即得。\n",encoding="utf8")
+		Paper = "# 实数的平方非负\n\n"+Text+"\n由实数的全序及乘法的保序性即得。\n"
+		if((self.root/"research/survey/bounds.md").exists()):
+			Paper += "[bounds](../../survey/bounds.md)\n"
+		(self.folder/"proof.md").write_text(Paper,encoding="utf8")
 		Files = [dict(path="research/results/Root/proof.md",role="proof",locator="L3–4")]
 		if(Source):
 			(self.folder/"Proof.lean").write_text("import Mathlib\ntheorem square (x : ℝ) : 0 ≤ x^2 := by positivity\n",encoding="utf8")
@@ -686,6 +689,331 @@ class NoteTest(unittest.TestCase):
 				"# 核验说明\n\n核验状态：未外部复核\n\n核验范围：仅作者自查，未作独立复审。\n\nLean 编译："+Compile+"\n",encoding="utf8")
 		return subprocess.run([sys.executable,"-I","-B","-X","utf8",str(SOURCE/"cli/mathdesk.py"),"result",str(self.root),
 			"--bind","Root"],capture_output=True,cwd=SOURCE)
+
+	def test_preflight_leaves_bad_metadata_editable_and_defaults_single_proof(self):
+		File = self.folder/"claim.json"
+		self.assertEqual(self.manuscript("无源码").returncode,0)
+		Item = json.loads(File.read_bytes())
+		Item.pop("binding")
+		Item["files"] = [dict(role="proof",path="research/results/Root/proof.md")]
+		def test(Expected):
+			Raw = json.dumps(Item).encode()
+			File.write_bytes(Raw)
+			Cmd = [sys.executable,"-I","-B","-X","utf8",str(SOURCE/"cli/mathdesk.py"),"result",str(self.root),"--bind","Root"]
+			Run = subprocess.run(Cmd,capture_output=True,cwd=SOURCE)
+			if(Expected):
+				self.assertNotEqual(Run.returncode,0)
+				self.assertIn(Expected,(Run.stdout+Run.stderr).decode())
+				self.assertEqual(Raw,File.read_bytes())
+			else:
+				self.assertEqual(Run.returncode,0,Run.stderr)
+		Item["research"] = {"sources":[]}
+		test("research.sources")
+		del Item["research"]
+		Item["links"] = [{"id":"A","rel":"question"}]
+		test("links[0].type")
+		del Item["links"]
+		Item["needs"] = ["Parent","Parent"]
+		test("needs")
+		del Item["needs"]
+		Item["kind"] = "theorem"
+		test(None)
+		Bound = json.loads(File.read_bytes())
+		self.assertEqual((Bound["kind"],Bound["files"][0]["locator"]),("result","L1"))
+		self.assertEqual(self.flow("plan",Fields=dict(base="HEAD"))["ready"],1)
+		self.assertTrue(research_check.check(self.root,"HEAD")["ok"])
+
+	def test_proof_with_unrecognized_kind_cannot_skip_submission(self):
+		self.assertEqual(self.manuscript(None).returncode,0)
+		Path = self.folder/"claim.json"
+		Path.write_text(json.dumps(dict(json.loads(Path.read_bytes()),kind="theorem")),encoding="utf8")
+		Base = self.git("rev-parse","HEAD")
+		self.git("add","research")
+		self.git("commit","-qm","unsupported kind")
+		self.assertFalse(research_check.check(self.root,Base)["ok"])
+		with self.assertRaisesRegex(ValueError,"kind"):
+			review_snapshot.check_registration(self.root,{},Base,self.git("rev-parse","HEAD"))
+		Report = self.flow("plan",Fields=dict(base=Base))
+		self.assertEqual((Report["changed"],Report["ready"]),(1,0))
+		self.assertIn("kind",Report["groups"][0]["reason"])
+
+	def test_private_reading_and_ticket_stay_local_on_repeat_and_after_receive(self):
+		import math_harness as harness
+		import reading_materials as reading
+		self.assertEqual(self.manuscript("无源码").returncode,0)
+		Private = "research/work/local/attempt.md"
+		Path = self.root/Private
+		Path.parent.mkdir(parents=True)
+		Path.write_text("trial")
+		File = self.folder/"claim.json"
+		Before = File.read_bytes()
+		Item = dict(path=Private,claims=["Root"],title="trial",group="笔记",usage="check a case")
+		Note = dict(id="try",base=0,topic="case",kind="obstruction",finding="no",next="retry",evidence=[Private],materials=[Item])
+		self.assertTrue(harness.record(self.root,Note)["local_only"])
+		self.assertEqual(harness.record(self.root,Note)["status"],"replayed")
+		self.assertEqual(harness.history(self.root)["entries"][0]["files"][Private],"same")
+		self.assertEqual(reading.reader_rows(self.root),[Item])
+		self.assertEqual(File.read_bytes(),Before)
+		Next = dict(Note,id="more",base=1,evidence=["research/results/Root/proof.md"])
+		self.assertTrue(harness.record(self.root,Next)["local_only"])
+		Archive = self.base/"private.zip"
+		with self.assertRaisesRegex(ValueError,"本机交接"):
+			desk.claims.export(self.root,desk.snapshot(self.root,Summary=True),"交接:more",Archive)
+		self.assertFalse(Archive.exists())
+		self.assertFalse((self.root/"state/handoffs").exists())
+		self.assertFalse((self.root/"state/materials.json").exists())
+		self.assertNotIn(".research-state",self.git("ls-files","--others","--exclude-standard"))
+		Pack = self.base/"published.zip"
+		self.assertEqual(self.flow("pack",Output=Pack)["status"],"saved")
+		with ZipFile(Pack) as Z:
+			self.assertNotIn(Private.encode(),Z.read("manifest.json"))
+		Plan = self.flow("receive",Root=self.dest,Source=Pack)
+		self.assertEqual(self.flow("receive",Root=self.dest,Source=Pack,Confirm=Plan["token"])["status"],"applied")
+		self.assertEqual(reading.reader_rows(self.dest),[])
+
+	def test_changed_reading_manifest_must_include_its_source(self):
+		self.assertEqual(self.manuscript("无源码").returncode,0)
+		self.git("add","research")
+		self.git("commit","-qm","paper")
+		Base = self.git("rev-parse","HEAD")
+		Path = self.folder/"claim.json"
+		Item = dict(path="notes/attempt.md",title="attempt",group="笔记",usage="why")
+		Path.write_text(json.dumps(dict(json.loads(Path.read_bytes()),materials=[Item])),encoding="utf8")
+		Report = research_check.check(self.root,Base)
+		self.assertFalse(Report["ok"])
+		self.assertIn("notes/attempt.md",str(Report["checks"]))
+		self.git("add","research")
+		self.git("commit","-qm","related note without source")
+		Source = self.root/Item["path"]
+		Source.parent.mkdir()
+		Source.write_text("test")
+		with self.assertRaisesRegex(ValueError,"attempt.md"):
+			review_snapshot.check_registration(self.root,{},Base,self.git("rev-parse","HEAD"))
+		self.git("add","notes")
+		self.git("commit","-qm","share the original too")
+		review_snapshot.check_registration(self.root,{},Base,self.git("rev-parse","HEAD"))
+		self.assertTrue(research_check.check(self.root,Base)["ok"])
+
+	def test_survey_stage_preserves_upstream_sections_and_rejects_competing_text(self):
+		import research_notes as notes
+		Intro = self.root/notes.PAPER
+		Split = self.root/"research/survey/bounds.md"
+		Intro.parent.mkdir()
+		Split.parent.mkdir()
+		Intro.write_text("# Survey\n\n## Results\n\nOld.\n\n## Other\n\nInitial.\n",encoding="utf8")
+		Split.write_text("## Bounds\n\nEarlier bound.\n",encoding="utf8")
+		def commit(Label):
+			notes.apply(self.root,dict(sync="*"))
+			self.git("add","docs","research","state")
+			self.git("commit","-qm",Label)
+			return self.git("rev-parse","HEAD")
+		Base = commit("base")
+		Intro.write_text(Intro.read_text(encoding="utf8").replace("Initial.","Other team."),encoding="utf8")
+		Main = commit("upstream edit to an unrelated section")
+		Split.write_text("## Bounds\n\nOther proof.\n",encoding="utf8")
+		Conflict = commit("upstream edit to the selected chapter")
+		self.git("switch","-q","--detach",Base)
+		self.assertEqual(self.manuscript("无源码").returncode,0)
+		Intro.write_text(Intro.read_text(encoding="utf8").replace("Old.","[New](#claim-Root)").replace("Initial.","Do not copy."),encoding="utf8")
+		Split.write_text("## Bounds\n\nSee [this](#claim-Root).\n",encoding="utf8")
+		Branch = dict(base=Main,branch="test/chapters")
+		Todo = self.flow("plan",Fields=dict(base=Main))
+		self.assertEqual(Todo["ready"],0,Todo)
+		self.assertEqual({P["title"] for P in Todo["groups"][0]["survey"]},{"Bounds","Results"})
+		notes.apply(self.root,dict(sync="*"))
+		# A reading link is not a proof binding and must not freeze the chapter.
+		import math_harness
+		math_harness.link(self.root,[dict(path="research/survey/bounds.md",claims=["Root"],group="笔记",title="bounds",usage="context")])
+		Ready = self.flow("plan",Fields=dict(base=Main))
+		self.assertEqual(Ready["ready"],1,Ready)
+		Preview = self.flow("stage",Fields=Branch)
+		self.assertEqual(Preview["status"],"preview",Preview)
+		Out = self.base/"staged"
+		Accepted = self.flow("stage",Fields=Branch,Confirm=Preview["token"],Output=Out)
+		self.assertEqual(Accepted["status"],"staged",Accepted)
+		self.assertEqual((Out/Split.relative_to(self.root)).read_bytes(),Split.read_bytes())
+		Final = (Out/notes.PAPER).read_text(encoding="utf8")
+		self.assertIn("Other team.",Final)
+		self.assertIn("#claim-Root",Final)
+		self.assertNotIn("Do not copy.",Final)
+		self.assertFalse(notes.summary(Out)["revisit"])
+		Blocked = self.flow("plan",Fields=dict(base=Conflict))
+		self.assertEqual(Blocked["ready"],0)
+		Change = next(P for P in Blocked["groups"][0]["survey"] if P["title"]=="Bounds")
+		self.assertEqual(Change["action"],"conflict")
+		self.assertIn("Other proof.",Change["comparison"]["main"])
+		self.assertIn("Earlier bound.",Change["comparison"]["ancestor"])
+		self.assertIn("#claim-Root",Change["comparison"]["author"])
+		self.assertEqual(self.flow("stage",Fields=dict(Branch,base=Conflict))["status"],"blocked")
+		self.assertIn("Do not copy.",Intro.read_text(encoding="utf8"))
+
+	def test_private_sources_remain_out_of_the_shared_index(self):
+		import research_notes
+		Name = "research/work/local/note.md"
+		Location = self.root/Name
+		Location.parent.mkdir(parents=True)
+		Location.write_text("private")
+		Entry = dict(title="source",status="lead",impact="test",claims=["Root"],path=Name)
+		Spec = dict(id="Root",kind="question",text="Q",title="question",files=[dict(role="note",path="notes.md")])
+		File = self.folder/"claim.json"
+		File.write_text(json.dumps(Spec))
+		with self.assertRaisesRegex(ValueError,"本机材料"):
+			research_notes.apply(self.root,dict(sources=dict(test=Entry)))
+		self.assertFalse((self.root/research_notes.INDEX).exists())
+		Spec.update(research=dict(sources=dict(test=Entry)),materials=[dict(path=Name,group="笔记",title="test",usage="local")])
+		File.write_text(json.dumps(Spec))
+		Run = subprocess.run([sys.executable,"-I","-B","-X","utf8",str(SOURCE/"cli/mathdesk.py"),"result",
+			str(self.root),"--bind","Root"],capture_output=True)
+		self.assertNotEqual(Run.returncode,0)
+		self.assertIn("本机材料",Run.stderr.decode())
+		self.assertNotIn("binding",json.loads(File.read_bytes()))
+
+	def test_legacy_reading_and_withdrawal_checks(self):
+		import reading_materials as reading
+		self.assertEqual(self.manuscript("无源码").returncode,0)
+		Path = self.root/"state/materials.json"
+		Path.parent.mkdir()
+		File = self.root/"notes.md"
+		File.write_text("note")
+		Row = dict(path="notes.md",group="笔记",title="key",usage="why",claims=["Root"])
+		Path.write_text(json.dumps(reading.manifest([Row])))
+		self.git("add","research","state","notes.md")
+		self.git("commit","-qm","base")
+		Base = self.git("rev-parse","HEAD")
+		self.git("rm","notes.md")
+		self.git("commit","-qm","remove file only")
+		with self.assertRaisesRegex(ValueError,"notes.md"):
+			review_snapshot.check_registration(self.root,{},Base,self.git("rev-parse","HEAD"))
+		File.write_text("note")
+		Row["claims"] = ["Ghost"]
+		Path.write_text(json.dumps(reading.manifest([Row])))
+		self.git("add","notes.md","state")
+		self.git("commit","-qm","missing target")
+		with self.assertRaisesRegex(ValueError,"Ghost"):
+			review_snapshot.check_registration(self.root,{},Base,self.git("rev-parse","HEAD"))
+		Path.write_text(json.dumps(reading.manifest([])))
+		Claim = self.folder/"claim.json"
+		Claim.write_text(json.dumps(dict(json.loads(Claim.read_bytes()),kind="withdrawn")))
+		Report = research_check.check(self.root)
+		self.assertTrue(Report["ok"],Report["checks"])
+
+	def test_question_with_a_new_proof_is_not_an_empty_delta(self):
+		File = self.folder/"claim.json"
+		Row = dict(id="Root",kind="question",text="Q",title="question",files=[])
+		File.write_text(json.dumps(Row))
+		self.git("add","research")
+		self.git("commit","-qm","question")
+		Row["files"] = [dict(path="research/results/Root/proof.md",role="proof",locator="L1")]
+		(self.folder/"proof.md").write_text("proof")
+		File.write_text(json.dumps(Row))
+		Report = self.flow("plan",Fields=dict(base="HEAD"))
+		self.assertEqual(Report["changed"],1)
+		self.assertEqual(Report["groups"][0]["state"],"blocked")
+		self.assertFalse(research_check.check(self.root,"HEAD")["ok"])
+		self.git("add","research")
+		self.git("commit","-qm","legacy draft")
+		self.assertEqual(self.flow("plan",Fields=dict(base="HEAD"))["changed"],0)
+		(self.folder/"proof.md").write_text("revised proof")
+		self.assertEqual(self.flow("plan",Fields=dict(base="HEAD"))["changed"],1)
+
+	def test_central_survey_keeps_new_heading_and_rejects_unreviewed_topic(self):
+		import research_notes as notes
+		self.git("rm","research/modules.json")
+		(self.root/".gitattributes").write_bytes(b"docs/living-survey.md text eol=crlf\nguide.md text eol=crlf\n")
+		Intro = self.root/notes.PAPER
+		Intro.parent.mkdir()
+		Intro.write_bytes(b"# Survey\r\n## A\r\nEarlier.\r\n")
+		File = self.root/"state/claims.json"
+		File.parent.mkdir()
+		Question = dict(id="Q",title="Q",kind="question",text="?",files=[])
+		def rows(*Items):
+			File.write_bytes(records.state.json_bytes(dict(schema="mathdesk/claims-v1",claims=[Question,*Items])))
+		rows()
+		Topic = self.root/"guide.md"
+		Topic.write_bytes(b"Version one.\r\n")
+		notes.apply(self.root,dict(topics={"T":dict(title="topic",path="guide.md",claims=["Q"])},sync="*"))
+		def commit(Title):
+			self.git("add",".gitattributes","docs","state","guide.md")
+			self.git("commit","-qm",Title)
+			return self.git("rev-parse","HEAD")
+		Base = commit("base")
+		Intro.write_bytes(Intro.read_bytes()+b"## B\r\nKeep this.\r\n")
+		notes.apply(self.root,dict(sync=["B"]))
+		Other = commit("new heading")
+		Topic.write_bytes(b"Version two.")
+		Changed = commit("independent change to T")
+		self.git("switch","--detach",Base)
+		(self.root/"proof.md").write_bytes(b"proof")
+		(self.root/"verification.md").write_bytes(b"Verification status: self\nScope: root\nLean build: none\n")
+		rows(dict(id="Root",kind="result",title="bounds",text="x",files=[dict(role="proof",path="proof.md",locator="L1")]))
+		subprocess.run([sys.executable,"-I","-B","-X","utf8",str(SOURCE/"cli/mathdesk.py"),"result",str(self.root),
+			"--bind","Root"],capture_output=True,check=True)
+		Intro.write_bytes(b"# Survey\r\n## A\r\n[Topic](#topic-T) and [New](#claim-Root)")
+		notes.apply(self.root,dict(sync=["A"]))
+		Branch = dict(base=Other,branch="test/central")
+		Preview = self.flow("stage",Fields=Branch)
+		self.assertEqual(Preview["status"],"preview",Preview)
+		Out = self.base/"with-upstream"
+		Result = self.flow("stage",Fields=Branch,Confirm=Preview["token"],Output=Out)
+		self.assertEqual(Result["status"],"staged",Result)
+		self.assertIn(b"(#claim-Root)\r\n## B\r\nKeep this.",(Out/notes.PAPER).read_bytes())
+		self.assertFalse(notes.summary(Out)["revisit"])
+		self.assertEqual(self.flow("plan",Fields=dict(base=Changed))["ready"],0)
+		Blocked = self.flow("stage",Fields=dict(Branch,base=Changed))
+		self.assertEqual(Blocked["status"],"blocked",Blocked)
+		self.assertIn("依据",Blocked["error"])
+
+	def test_unchanged_legacy_observation_survives_isolated_checkout(self):
+		import research_notes as notes
+		Page = self.root/notes.PAPER
+		Page.parent.mkdir()
+		Page.write_bytes(b"# Survey\n## Context\n[Earlier](#claim-Early)\n")
+		Original = self.root/"early.md"
+		Original.write_bytes(b"earlier")
+		State = self.root/"state"
+		State.mkdir()
+		Entry = dict(id="Early",title="old",kind="question",text="old",files=[dict(role="note",path="early.md")])
+		(State/"claims.json").write_bytes(records.state.json_bytes(dict(schema="mathdesk/claims-v1",claims=[Entry])))
+		notes.apply(self.root,dict(sync="*"))
+		# Earlier central indexes used the original checkout's size and mtime.
+		Index = self.root/notes.INDEX
+		Old = json.loads(Index.read_bytes())
+		Legacy = [Original.stat().st_size,str(Original.stat().st_mtime_ns)]
+		Old["observed"]["claim-Early"]["value"]["files"]["early.md"] = Legacy
+		Index.write_bytes(records.state.json_bytes(Old))
+		self.git("add","state","docs","early.md")
+		self.git("commit","-qm","legacy observation")
+		# A fresh checkout with the original file but a different mtime.
+		import os
+		os.utime(Original,(1000000000,1000000000))
+		self.assertEqual(self.manuscript("无源码").returncode,0)
+		Chapter = self.root/"research/survey/new.md"
+		Chapter.parent.mkdir()
+		Chapter.write_bytes(b"## New\n[New](#claim-Root)\n")
+		notes.apply(self.root,dict(sync=["New"]))
+		Preview = self.flow("stage",Fields=dict(base="HEAD",branch="test/legacy"))
+		self.assertEqual(Preview["status"],"preview",Preview)
+		self.assertTrue(Preview["checks"]["ok"])
+		self.assertEqual(json.loads(Index.read_bytes())["observed"]["claim-Early"]["value"]["files"]["early.md"],Legacy)
+
+	def test_old_map_without_ledger_accepts_named_reading_links(self):
+		import reading_materials as reading
+		Base = self.git("rev-parse","HEAD")
+		(self.root/"research_map.md").write_text('```mermaid\nA["Target"]\n```\n')
+		(self.root/"notes.md").write_text("notes")
+		Path = self.root/"state/materials.json"
+		Path.parent.mkdir()
+		Path.write_bytes(records.state.json_bytes(reading.manifest([dict(path="notes.md",title="study",usage="test",claims=["A"],group="笔记")])))
+		self.git("add","state","research_map.md","notes.md")
+		self.git("commit","-qm","reading link")
+		review_snapshot.check_registration(self.root,{},Base,self.git("rev-parse","HEAD"))
+		self.assertTrue(research_check.check(self.root,Base)["ok"])
+
+	def test_unstarted_survey_does_not_break_plan(self):
+		self.assertEqual(self.manuscript("无源码").returncode,0)
+		(self.root/"docs").mkdir()
+		(self.root/"docs/living-survey.md").touch()
+		self.assertEqual(self.flow("plan",Fields=dict(base="HEAD"))["ready"],1)
 
 	def test_note_only_to_pr(self):
 		Bound = self.manuscript("无源码")

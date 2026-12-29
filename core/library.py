@@ -74,7 +74,7 @@ def category(Name):
 # present in the reader's inventory, not paths supplied by another project.
 def reading_links(Root, Files, Rows, Warnings, Partial=False):
 	try:
-		Data = reading.manifest(reading.manifest_rows(Root,"state/materials.json",8_000_000,reading.SCHEMA,"items"))
+		Data = reading.manifest(reading.reader_rows(Root))
 	except (OSError,ValueError,KeyError,TypeError,AttributeError) as Error:
 		Warnings.append("延伸阅读清单无法读取: "+str(Error))
 		return {}

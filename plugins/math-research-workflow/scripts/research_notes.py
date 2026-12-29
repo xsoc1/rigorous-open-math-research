@@ -77,7 +77,8 @@ def validate(Root, Group, Item, Keys, CheckFiles=True):
 	if(not ids(Item["claims"],Keys)):
 		raise ValueError("link to at least one question or result")
 	if("path" in Item):
-		local(Root,Item["path"])
+		if(Root is not None):
+			local(Root,Item["path"])
 		if(CheckFiles):
 			reading.check_file(Root,Item["path"])
 	if(Group=="topics"):
@@ -129,9 +130,10 @@ def outline(Root, Data, Rows):
 		affected=downstream(Rows,Blocked),hasSurvey=local(Root,PAPER).is_file())
 
 
-def chapters(Text):
+def chapter_blocks(Text):
+	"""Keep untouched chapters byte-for-byte when preparing a contribution."""
 	Lines, Parts, Fence = [], [], ""
-	for Line in Text.splitlines():
+	for Line in Text.splitlines(keepends=True):
 		if(not Fence and Line.startswith("## ")):
 			Parts.append(Lines)
 			Lines = []
@@ -147,21 +149,31 @@ def chapters(Text):
 		Title = require_text(Lines[0].lstrip("# ").strip(),"heading",300)
 		if(Title in Chapters):
 			raise ValueError("duplicate heading: "+Title)
-		Chapters[Title] = "\n".join(Lines[1:]).strip()
+		Chapters[Title] = "".join(Lines)
 	return Chapters
 
 
-def survey(Root, Data, Rows, Sync=None, Writes=None, Impact=None):
+def chapters(Text):
+	return {K:"\n".join(Block.splitlines()[1:]).strip() for K,Block in chapter_blocks(Text).items()}
+
+
+def survey(Root, Data, Rows, Sync=None, Writes=None, Impact=None, Blocks=None, Basis=None):
 	Raw = read(Root,PAPER)
 	Names = modules.names(Root,Survey=True)
 	if(not Raw):
 		if(Sync or Names or Data.get("baseline")):
 			raise ValueError("missing "+PAPER)
 		return None
-	Sections = chapters(Raw.decode("utf-8-sig"))
+	Central = Raw.decode("utf-8-sig")
+	Sections = chapters(Central)
+	if(Blocks is not None):
+		Blocks[PAPER] = chapter_blocks(Central)
 	Split = {}
 	for Name in Names:
-		Text = read(Root,Name).decode("utf-8-sig").strip()
+		Source = read(Root,Name).decode("utf-8-sig")
+		if(Blocks is not None):
+			Blocks[Name] = Source
+		Text = Source.strip()
 		Part = chapters("# _\n"+Text)
 		if(not Text.startswith("## ") or len(Part)!=2):
 			raise ValueError("one ## heading per file: "+Name)
@@ -265,9 +277,11 @@ def survey(Root, Data, Rows, Sync=None, Writes=None, Impact=None):
 			Before = json.loads(Old) if Old is not None else {}
 			Current["text"] = state.digest(state.json_bytes([Title,Body]))
 		# Earlier surveys predate map tracking. Activate per chapter when actually read.
-		if("map" in Before or (Sync and Title in Sync)):
+		if(Basis is not None or "map" in Before or (Sync and Title in Sync)):
 			import research_routes
 			Stamp = research_routes.relation_inputs(Rows,Seen,Corrections,Affected)
+			if(Basis is not None):
+				Basis[Title] = (Body,Current.get("focus"),Stamp,{K:Watch[K] for K in Seen if K in Watch})
 			if(Stamp):
 				Current["map"] = Stamp
 			if("map" in Before and Stamp!=Before["map"] and not (Sync and Title in Sync)):
@@ -341,6 +355,18 @@ def archive(Root, Key):
 	return json.loads(read(Root,ARCHIVE+Key+".json"))
 
 
+def require_shared(Root, Groups):
+	Names = {I["path"] for G in GROUPS for I in Groups.get(G,{}).values() if I and "path" in I}
+	Hidden = public_delivery.local_only(Root,Names)
+	if(Hidden):
+		raise ValueError("共享引文或专题不能引用本机材料："+min(Hidden)+"。用 link 关联本机文件，或引用可共享的原文。")
+
+
+def shared_index(Data, Owned):
+	"""Module-owned definitions must not be written into the central index."""
+	return state.json_bytes(dict(Data,**{G:{K:V for K,V in Data[G].items() if K not in Owned[G]} for G in GROUPS}))
+
+
 def apply(Root, Request):
 	import uuid
 	if(not isinstance(Request,dict) or not Request or Request.keys()-{"base","main","frontier","sync",*GROUPS}):
@@ -350,7 +376,7 @@ def apply(Root, Request):
 		Old,Data = load(Root,Owned)
 
 		def shared():
-			return state.json_bytes(dict(Data,**{G:{K:V for K,V in Data[G].items() if K not in Owned[G]} for G in GROUPS}))
+			return shared_index(Data,Owned)
 
 		Original = shared()
 		if(Request.get("base",Data["revision"])!=Data["revision"]):
@@ -395,6 +421,7 @@ def apply(Root, Request):
 					Item = Data[Group][Key]
 					Links.append(dict(path=Item["path"],claims=Item["claims"],title=Item["title"][:180],
 						group="文献" if Group=="sources" else "手稿",usage=(Item.get("impact") or Item.get("obstacle") or Item["title"])[:500]))
+		require_shared(Root,Request)
 		Book,SnapshotKey = None,None
 		if("sync" in Request):
 			if(Request["sync"] is None):

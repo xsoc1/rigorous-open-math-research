@@ -51,7 +51,7 @@ def terms(Text):
 	return Out-{"and","for","the","from","with","that","this","have","are","证明","一个","问题","研究","是否","存在","给出","可以","对于","结果","我们","数学","定理"}
 
 
-def cues(Root, Query):
+def cues(Root):
 	_,Data = notes.load(Root)
 	Rows = notes.claims(Root)
 	Texts = {K:" ".join(R.get(F,"") for F in ("title","gap","text")) for K,R in Rows.items()
@@ -60,7 +60,7 @@ def cues(Root, Query):
 		Key = Topic["claims"][0]
 		Texts[Key] = Texts.get(Key,"")+" "+" ".join(Topic.get(F,"") for F in ("title","obstacle","revisit"))
 	Page = notes.read(Root,"state/overview.md") or notes.read(Root,"README.md") or b""
-	Texts[""] = Query+" "+Page[:4000].decode("utf-8-sig","ignore")
+	Texts[""] = Page[:4000].decode("utf-8-sig","ignore")
 	return {K:terms(V) for K,V in Texts.items()}
 
 
@@ -75,7 +75,10 @@ def discover(Roots, Path, Since, Query, Limit, Save):
 	date.fromisoformat(Since)
 	if(not 1<=Limit<=50):
 		raise ValueError("limit must be 1..50")
-	Profiles = {Root:cues(Root,Query) for Root in Roots}
+	Query = Query.strip()
+	Needle = Query.casefold()
+	Direct = {}
+	Profiles = {Root:cues(Root) for Root in Roots}
 	Index = {}
 	for Root,Profile in Profiles.items():
 		for Key,Words in Profile.items():
@@ -89,6 +92,9 @@ def discover(Roots, Path, Since, Query, Limit, Save):
 			and urlsplit(U).hostname and not urlsplit(U).username),None)
 		if(not Url):
 			continue
+		Key = Url+"@"+str(Version)
+		if(Needle and (Needle in Title.casefold() or Needle in (Body or "").casefold())):
+			Direct[Key] = (int(Needle in Title.casefold()),Day,dict(key=Key,url=Url,title=Title[:360],date=Day,claim="",match=[Query]))
 		Matches = Counter()
 		Head = terms(Title)
 		Matched = (Head|terms((Body or "")[:3000])) & Index.keys()
@@ -98,7 +104,6 @@ def discover(Roots, Path, Since, Query, Limit, Save):
 		for (Root,Claim),Score in Matches.most_common():
 			if(Score<5):
 				break
-			Key = Url+"@"+str(Version)
 			Previous = Ranked[Root].get(Key)
 			if(not Previous or Previous[0]<Score):
 				Shared = sorted(Matched & Profiles[Root][Claim],key=lambda W:(W not in Head,-len(W),W))
@@ -116,15 +121,21 @@ def discover(Roots, Path, Since, Query, Limit, Save):
 			_,Data = notes.load(Root)
 			Queue = inbox(Root,Data)
 			Seen = {I["key"] for I in Queue}|{S.get("lead") for S in Data["sources"].values()}
-			New = heapq.nlargest(Limit,(Item for K,Item in Ranked[Root].items() if K not in Seen),key=lambda T:T[:2])
-			Hits = [Item for _,_,Item in New]
+			def top(Pool, Count, Excluded):
+				Chosen = heapq.nlargest(Count,(Item for K,Item in Pool.items() if K not in Excluded),key=lambda T:T[:2])
+				return [Item for _,_,Item in Chosen]
+			Hits = top(Direct if Query else Ranked[Root],Limit,Seen)
+			Extra = {}
+			if(Query):
+				Extra = dict(query=Query,related=top(Ranked[Root],min(3,Limit),Seen|Direct.keys()))
+				Hits = [dict(I,claim=Ranked[Root][I["key"]][2]["claim"]) if I["key"] in Ranked[Root] else I for I in Hits]
 			if(Save and Hits):
 				Target = local(Root,INBOX)
 				Payload = state.json_bytes(Queue+Hits)
 				if(len(Payload)>8_000_000):
 					raise ValueError("review existing leads first")
 				state.atomic_write(Target,Payload,state.read_optional(Target))
-			return dict(project=Root.name,leads=Hits,pending=len(Queue)+(len(Hits) if Save else 0))
+			return dict(project=Root.name,leads=Hits,pending=len(Queue)+(len(Hits) if Save else 0),**Extra)
 		if(Save):
 			with state.writer_lock(local(Root,".research-state/claims.lock")):
 				Result.append(select())

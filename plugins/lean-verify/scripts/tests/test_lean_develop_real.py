@@ -97,6 +97,29 @@ class RealDevelopControls(unittest.TestCase):
 		self.assertFalse(Changed["exact_root_passed"])
 		self.Results.append({"test": self.id(), "scoped_batch": Result, "changed_target_list": Changed})
 
+	def test_quick_check_never_writes_a_candidate_or_authorizes_save(self):
+		Root,Output,Runtime = self.project()
+		Original = Root/"Main.lean"
+		Original.write_text("theorem ok : True := True.intro\n",encoding="utf-8")
+		Candidate = Root.parent/"Draft.lean"
+		Candidate.write_text("theorem wrong : False := True.intro\n",encoding="utf-8")
+		Session = DevelopSession(Runtime,60,"cli")
+		try:
+			with patch.object(Session,"prepare_imports",side_effect=AssertionError("not a sealing trial")):
+				Good = Session.check("Main.lean")
+				Bad = Session.check("Main.lean",Candidate)
+			self.assertEqual(Good["status"],"compiled")
+			self.assertEqual(Bad["status"],"incomplete")
+			self.assertTrue(Bad["feedback"]["diagnostics"])
+			self.assertFalse(Good["exact_root_passed"])
+			self.assertNotIn("receipt",Good)
+			with self.assertRaisesRegex(ValueError,"invalid development receipt"):
+				Session.save(Good["log"])
+			self.assertEqual(Original.read_text(),"theorem ok : True := True.intro\n")
+			self.Results.append({"test":self.id(),"passed_buffer":Good,"rejected_buffer":Bad})
+		finally:
+			Session.close()
+
 	def test_candidate_failure_revision_save_new_target_and_old_entry(self):
 		Root, Output, Runtime = self.project()
 		Candidate = Root.parent / "Candidate.lean"

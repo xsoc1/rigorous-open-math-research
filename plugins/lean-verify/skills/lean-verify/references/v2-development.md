@@ -83,6 +83,18 @@ There is no automatic switch after a flat-printer failure. See
 [the complete representation and identity contract](v2-verification.md#optional-complete-scoped-type-representation).
 An interface probe still reports `exact_root_passed=false`.
 
+## Quick compiler feedback
+
+With a trusted SDK and prepared imports, check a file without sealing dependencies:
+
+~~~sh
+mathdesk develop --project PROJECT --output LOGS --direct check --file Topic/Result.lean
+~~~
+
+Add `--candidate PATH` to compile another buffer as that file. Use `--workspace DIR --environment NAME` instead of `--direct` to select a registered SDK and libraries. For a trusted Lake project, omit `--direct` to use `lake env lean`. Keep LOGS outside PROJECT. A running development session also accepts `{"action":"check","file":"Topic/Result.lean"}`.
+
+`compiled` means the compiler accepted the buffer with the available imports. It cannot certify freshness of imported artifacts, the exact target, or axiom closure. The diagnostic log is not a save receipt. Rebuild changed imports or use `trial` to prepare them before saving.
+
 ## Construct, inspect, revise and save
 
 Write a complete candidate file outside the source destination, then:

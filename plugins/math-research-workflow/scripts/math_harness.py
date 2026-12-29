@@ -115,16 +115,27 @@ def validate(Note):
 		raise ValueError("usage accepts nonnegative input_tokens, output_tokens and tool_calls only")
 
 
+PRIVATE_LOG = ".research-state/handoffs"
+
+
 def ledger(Root):
-	Folder = local(Root, "state/handoffs")
+	# Keep the shared prefix contiguous. A private continuation can survive a fast-forward
+	# of that prefix: its stored base describes the checkout at the time of writing.
 	Entries = {}
-	if(Folder.exists()):
-		for Item in sorted(Folder.iterdir()):
+	for Folder in ("state/handoffs",PRIVATE_LOG):
+		Pathname = local(Root,Folder)
+		if(not Pathname.exists()):
+			continue
+		Previous = 0
+		for Item in sorted(Pathname.iterdir()):
 			if(Item.name.startswith(".")):
-				continue  # atomic_write temp file
+				continue
 			Match = TICKET.fullmatch(Item.name)
-			if(not Match or int(Match[1]) != len(Entries) + 1 or Match[2] in Entries):
+			Number = int(Match[1]) if Match else 0
+			if(not Previous<Number<=len(Entries)+1 or (Folder!=PRIVATE_LOG and Number!=len(Entries)+1)
+				or Match[2] in Entries):
 				raise ValueError("ambiguous handoff history: " + Item.name)
+			Previous = Number
 			Entries[Match[2]] = Item
 	return Entries
 
@@ -181,7 +192,7 @@ def record(Root, Note):
 			Ticket = load_entry(Entries[Key])
 			if(Ticket["note"] != Note or Ticket.get("materials",[])!=Materials or Ticket.get("map")!=Map):
 				raise ValueError("id already belongs to a different handoff")
-			return result(status="replayed", id=Key, revision=Note["base"] + 1, head=len(Entries))
+			return result(status="replayed", id=Key, revision=list(Entries).index(Key)+1, head=len(Entries))
 		if(Note["base"] != len(Entries)):
 			raise ValueError("stale base; read brief and reconcile before recording")
 		Paths = Note.get("evidence", [])
@@ -192,7 +203,14 @@ def record(Root, Note):
 			Row["materials"] = Materials
 		if(Map):
 			Row["map"] = Map
-		Target = local(Root, "state/handoffs/" + filename(Note))
+		# The ticket itself contains the original paths and working notes. Never
+		# leave those in an untracked-but-publishable state/handoffs file.
+		Names = [*Paths,*(I["path"] for I in Materials)]
+		Private = bool(public_delivery.local_only(Root,Names)) or any(P.parent==Root/PRIVATE_LOG for P in Entries.values())
+		Location = (PRIVATE_LOG if Private else "state/handoffs")+"/"+filename(Note)
+		Target = local(Root,Location)
+		if(Private):
+			reading_materials.private_state(Root,Location)
 		Data = state.json_bytes(Row)
 		if(len(Data) > 100_000):
 			raise ValueError("shorten the handoff to 100 KB; cite longer documents as evidence")
@@ -206,6 +224,8 @@ def record(Root, Note):
 		if("revision" in Added):
 			# Handoff revisions are integers; the proposal has its own optimistic edit token.
 			Added["map_revision"] = Added.pop("revision")
+		if(Private):
+			Added["local_only"] = True
 		Response = result(status="recorded",id=Key,revision=len(Entries)+1,head=len(Entries)+1,**Added)
 		state.atomic_write(Target, Data, None)
 		return Response
@@ -224,14 +244,14 @@ def prior_imports(Root, Tickets, Documents, Inputs):
 		return [],False
 	Matches = {}
 	# Same-name drafts in different directories do not establish a version.
-	for Item in reversed(Tickets[-50:]):
+	for Revision,Item in enumerate(reversed(Tickets[-50:])):
 		Old = load_entry(Item)
 		for Name,Binding in Old["inputs"].items():
 			if(Name in Inputs or not Name.endswith(".lean")):
 				continue
 			for Module in Wanted.get(Name.rpartition("/")[2],()):
 				if(("/"+Name).endswith("/"+Module)):
-					Matches.setdefault(Module,{}).setdefault(Name,(Old["note"]["base"]+1,Binding["sha256"]))
+					Matches.setdefault(Module,{}).setdefault(Name,(len(Tickets)-Revision,Binding["sha256"]))
 	Related = []
 	for Module,Choices in sorted(Matches.items()):
 		if(len(Choices)!=1):
@@ -271,7 +291,10 @@ def history(Root, Limit=10, Before=None, Capture=None):
 				Checks[Name] = "same" if Current[Name] == Original["sha256"] else "changed"
 			except (OSError, ValueError):
 				Checks[Name] = "unavailable"
-		Entry = dict(revision=Note["base"] + 1, at=Data["at"], note=Note, files=Checks, verdict="draft")
+		Entry = dict(revision=End-len(Rows), at=Data["at"], note=Note, files=Checks, verdict="draft")
+		if(Item.parent==Root/PRIVATE_LOG or any(public_delivery.private_path(N) for N in Checks)
+			or any(public_delivery.private_path(I["path"]) for I in Data.get("materials",[]))):
+			Entry["local_only"] = True
 		if(Recent and End>1):
 			try:
 				Related,Limited = prior_imports(Root,Files[:-1],Recent,Data["inputs"])
@@ -314,7 +337,13 @@ def brief(Root, Count=1, Capture=None, *, Claim=None, Cache=None):
 	Rows = None
 	try:
 		Rows = reading_materials.manifest_rows(Root,"state/claims.json",1_000_000,"mathdesk/claims-v1","claims")
-		Link = ((Report.get("assignments") or {}).get("current") or {}).get("focus")
+		Current = (Report.get("assignments") or {}).get("current") or {}
+		Link = Current.get("focus")
+		if(not Focus and not Link and (K:=Current.get("suggested"))):
+			Path = "research/results/"+K+"/question.md"
+			if(any(R["id"]==K and R.get("kind") in ("question","open") and
+				any(F["path"]==Path for F in R.get("files",[])) for R in Rows)):
+				Focus = K
 		if(not Focus and Link):
 			if(any(R["id"]==Link and R["kind"] in ("question","open") for R in Rows)):
 				Focus = Link
@@ -599,7 +628,7 @@ def execute(Args):
 		Claims = results.catalog(Root)
 		Rows = results.records(Claims,lambda N:local(Root,N))
 		Keys = reading.targets(Root)
-		Items = reading.manifest_rows(Root,"state/materials.json",8_000_000,reading.SCHEMA,"items")
+		Items = reading.reader_rows(Root)
 		for Item in Items:
 			reading.fields(Item,Keys)
 			reading.check_file(Root,Item["path"])

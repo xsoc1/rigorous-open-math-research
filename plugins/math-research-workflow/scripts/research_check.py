@@ -47,6 +47,17 @@ def original(Root, Rev):
 	Names = [K for K in (CLAIMS,notes.INDEX) if K in Tree]+modules.tracked(Tree)
 	if(not Names):
 		return {},{G:{} for G in modules.GROUPS}
+	Blobs = read_blobs(Root,Tree,Names)
+	Old = json.loads(Blobs.pop(CLAIMS),object_pairs_hook=modules.unique) if CLAIMS in Blobs else dict(schema="mathdesk/claims-v1",claims=[])
+	Data = json.loads(Blobs.pop(notes.INDEX),object_pairs_hook=modules.unique) if notes.INDEX in Blobs else {G:{} for G in modules.GROUPS}
+	modules.registry(Data,modules.unpack(Blobs))
+	return {R["id"]:R for R in results.records(results.catalog(None,Old,Blobs))},Data
+
+
+def read_blobs(Root, Tree, Names):
+	"""Bounded batch of ordinary files from one immutable Git tree."""
+	if(not Names):
+		return {}
 	if(any(Tree[N][0] not in ("100644","100755") for N in Names)):
 		raise ValueError("基线索引不是普通文件")
 	Objects = b"".join(Tree[K][2].encode()+b"\n" for K in Names)
@@ -62,10 +73,7 @@ def original(Root, Rev):
 			raise ValueError("基线索引已变")
 		Blobs[K] = Stream.read(int(Size))
 		Stream.read(1)
-	Old = json.loads(Blobs.pop(CLAIMS),object_pairs_hook=modules.unique) if CLAIMS in Blobs else dict(schema="mathdesk/claims-v1",claims=[])
-	Data = json.loads(Blobs.pop(notes.INDEX),object_pairs_hook=modules.unique) if notes.INDEX in Blobs else {G:{} for G in modules.GROUPS}
-	modules.registry(Data,modules.unpack(Blobs))
-	return {R["id"]:R for R in results.records(results.catalog(None,Old,Blobs))},Data
+	return Blobs
 
 
 def location(Row):
@@ -109,6 +117,13 @@ def local_links(Root, Names, Identifiers):
 				yield Name,"L"+str(I),Dest
 
 
+def changed_paths(Root, Rev):
+	Names = git(Root,"diff","--no-ext-diff","--no-textconv","--no-renames","--name-only","-z",Rev,"--")
+	Paths = set(filter(None,Names.decode().split("\0")))
+	Paths.update(delivery.git_paths(Root,"ls-files","--others","--exclude-standard","-z"))
+	return Paths
+
+
 def check(Root, Base=None):
 	"""A worktree check locally, or an exact simulated merge in CI."""
 	Root = Root.resolve()
@@ -143,9 +158,7 @@ def inspect(Root, Base):
 			Rev = git(Root,"rev-parse","--verify","--end-of-options",Base+"^{commit}").decode().strip()
 			Report["base"] = Rev
 			Old,Before = original(Root,Rev)
-			Names = git(Root,"diff","--no-ext-diff","--no-textconv","--no-renames","--name-only","-z",Rev,"--")
-			Paths = set(filter(None,Names.decode().split("\0")))
-			Paths.update(delivery.git_paths(Root,"ls-files","--others","--exclude-standard","-z"))
+			Paths = changed_paths(Root,Rev)
 		if((Root/".git").exists()):
 			Published = delivery.git_paths(Root,"ls-files","-z")
 			if(not Base):
@@ -162,9 +175,14 @@ def inspect(Root, Base):
 		Keys = reading.targets(Root)
 		for Attr in ("main","frontier"):
 			notes.ids(Data[Attr],Keys)
+		Fresh = {G:{} for G in modules.GROUPS}
 		for Group in modules.GROUPS:
 			for K,Item in Data[Group].items():
-				notes.validate(Root,Group,Item,Keys,CheckFiles=not Base or Item.get("path") in Paths or Item!=Before[Group].get(K))
+				Changed = Item.get("path") in Paths or Item!=Before[Group].get(K)
+				notes.validate(Root,Group,Item,Keys,CheckFiles=not Base or Changed)
+				if(Base and Changed):
+					Fresh[Group][K] = Item
+		notes.require_shared(Root,Fresh)
 		Sources = delta.source_changes(Before["sources"],Data["sources"],Paths)
 		Lean = delta.lean_changes(Rows,Paths,Root=Root) if Base else set()
 		Changes = delta.compare(Old,Rows,Paths,Sources,Lean=Lean)
@@ -186,11 +204,17 @@ def inspect(Root, Base):
 		Identifiers = dict(claim=Keys,ref=Data["sources"],topic=Data["topics"],sym=Data["symbols"])
 		for N,Loc,Link in local_links(Root,Paths,Identifiers):
 			note("links","引用失效: "+Link,Name=N,Loc=Loc)
-		for Item in reading.manifest_rows(Root,MATERIALS,8_000_000,reading.SCHEMA,"items"):
-			Name = reading.fields(Item,Keys)
-			if(not Base or Name in Paths or MATERIALS in Paths or Touched.intersection(Item["claims"])):
-				reading.check_file(Root,Name)
-		Required,Invalid = delta.submissions(Old,Rows,Paths)
+		Items = reading.manifest_rows(Root,MATERIALS,8_000_000,reading.SCHEMA,"items")
+		Reading = list(reading.affected(Items,Keys,Paths,Touched if Base else Keys))
+		if(Base):
+			for N in sorted(delivery.local_only(Root,Reading)):
+				note("public","共享清单引用了本机材料，请改用本机关联："+N,Name=N)
+		for N in Reading:
+			try:
+				reading.check_file(Root,N)
+			except (OSError,ValueError) as Error:
+				note("files",Error,Name=N)
+		Required,Invalid = delta.submissions(Old,Rows,Paths,Snapshot=not Base)
 		for K,Reason in delta.history_issues(Old,Rows,Required,Paths):
 			note("impact",Reason,Rows.get(K) or Old[K])
 		for K,R in Rows.items():
@@ -231,7 +255,12 @@ def inspect(Root, Base):
 			if(K in Required and Reported):
 				Report.setdefault("registrations",[]).append(dict(id=K,title=R["title"],**Info["verification"]))
 			if(K in Required and not Reported and not R.get("formal")):
-				note("review","请登记核验说明：核验状态、范围和 Lean 编译情况。没有 Lean 可写无源码。",R)
+				if(not any(verification_note.identifies(F) for F in R["files"])):
+					note("review","请登记核验说明：核验状态、范围和 Lean 编译情况。没有 Lean 可写无源码。",R)
+				elif(not R.get("binding")):
+					note("review","已有核验说明，请先绑定该版原件",R)
+				elif(not R["issues"] and not Info["appendix"]["missing"] and Name and Loc.strip()):
+					note("review","核验说明与当前版本不匹配，请检查原件和登记状态",R)
 			if(R.get("formal") and not (K not in Required and Info["code"]=="partial") and
 				(Info["code"] not in ("strict","external") or not R.get("binding"))):
 				note("lean","所引用的原核验记录与本版不符："+Info["label"],R)

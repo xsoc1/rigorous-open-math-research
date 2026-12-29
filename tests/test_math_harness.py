@@ -300,6 +300,28 @@ class HandoffTests(unittest.TestCase):
 		self.assertEqual(Candidate.read_bytes(),Old)
 		self.assertEqual(Page.read_text(),"handwritten")
 
+	def test_one_link_to_a_registered_issue_question_suggests_a_focus(self):
+		Assignment = self.Root/".research-state/assignments.json"
+		Assignment.parent.mkdir()
+		Rows = []
+		for Key in ("Left","Right"):
+			Page = "research/results/"+Key+"/question.md"
+			(self.Root/Page).parent.mkdir(parents=True)
+			(self.Root/Page).write_text(Key)
+			Rows.append(dict(id=Key,title=Key,text=Key,kind="question",files=[dict(role="note",path=Page)]))
+		(self.Root/"state").mkdir()
+		(self.Root/"state/claims.json").write_text(json.dumps(dict(schema="mathdesk/claims-v1",claims=Rows)))
+		Url = "https://github.com/example/project/blob/main/research/results/"
+		def read(Body, *Extra):
+			Ticket = dict(repo="example/project",repository=1,account="test",number=1,title="Q",body=Body,updated="now",reason="")
+			Assignment.write_text(json.dumps(dict(schema="mathdesk/assignments-v1",items=[Ticket])))
+			return command("brief",*self.Project,*Extra)
+		Body = Url+"Right/question.md"
+		self.assertEqual(read(Body)["lean"]["desk_now"]["focus"],"Right")
+		self.assertEqual(read(Body,"--claim","Left")["lean"]["desk_now"]["focus"],"Left")
+		for Other in [Body+" "+Url+"Left/question.md",Body.replace("example/","other/")]:
+			self.assertNotIn("suggested",read(Other)["assignments"]["current"])
+
 	def test_intake_across_projects_is_discovery_only(self):
 		Other = self.Base/"other"
 		Other.mkdir()
@@ -313,6 +335,13 @@ class HandoffTests(unittest.TestCase):
 		self.assertEqual([[L["title"] for L in P["leads"]] for P in Hits],[["Laplacian"],["convexity"]])
 		self.assertFalse((self.Root/".research-state").exists())
 		self.assertFalse(command(*Args,"--since","2026-12-16")["discovery"][0]["leads"])
+		Miss = command(*Args,"--query","not-found","--save")["discovery"][0]
+		self.assertFalse(Miss["leads"])
+		self.assertEqual(Miss["pending"],0)
+		self.assertEqual(Miss["related"],Hits[0]["leads"])
+		Exact = command(*Args,"--query","CONVEXITY")["discovery"][0]
+		self.assertEqual([L["title"] for L in Exact["leads"]],["convexity"])
+		self.assertEqual(Exact["related"],Hits[0]["leads"])
 		command(*Args,"--save")
 		self.assertFalse(command(*Args,"--save")["discovery"][0]["leads"])
 		self.assertEqual(command("brief",*self.Project)["research"]["inbox"],Hits[0]["leads"])

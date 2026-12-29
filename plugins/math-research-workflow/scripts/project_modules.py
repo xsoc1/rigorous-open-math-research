@@ -155,7 +155,7 @@ def registry(Data, Parts):
 			raise ValueError("invalid module research: "+Row["id"])
 		for Group,Items in Research.items():
 			if(not isinstance(Items,dict)):
-				raise ValueError("invalid module group: "+Group)
+				raise ValueError(Row["id"]+" · research."+Group+" 需要以编号为键的对象，收到 "+type(Items).__name__)
 			for K,V in Items.items():
 				if(not re.fullmatch(r"[\w.-]{1,72}",K) or not isinstance(V,dict) or K in Data[Group]):
 					raise ValueError("ambiguous "+Group+": "+K)

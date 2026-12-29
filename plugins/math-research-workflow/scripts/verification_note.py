@@ -27,6 +27,46 @@ def originals(Files):
 	return [F for F in Files if F["role"] in ("proof","source") or identifies(F)]
 
 
+def require_kind(Row, *, Historical=False, Previous=None):
+	"""Check submission intent only at a write or delta boundary, never reclassify history."""
+	Kind = Row.get("kind")
+	if(Kind in DELIVERABLE or (Kind=="withdrawn" and (Previous or Historical))):
+		return
+	if(Historical and Kind in ("open","question","note")):
+		return
+	if(Row.get("formal") or any(F["role"]=="proof" or identifies(F) for F in Row["files"])):
+		raise ValueError(f"{Row['id']} · kind={Kind!r}：带证明的成果请用 result、lemma、counterexample 或 method")
+
+
+def prepare(Root, Row, Local, *, Discover=False):
+	"""Resolve unambiguous defaults on the unpublished row before it is bound."""
+	if("binding" in Row):
+		raise ValueError("已有版本, 请追加新条目并用 corrects 指向原条目")
+	if(Row.get("kind")=="theorem"):
+		Row["kind"] = "result"
+	attach(Root,Row,Local,Discover=Discover)
+	require_kind(Row)
+	if(Row.get("kind") not in DELIVERABLE):
+		return
+	Proofs = [(I,F) for I,F in enumerate(Row["files"]) if F["role"]=="proof"]
+	if(len(Proofs)==1):
+		File = Proofs[0][1]
+		if(File["path"]=="research/results/"+Row["id"]+"/proof.md" and not File.get("locator","").strip()):
+			File["locator"] = "L1"
+	if(any(identifies(F) for F in Row["files"])):
+		if(not Proofs):
+			raise ValueError(Row["id"]+" · files：有核验说明，请同时登记 proof 原件")
+		for I,File in Proofs:
+			if(not File.get("locator","").strip()):
+				raise ValueError(f"{Row['id']} · files[{I}].locator：请注明 {File['path']} 的证明位置，如 L12 或 §2")
+		def read_note(Note):
+			Path = Local(Root,Note["path"])
+			if(not Path.is_file() or not 0<Path.stat().st_size<=8_000_000):
+				raise ValueError("请提供非空的核验说明："+Note["path"])
+			return Path.read_bytes()
+		read(Row["files"],read_note)
+
+
 def attach(Root, Row, Local, *, Discover=False):
 	"""Normalize selections before binding. Only the CLI discovers an adjacent note."""
 	if(Row.get("kind") not in DELIVERABLE or "binding" in Row or any(identifies(F) for F in Row["files"])):

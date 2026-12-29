@@ -1,5 +1,9 @@
 # Release history
 
+## 2.40.0 · MathDesk 0.9.10 (2026-12-29)
+
+Use `develop check` with prepared imports for diagnostics without a dependency inventory or a save receipt. The original `trial`, `save` and exact checks keep their own contracts.
+
 ## 2.39.0 · MathDesk 0.9.9 (2026-12-28)
 
 Submit a verification note with the proof. Lean is optional; share only source and state the build outcome. Review selected claims separately when needed. Earlier reviewed records retain their original scope.

@@ -1,13 +1,13 @@
 import {useEffect,useState} from "react"
 import {CheckCircle2,ChevronDown,ClipboardList,FileArchive,GitBranch,GitCompare,GitPullRequest,PackageCheck,Send,Upload} from "lucide-react"
 import type {Config} from "./board"
-import {flow,Receive,title,useTransfer} from "./flow"
+import {ChapterEdits,type ChapterEdit,flow,Receive,title,useTransfer} from "./flow"
 import {Actions,call,ReviewNote,Verification} from "./model"
 import {Feedback} from "./feedback"
 import {Proposition} from "./links"
 import {Markdown} from "./read"
 
-type Group={verification?:Verification,id:string,title:string,state:string,claims?:string[],required?:string[],declarations:number,parts?:string[],
+type Group={survey?:ChapterEdit[],verification?:Verification,id:string,title:string,state:string,claims?:string[],required?:string[],declarations:number,parts?:string[],
 	external?:string[],reason?:string,blocked?:string[],local?:number,listed?:number,missing?:string[],successor?:string,
 	migrations?:Record<string,string>,return?:ReviewNote,owner?:string[]}
 type Plan={base:string,handoffs?:{count?:number,topic?:string,actor?:string,warning?:string},groups:Group[],changed:number,registered:number,unlisted:string[],invalid:string[],conflicts:string[]}
@@ -65,18 +65,19 @@ function Branch({api,row,config,base}:{api:Actions,row:Group,config?:Config,base
 	const transfer=useTransfer(api)
 	const [branch,edit]=useState("codex/result-"+row.id.replace(/[^a-zA-Z0-9._-]/g,"-").toLowerCase())
 	const claims=[row.id]
+	const canStage=base&&row.state!=="survey"
 	const send=(operation:"publish"|"share")=>transfer.run({operation,claims,repository:config?.repo,branch:operation==="share"?branch.trim()+"-package":branch.trim(),
 		...(operation==="publish"?{base}:{})},{config})
 	return <div className="flow-branch">
-		{(base||config)&&<label>新分支<input value={branch} onChange={e=>edit(e.target.value)} spellCheck={false}/></label>}
+		{(canStage||config)&&<label>新分支<input value={branch} onChange={e=>edit(e.target.value)} spellCheck={false}/></label>}
 		<div className="inline">
-			{config&&base&&<button className="primary" disabled={transfer.busy||!branch.trim()} onClick={()=>send("publish")}><GitPullRequest/>准备草稿 PR</button>}
-			{base&&<button className={config?"outline":"primary"} disabled={transfer.busy||!branch.trim()} onClick={()=>transfer.run({operation:"stage",claims,base,branch:branch.trim()})}><GitBranch/>预检本地分支</button>}
+			{config&&canStage&&<button className="primary" disabled={transfer.busy||!branch.trim()} onClick={()=>send("publish")}><GitPullRequest/>准备草稿 PR</button>}
+			{canStage&&<button className={config?"outline":"primary"} disabled={transfer.busy||!branch.trim()} onClick={()=>transfer.run({operation:"stage",claims,base,branch:branch.trim()})}><GitBranch/>预检本地分支</button>}
 			<button className="outline" disabled={transfer.busy} onClick={()=>transfer.run({operation:"pack",claims})}><FileArchive/>导出成果包</button>
 			{config&&<button className="outline" disabled={transfer.busy||!branch.trim()} onClick={()=>send("share")}><Send/>生成回传链接</button>}
 			{!config&&api.data.git&&<button className="link" onClick={()=>api.go("board")}>连接 GitHub</button>}
 		</div>
-		<small>{base?"预检在独立目录进行，不修改研究分支。":"接收方从相同原稿接入。若要准备 PR，请先指定主线。"}{config?" 推送前还需确认。":""}</small>
+		<small>{row.state==="survey"?"成果包可单独交接。修订综述并确认相关章节后，再准备 PR。":base?"预检在独立目录进行，不修改研究分支。":"接收方从相同原稿接入。若要准备 PR，请先指定主线。"}{config?" 推送前还需确认。":""}</small>
 		{transfer.dialog}
 	</div>
 }
@@ -96,6 +97,7 @@ function Inspect({api,row,config,base}:{api:Actions,row:Group,config?:Config,bas
 		{!!row.missing?.length&&<p className="alert">补齐目标：{row.missing.join("、")}</p>}
 		{row.return&&<PriorReview api={api} id={row.id}/>}
 		{(row.successor||alternatives.length>0)&&<p>核对后继版本：<Names api={api} ids={row.successor?[row.successor]:alternatives}/></p>}
+		{!!row.survey?.length&&<ChapterEdits api={api} items={row.survey} open={api.open}/>}
 		{row.claims?<Branch api={api} row={row} config={config} base={base}/>:null}
 		{(!row.claims||row.verification)&&<div className="flow-branch">
 			<button className="outline" onClick={()=>{api.pick(row.id);api.go("collab")}}><Send/>按需复审</button>
@@ -148,27 +150,32 @@ export function Batches({api}:{api:Actions}){
 		return ()=>{live=false}
 	},[api.root,api.data,base])
 	const groups=plan?.groups.filter(r=>!filter.trim()||(r.title+" "+r.id).toLowerCase().includes(filter.trim().toLowerCase()))||[]
-	const completed=groups.filter(r=>r.claims),pending=groups.filter(r=>!r.claims&&r.state!=="history"),history=groups.filter(r=>r.state==="history")
+	const sections=groups.filter(r=>r.state==="survey")
+	const completed=groups.filter(r=>r.claims&&r.state!=="survey"),pending=groups.filter(r=>!r.claims&&r.state!=="history"),history=groups.filter(r=>r.state==="history")
 	const branch=base??(config?"origin/"+config.base:"")
 	const clear=(s:string)=>{setBase(s);setEdit(s);setChooser(false);select("");compare(false)}
 	function list(items:Group[]){
 		return items.map(row=><div key={row.id} className={"flow-row"+(chosen===row.id?" selected":"")}>
 			<div className="flow-summary">
 				<div><Proposition id={row.id}>{row.title}</Proposition>
-					<small>{row.verification?["作者登记",row.verification.status,"Lean · "+row.verification.compilation].join(" · "):
+					<small>{row.state==="survey"?"成果已登记 · "+row.survey?.filter(i=>i.reason).length+" 节综述待处理":row.verification?["作者登记",row.verification.status,"Lean · "+row.verification.compilation].join(" · "):
 						row.claims?[row.claims.length+" 项登记",row.declarations+" 条声明",row.external?.length?"含外引公理":"已有独审记录"].join(" · "):
 						[row.local!==undefined?"Lean 已核对 "+row.local+"/"+row.listed:row.listed?row.listed+" 条目标":"",
 							row.return&&(row.state==="revise"||row.state==="supply")?(row.return.verdict==="INCOMPLETE"?"待补材料":"退修")+(row.return.count?" "+row.return.count+" 处":""):row.reason,
 							row.return&&"有审阅意见"].filter(Boolean).join(" · ")}</small></div>
 				<button className={row.claims?"outline":"action"} aria-expanded={row.id===chosen} onClick={()=>select(chosen===row.id?"":row.id)}>
-					{row.id===chosen?"收起":row.claims?"查看交付":"查看详情"}<ChevronDown/></button>
+					{row.id===chosen?"收起":row.state==="survey"?"查看章节":row.claims?"查看交付":"查看详情"}<ChevronDown/></button>
 			</div>
+			{row.state==="survey"&&completed.filter(g=>g.claims?.includes(row.id)).slice(0,1).map(g=>
+				<button key={g.id} className="link flow-joint" onClick={()=>{select(g.id);requestAnimationFrame(()=>document.querySelector(".flow-row.selected")?.scrollIntoView({block:"start"}))}}>
+					已包含在可提交的批次中 · 查看《{g.title}》
+				</button>)}
 			{row.id===chosen&&<Inspect api={api} row={row} config={config} base={branch}/>}
 		</div>)
 	}
 	return <section className="flow-batches">
 		<div className="bar flow-tools">
-			{api.data.git?<button className="action" onClick={()=>setChooser(!chooser)}><GitBranch/>{branch?"对照 "+branch:"选择主线"}<ChevronDown/></button>:<span>本地核对</span>}
+			{api.data.git?<button className="action" title={branch} onClick={()=>setChooser(!chooser)}><GitBranch/>{branch?"对照 "+(/^[a-f0-9]{40}$/i.test(branch)?branch.slice(0,9):branch):"选择主线"}<ChevronDown/></button>:<span>本地核对</span>}
 			<div className="inline">
 				{plan&&branch&&<button className="action" aria-pressed={diff} onClick={()=>compare(!diff)}><GitCompare/>{diff?"返回批次":"修订影响"}</button>}
 				<button className="action" onClick={()=>t.run({operation:"trace"})}><ClipboardList/>分析 Lean 调用</button>
@@ -189,6 +196,7 @@ export function Batches({api}:{api:Actions}){
 				{branch&&<button className="link" onClick={()=>clear("")}>查看全部成果</button>}</div>}
 			{!groups.length&&!!plan.groups.length&&<p>没有找到这份稿件。</p>}
 			{!!completed.length&&<><h3><CheckCircle2/>{branch?"可提交":"可分享"} <small>{completed.length}</small></h3>{list(completed)}</>}
+			{!!sections.length&&<><h3>先核对综述 <small>{sections.length}</small></h3>{list(sections)}</>}
 			{!!pending.length&&<><h3>待补齐 <small>{pending.length}</small></h3><p className="flow-caption">随稿附核验说明，写清核验状态、范围和 Lean 编译情况。未编译也可以提交。</p>{list(pending)}</>}
 			{!!history.length&&<details className="flow-history"><summary>历史稿件 · {history.length}</summary>{list(history)}</details>}
 		</>}

@@ -6,8 +6,8 @@ description: Develop Lean 4 proofs, check exact statements and transitive axioms
 # Lean verification
 
 During research use [proof development](references/v2-development.md) for
-library search, interface probes, trial/save and durable jobs. Test small
-lemmas directly. Warm compiler sessions are fine. No submission paperwork.
+library search and interface probes. Use `develop check` for diagnostics
+with prepared imports, `trial` and `save` for guarded edits. Warm compiler sessions are fine. No submission paperwork.
 Pin all main statements first. Return lemmas to their consumers. For
 `assemble` candidates check the actual root and every premise. Check requested
 targets with workflow `lean` (isolated batches) or `lean_develop.py verify`.

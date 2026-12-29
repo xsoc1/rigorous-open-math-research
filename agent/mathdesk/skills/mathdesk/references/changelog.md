@@ -1,5 +1,9 @@
 # MathDesk
 
+## 0.9.10
+
+Check new records before binding. Keep private reading links local and reconcile reviewed survey sections against the target branch. Use `develop check` for Lean diagnostics alone.
+
 ## 0.9.9
 
 Save a short verification note with each new result. Report optional Lean builds without sharing build products. Review later by claim and version.

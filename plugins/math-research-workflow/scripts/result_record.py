@@ -97,6 +97,9 @@ def bind(Row, Index):
 		from claim_changes import interface
 		interface(Row)
 	Parents = Row.get("needs",[])
+	All = evidence_needs(Row)
+	if(len(All)!=len(set(All))):
+		raise ValueError(Row["id"]+" · needs：请勿重复登记同一个前提")
 	if(any(P not in Index or P==Row["id"] for P in Parents)):
 		raise ValueError("无效的直接前提")
 	Seen = set()
@@ -596,9 +599,17 @@ def artifact(Name, Role="note", State="unbound", Locator=""):
 
 
 def links(Refs, Keys, Key):
-	if(not isinstance(Refs,list) or any(not isinstance(L,dict) or L.get("id") not in Keys
-		or L["id"]==Key or L.get("type") not in LINKS for L in Refs)):
-		raise ValueError("上下文关系不正确: "+Key)
+	if(not isinstance(Refs,list)):
+		raise ValueError(Key+" · links 请使用列表")
+	for I,Link in enumerate(Refs):
+		Where = f"{Key} · links[{I}]"
+		if(not isinstance(Link,dict)):
+			raise ValueError(Where+" 请使用含 type 和 id 的对象")
+		if(not isinstance(Link.get("type"),str) or Link["type"] not in LINKS):
+			Hint = "，请将 rel 改为 type" if "rel" in Link else "，可选 "+", ".join(LINKS)
+			raise ValueError(Where+".type 缺失或无效"+Hint)
+		if(not isinstance(Link.get("id"),str) or Link["id"] not in Keys or Link["id"]==Key):
+			raise ValueError(Where+".id 请指向其他已登记条目")
 	return Refs
 
 
@@ -849,28 +860,45 @@ def main():
 		if(Modular):
 			import reading_materials
 			Draft = json.loads(Old)
-			Row["files"] = Draft["files"]
+			if("research" in Draft):
+				import research_notes
+				Book = research_notes.load(Root)[1]
+				research_notes.require_shared(Root,Draft["research"])
+				Keys = reading_materials.targets(Root)
+				for Group,Items in Draft["research"].items():
+					for K in Items:
+						research_notes.validate(Root,Group,Book[Group][K],Keys)
+			Row["files"] = Draft.get("files",[])
 			reading_materials.manifest_rows(Root,"state/materials.json",8_000_000,reading_materials.SCHEMA,"items")
-			for Item in Draft.get("materials",[]):
-				reading_materials.check_file(Root,Item["path"])
-		verification_note.attach(Root,Row,local,Discover=True)
-		check(Row["files"] and all(L["type"] in LINKS and L["id"] in Index and L["id"]!=Args.bind for L in Row.get("links",[])))
-		for F in Row["files"]:
+			if(Draft.get("materials")):
+				import public_delivery
+				Links = Draft.pop("materials")
+				for Item in Links:
+					reading_materials.check_file(Root,Item["path"])
+				Hidden = public_delivery.local_only(Root,[I["path"] for I in Links])
+				for Item in Links:
+					if(Item["path"] in Hidden):
+						Materials.append({K:V for K,V in Item.items() if K!="claims"})
+					else:
+						Draft.setdefault("materials",[]).append(Item)
+		links(Row.get("links",[]),Index,Args.bind)
+		if(not Row.get("files")):
+			raise ValueError(Args.bind+" · files 请登记原件")
+		verification_note.prepare(Root,Row,local,Discover=True)
+		for I,F in enumerate(Row["files"]):
 			Item = local(Root,F["path"])
-			check(Item.is_file() and 0<Item.stat().st_size<=8_000_000)
+			if(not Item.is_file() or not 0<Item.stat().st_size<=8_000_000):
+				raise ValueError(f"{Args.bind} · files[{I}].path 缺失、为空或过大：{F['path']}")
 			Value = state.file_hash(Item)
 			check(F.setdefault("sha256",Value)==Value)
 		attach_review_sources(Root,Row)
-		if(Row.get("kind") in verification_note.DELIVERABLE):
-			verification_note.read(Row["files"],lambda F: local(Root,F["path"]).read_bytes())
 		bind(Row,Index)
 		Body = state.json_bytes(dict(Draft,**Row) if Modular else Legacy)
 		check(len(Body)<=1_000_000)
+		Info = evidence(Root,Data,Args.bind)[Args.bind]
 		if(Materials!=[]):
-			records(Data)
 			import reading_materials
 			reading_materials.merge(Root,Materials,Args.bind)
-		Info = evidence(Root,Data,Args.bind)[Args.bind]
 		state.atomic_write(Target,Body,Old)
 	if(Info.get("code")=="reported"):
 		Note = Info["verification"]
