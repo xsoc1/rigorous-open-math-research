@@ -826,7 +826,11 @@ class NoteTest(unittest.TestCase):
 		math_harness.link(self.root,[dict(path="research/survey/bounds.md",claims=["Root"],group="笔记",title="bounds",usage="context")])
 		Ready = self.flow("plan",Fields=dict(base=Main))
 		self.assertEqual(Ready["ready"],1,Ready)
-		Preview = self.flow("stage",Fields=Branch)
+		import tempfile
+		from unittest.mock import patch
+		Alias = Path(str(self.base).swapcase())
+		with patch.object(tempfile,"tempdir",str(Alias if Alias.exists() else self.base)):
+			Preview = self.flow("stage",Fields=Branch)
 		self.assertEqual(Preview["status"],"preview",Preview)
 		Out = self.base/"staged"
 		Accepted = self.flow("stage",Fields=Branch,Confirm=Preview["token"],Output=Out)

@@ -391,7 +391,9 @@ def stage(View, Keys, Repository, Branch, Output=None, Confirm=None, Account=Non
 		ensure(not Output.exists() and Output.parent.is_dir() and not Output.is_relative_to(View.root)
 			and not View.root.is_relative_to(Output),"请为交付候选选择项目之外的新目录")
 	with tempfile.TemporaryDirectory(dir=Output.parent if Output else None) as Tmp:
-		Folder = Path(Tmp)/"proposed"
+		# Windows TEMP may use an 8.3 alias. Resolve the trusted root before
+		# checking any case-sensitive, project-relative material paths.
+		Folder = Path(Tmp).resolve(strict=True)/"proposed"
 		Detail = assemble(View,Group,Folder,Branch)
 		if(Account):
 			import flow_github
