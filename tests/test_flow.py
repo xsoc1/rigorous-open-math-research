@@ -519,7 +519,10 @@ class FlowTests(unittest.TestCase):
 				Index = {"A":R,"P":Part}
 				View = SimpleNamespace(root=self.Root,reported=set(),tree={},rows=Index,raw=Index,before={},
 					closure=lambda Keys,Parts,*,SourcesOnly,Publish:["A","P"])
-				self.assertEqual(materials.sources(View,["A"])["paths"],["A.lean","H.lean","P.lean"])
+				Overlay = materials.sources(View,["A"])
+				self.assertEqual(Overlay["paths"],["A.lean","H.lean","P.lean"])
+				self.assertEqual(Overlay["supportFiles"],["H.lean"])
+				self.assertEqual([(i["level"],i["file"]) for i in Overlay["sourceDetails"]],[("self","A.lean"),("direct","P.lean")])
 				self.assertEqual(records.pinned_files(Index,["A"],lambda N:(self.Root/N).read_bytes()),
 					{F["path"]:F["sha256"] for F in (A,P,H)})
 				import claim_changes
@@ -780,6 +783,523 @@ class NoteTest(unittest.TestCase):
 				"# 核验说明\n\n核验状态：未外部复核\n\n核验范围：仅作者自查，未作独立复审。\n\nLean 编译："+Compile+"\n",encoding="utf8")
 		return subprocess.run([sys.executable,"-I","-B","-X","utf8",str(SOURCE/"cli/mathdesk.py"),"result",str(self.root),
 			"--bind","Root"],capture_output=True,cwd=SOURCE)
+
+	def test_borrowed_routes_need_original_scope_and_retain_provenance(self):
+		self.assertEqual(self.manuscript("无源码").returncode,0)
+		self.git("remote","add","origin","https://github.com/team/research.git")
+		Old = self.folder/"claim.json"
+		Row = json.loads(Old.read_bytes())
+		Row["route"] = dict(goal="Question",conditions=["Limit"],test="Boundary")
+		Row["links"] = [dict(type="question",id="Question"),dict(type="related",id="Limit"),dict(type="related",id="Background")]
+		Old.write_bytes(records.state.json_bytes(Row))
+		for K in ("Limit","Question","Background"):
+			Pathname = self.folder.parent/K/"claim.json"
+			Pathname.parent.mkdir()
+			Pathname.write_bytes(records.state.json_bytes(dict(id=K,title=K,kind="question",text="All parameters")))
+		Zip = self.base/"scoped.zip"
+		self.assertEqual(self.flow("pack",Output=Zip)["status"],"saved")
+		shutil.copytree(self.root/"research/results",self.dest/"research/results",dirs_exist_ok=True)
+		File = self.dest/"research/results/Root/claim.json"
+		View = flow.view(self.dest)
+		History = [dict(L,version=records.signature(View.raw[L["id"]])) for L in Row["links"]]
+		Borrow = dict(repository="team/research",id="Root",version=Row["binding"]["content"],parents={},context=[])
+		Saved = dict(Row,borrowed=Borrow,links=[])
+		File.write_bytes(records.state.json_bytes(Saved))
+		self.assertIn("重新打包",self.flow("pack",Root=self.dest)["error"])
+		Pins = flow.execute(self.dest,dict(schema=flow.SCHEMA,operation="pins"),Source=self.root)
+		self.assertEqual(Pins["items"][0]["status"],"hold")
+		Borrow["context"] = History
+		File.write_bytes(records.state.json_bytes(Saved))
+		Preview = self.flow("receive",Root=self.dest,Source=Zip)
+		self.assertEqual(Preview.get("pinnedRoutes"),["Root"],Preview)
+		Apply = self.flow("receive",Root=self.dest,Source=Zip,Confirm=Preview["token"])
+		self.assertEqual(Apply["status"],"applied",Apply)
+		Item = json.loads(File.read_bytes())
+		self.assertEqual(Item.pop("route_context").keys(),{"Limit","Question"})
+		self.assertEqual(Item,Saved)
+		self.assertEqual(self.flow("receive",Root=self.dest,Source=Zip)["status"],"unchanged")
+		self.git("add","research")
+		self.git("commit","-qm","original")
+		File = self.folder.parent/"Limit/claim.json"
+		File.write_bytes(records.state.json_bytes(dict(json.loads(File.read_bytes()),text="Only one")))
+		self.sibling("New")
+		Stage = flow.execute(self.root,dict(schema=flow.SCHEMA,operation="stage",base="HEAD",branch="test/reuse",claims=["Root","New"]))
+		self.assertEqual(Stage["status"],"blocked")
+		self.assertIn("Limit",Stage["error"])
+
+	def test_repair_missing_borrowed_scope_in_workspace_only_from_same_version(self):
+		self.assertEqual(self.manuscript("无源码").returncode,0)
+		self.git("remote","add","origin","https://github.com/team/source.git")
+		File = self.folder/"claim.json"
+		Row = json.loads(File.read_bytes())
+		Row["route"] = dict(goal="Goal",conditions=["Limit"],test="Boundary")
+		File.write_bytes(records.state.json_bytes(Row))
+		for K in ("Goal","Limit"):
+			Pathname = self.folder.parent/K/"claim.json"
+			Pathname.parent.mkdir()
+			Pathname.write_bytes(records.state.json_bytes(dict(id=K,title=K,kind="question",text="All parameters")))
+		Zip = self.base/"scoped.zip"
+		self.assertEqual(self.flow("pack",Output=Zip)["status"],"saved")
+		shutil.copytree(self.root/"research/results",self.dest/"research/results",dirs_exist_ok=True)
+		Saved = self.dest/"research/results/Root/claim.json"
+		Borrow = dict(repository="team/source",id="Root",version=Row["binding"]["content"],parents={},context=[])
+		Saved.write_bytes(records.state.json_bytes(dict(Row,borrowed=Borrow)))
+		(self.base/"workspace.json").write_bytes(records.state.json_bytes(dict(projects=[str(self.root),str(self.dest)])))
+		self.assertIn("重新打包",self.flow("pack",Root=self.dest,Cache=self.base)["error"])
+		def receive(**Options):
+			return self.flow("receive",Root=self.dest,Source=Zip,Cache=self.base,**Options)
+		Original = Pathname.read_bytes()
+		Pathname.write_bytes(records.state.json_bytes(dict(json.loads(Original),text="Narrower domain")))
+		self.assertIn("Limit",receive()["error"])
+		Pathname.write_bytes(Original)
+		Preview = receive()
+		self.assertEqual(Preview.get("pinnedRoutes"),["Root"],Preview)
+		Paper = self.folder/"proof.md"
+		Content = Paper.read_bytes()
+		Paper.write_bytes(b"Different")
+		self.assertEqual(receive(Confirm=Preview["token"])["status"],"blocked")
+		self.assertNotIn("route_context",json.loads(Saved.read_bytes()))
+		Paper.write_bytes(Content)
+		self.assertEqual(receive(Confirm=Preview["token"])["status"],"applied")
+		self.assertEqual(receive()["status"],"unchanged")
+		self.assertEqual(json.loads(Saved.read_bytes())["borrowed"],Borrow)
+
+	def test_local_route_recovery_checks_condition_file_and_reading_history(self):
+		self.assertEqual(self.manuscript("无源码").returncode,0)
+		self.sibling("Limit")
+		for Key in ("Goal","Background"):
+			Dir = self.folder.parent/Key
+			Dir.mkdir()
+			(Dir/"claim.json").write_bytes(records.state.json_bytes(dict(id=Key,title=Key,text=Key,kind="question")))
+		Claim = self.folder/"claim.json"
+		Row = json.loads(Claim.read_bytes())
+		Row["route"] = dict(goal="Goal",conditions=["Limit"],test="All parameters")
+		Row["links"] = [dict(type="related",id="Background")]
+		Claim.write_bytes(records.state.json_bytes(Row))
+		Package = self.base/"local.zip"
+		self.assertEqual(self.flow("pack",Output=Package)["status"],"saved")
+		for K in ("Limit","Goal","Background"):
+			shutil.copytree(self.folder.parent/K,self.dest/"research/results"/K)
+		Pick = self.flow("borrow",Root=self.dest,Source=self.root)
+		self.assertEqual(Pick["status"],"preview",Pick)
+		self.assertEqual(self.flow("borrow",Root=self.dest,Source=self.root,Confirm=Pick["token"])["status"],"applied")
+		Local = self.dest/"research/results/Root/claim.json"
+		Old = json.loads(Local.read_bytes())
+		del Old["route_context"]
+		self.assertTrue(Old["borrowed"]["repository"].startswith("local:"))
+		self.assertEqual(Old["borrowed"]["context"][0]["id"],"Background")
+		Local.write_bytes(records.state.json_bytes(Old))
+		def receive(**Options):
+			return self.flow("receive",Root=self.dest,Source=Package,Cache=self.base,**Options)
+		self.assertEqual(receive()["status"],"blocked")
+		(self.base/"workspace.json").write_bytes(records.state.json_bytes(dict(projects=[str(self.root),str(self.dest)])))
+		Preview = receive()
+		self.assertEqual(Preview["status"],"preview",Preview)
+		Proof = self.folder.parent/"Limit/proof.md"
+		Raw = Proof.read_bytes()
+		Proof.write_bytes(b"different original")
+		self.assertIn("Limit",receive(Confirm=Preview["token"])["error"])
+		self.assertEqual(json.loads(Local.read_bytes()),Old)
+		Proof.write_bytes(Raw)
+		self.assertEqual(receive(Confirm=Preview["token"])["status"],"applied")
+		New = json.loads(Local.read_bytes())
+		self.assertEqual(set(New.pop("route_context")),{"Goal","Limit"})
+		self.assertEqual(New,Old)
+		self.assertEqual(receive()["status"],"unchanged")
+
+	def test_shared_existing_symbols_and_a_source_only_reading_edge(self):
+		import research_notes as notes
+		Page = self.root/notes.PAPER
+		Page.parent.mkdir()
+		Page.write_text("# Survey\n## Shared\nInitial.\n## Further\nInitial.\n")
+		notes.apply(self.root,dict(sync="*"))
+		self.git("add","docs","state")
+		self.git("commit","-qm","survey")
+		self.assertEqual(self.manuscript("无源码").returncode,0)
+		self.sibling("Other")
+		Claim = self.folder/"claim.json"
+		Row = json.loads(Claim.read_bytes())
+		Row["links"] = [dict(type="source",id="Other")]
+		Row["research"] = dict(symbols={"x":dict(name="x",meaning="real")})
+		Claim.write_bytes(records.state.json_bytes(Row))
+		Plan = self.flow("plan",Fields=dict(base="HEAD"))
+		self.assertEqual(Plan["joint"][0]["claims"],["Other","Root"])
+		Page.write_text("# Survey\n## Shared\n[x](#sym-x) [A](#claim-Root)\n## Further\n[x](#sym-x)\n\n[B](#claim-Other)\n")
+		notes.apply(self.root,dict(sync=["Shared","Further"]))
+		Args = dict(schema=flow.SCHEMA,operation="stage",claims=["Other","Root"],base="HEAD",branch="test/scope")
+		Preview = flow.execute(self.root,Args)
+		self.assertEqual(Preview["status"],"preview",Preview)
+		Copy = self.base/"stage"
+		self.assertEqual(flow.execute(self.root,Args,Confirm=Preview["token"],Output=Copy)["status"],"staged")
+		Out = self.base/"other.zip"
+		Sent = flow.execute(Copy,dict(schema=flow.SCHEMA,operation="pack",claims=["Other"]),Output=Out)
+		self.assertEqual(Sent["status"],"saved",Sent)
+		with ZipFile(Out) as Z:
+			self.assertIn("x",json.loads(Z.read("manifest.json"))["records"]["Other"]["research"]["symbols"])
+
+	def test_marker_and_interrupted_registration_recovery(self):
+		from unittest.mock import patch
+		import project_modules as modules
+		state = records.state
+		Marker = {modules.MARKER:state.json_bytes(dict(schema="mathdesk/modules-v1",
+			question=dict(id="Q1",kind="question",text="Goal",title="Goal")))}
+		with self.assertRaisesRegex(ValueError,"编号已存在"):
+			modules.require_new_key(self.root,"q1",["Old"],Marker,True)
+		if((self.folder.parent/"root").exists()):
+			with self.assertRaisesRegex(ValueError,"Root"):
+				modules.require_new_key(self.root,"root",[],Marker,True)
+		Real = Path.unlink
+		Target = self.folder/"member.md"
+		Attempts = []
+		def busy(P,*Args,**Kw):
+			if(P==Target):
+				Attempts.append(P)
+				if(len(Attempts)==1):
+					raise PermissionError("busy")
+			return Real(P,*Args,**Kw)
+		with patch.object(Path,"unlink",busy),self.assertRaisesRegex(ValueError,"abort"):
+			with state.registration([(Target,b"new",None)]):
+				raise ValueError("abort")
+		self.assertFalse(Target.exists())
+		self.assertEqual(len(Attempts),2)
+
+	def test_route_pins_are_retained_on_repeat_and_legacy_scope_is_not_guessed(self):
+		self.assertEqual(self.manuscript("无源码").returncode,0)
+		P = self.folder/"claim.json"
+		Claim = json.loads(P.read_bytes())
+		Claim["route"] = dict(goal="Goal",conditions=["Only"],test="Check endpoints")
+		P.write_bytes(records.state.json_bytes(Claim))
+		for Key in ("Goal","Only"):
+			Folder = self.folder.parent/Key
+			Folder.mkdir()
+			(Folder/"claim.json").write_bytes(records.state.json_bytes(dict(id=Key,title=Key,text=Key,kind="question",files=[])))
+		self.git("add","research")
+		self.git("commit","-qm","old route")
+		Packet = self.base/"scope.zip"
+		self.assertEqual(self.flow("pack",Output=Packet)["status"],"saved")
+		Legacy = self.base/"legacy"
+		Index = Legacy/"state/claims.json"
+		Index.parent.mkdir(parents=True)
+		Index.write_bytes(records.state.json_bytes(records.catalog(self.root)))
+		for F in Claim["files"]:
+			Dest = Legacy/F["path"]
+			Dest.parent.mkdir(parents=True,exist_ok=True)
+			shutil.copyfile(self.root/F["path"],Dest)
+		for Root in (self.root,Legacy):
+			View = self.flow("receive",Root=Root,Source=Packet)
+			self.assertEqual(View.get("pinnedRoutes"),["Root"],View)
+			self.assertEqual(View["added"],[])
+			self.assertEqual(self.flow("receive",Root=Root,Source=Packet,Confirm=View["token"])["status"],"applied")
+			Current = next(R for R in records.catalog(Root)["claims"] if R["id"]=="Root")
+			self.assertEqual(Current["binding"],Claim["binding"])
+			self.assertEqual(set(Current["route_context"]),{"Goal","Only"})
+			self.assertEqual(self.flow("receive",Root=Root,Source=Packet)["status"],"unchanged")
+		Before = "HEAD"
+		P.write_bytes(records.state.json_bytes(Claim))
+		Local = self.folder.parent/"Only/claim.json"
+		Local.write_bytes(records.state.json_bytes(dict(json.loads(Local.read_bytes()),text="Another")))
+		self.assertFalse(research_check.check(self.root,Before)["ok"])
+		# The original project must not be replaced by whatever a second borrower reads.
+		Prior = dict(id="Root",version=Claim["binding"]["content"],parents={})
+		P.write_bytes(records.state.json_bytes(dict(Claim,borrowed=dict(Prior,repository="org/repo",context=[],
+			upstream=dict(Prior,repository="original/repo",context=[dict(id="Only",version="f"*64)])))))
+		self.assertIn("Only",self.flow("pack")["error"])
+		Old = dict(Claim,links=[dict(id="Only",type="related")])
+		Condition = dict(id="Only",kind="result",text="same",needs=["P"],binding=dict(version=2,parents={"P":"a"*64}))
+		from types import SimpleNamespace
+		Target = SimpleNamespace(root=self.root,raw={"Goal":dict(id="Goal",kind="question",text="G"),"Only":Condition})
+		Pins = {K:records.signature(Row) for K,Row in Target.raw.items()}
+		with self.assertRaisesRegex(ValueError,"前提"):
+			exchange.resolve_context(Target,dict(repository="",records={"Root":Old},context=Pins))
+
+	def test_anchor_and_chapter_dependencies_are_checked_before_staging(self):
+		import research_notes as notes
+		Page = self.root/notes.PAPER
+		Page.parent.mkdir()
+		Page.write_bytes(b"# Study\n\n## Bound\nOld.\n")
+		Book = self.root/"manual.md"
+		Book.write_text("Main")
+		notes.apply(self.root,dict(sync="*"))
+		self.git("add","docs","state","manual.md")
+		self.git("commit","-qm","intro")
+		self.assertEqual(self.manuscript("无源码").returncode,0)
+		self.sibling("Other")
+		Ref = dict(title="Source",path="refs/study.pdf",url="https://example.org/article",claims=["Other"],depends=["Other"],status="used",locator="p.4",version="v1",impact="bounds")
+		(self.root/"refs").mkdir()
+		(self.root/"refs/study.pdf").write_bytes(b"Source")
+		Page.write_bytes(b"# Study\n\n## Bound\n[Root](#claim-Root) [Ref](#ref-book) [Guide](../manual.md)\n")
+		notes.apply(self.root,dict(sync=["Bound"],sources=dict(book=Ref)))
+		Book.write_text("Edited")
+		Fields = dict(base="HEAD",branch="test/anchor")
+		Plan = self.flow("plan",Fields=dict(base="HEAD"))
+		Root = next(g for g in Plan["groups"] if g["id"]=="Root")
+		self.assertEqual({x["kind"] for x in Root["references"]},{"joint","sync"})
+		self.assertFalse(Plan["joint"])
+		Book.write_text("Main")
+		Other = self.flow("plan",Fields=dict(base="HEAD"))
+		self.assertEqual(Other["joint"][0]["appendix"][0]["owners"],["Other"])
+		Claim = self.folder/"claim.json"
+		Raw = json.loads(Claim.read_bytes())
+		def proof(Text):
+			(self.folder/"proof.md").write_bytes(Text)
+			Item = dict(Raw)
+			Item.pop("binding")
+			Item["files"][0]["sha256"] = records.state.digest(Text)
+			records.bind(Item,{})
+			Claim.write_bytes(records.state.json_bytes(Item))
+		proof(b"[source](../../../refs/study.pdf)\n")
+		notes.apply(self.root,dict(sync=["Bound"]))
+		Both = dict(Fields,claims=["Root","Other"])
+		self.assertEqual(flow.execute(self.root,dict(schema=flow.SCHEMA,operation="stage",**Both))["status"],"preview")
+		proof(b"x"*2_100_000+b"\n[symbol](#sym-absent)")
+		notes.apply(self.root,dict(sync=["Bound"]))
+		self.assertIn("sym-absent",str(self.flow("plan",Fields=dict(base="HEAD"))))
+		Stop = flow.execute(self.root,dict(schema=flow.SCHEMA,operation="stage",**Both))
+		self.assertEqual(Stop["status"],"blocked")
+		self.assertIn("sym-absent",Stop["error"])
+
+	def test_new_note_and_materials_rollback_together(self):
+		from unittest.mock import patch
+		import reading_materials as reading
+		state = records.state
+		Proof = self.folder/"proof.md"
+		Proof.write_bytes(b"Proof")
+		Raw = dict(kind="result",id="Root",title="Title",text="Claim",files=[dict(role="proof",path=Proof.relative_to(self.root).as_posix())])
+		Note = self.folder/"verification.md"
+		Fields = dict(status="self",scope="boundary",build="none")
+		with patch("os.fsync",side_effect=OSError("disk full")),self.assertRaises(OSError):
+			with verification_note.author_note(self.root,Raw,Fields):
+				self.fail("the failed note must not be visible")
+		self.assertFalse(Note.exists())
+		self.assertEqual(list(self.folder.iterdir()),[Proof])
+		Item = self.root/"research/work/local/ref.md"
+		Item.parent.mkdir(parents=True)
+		Item.write_bytes(b"Local")
+		Row = dict(Raw,write_note=Fields,materials=[dict(path="research/work/local/ref.md",title="Draft",group="笔记",usage="details")])
+		Real = state.atomic_write
+		def interrupt(Pathname,*Args,**Kw):
+			if(Pathname.name=="claim.json"):
+				self.assertTrue((self.root/reading.PRIVATE).is_file())
+				raise OSError("final write refused")
+			return Real(Pathname,*Args,**Kw)
+		with patch.object(sys,"argv",["result",str(self.root),"--bind","Root","--input","-"]),patch.object(records,"candidate",return_value=Row),patch.object(state,"atomic_write",side_effect=interrupt):
+			with self.assertRaisesRegex(OSError,"final write refused"):
+				records.main()
+		for P in (Note,self.root/reading.PRIVATE,self.folder/"claim.json"):
+			self.assertFalse(P.exists())
+
+	def test_route_endpoints_are_checked_before_exchange_and_are_not_premises(self):
+		def question(Folder,K,Text):
+			P = Folder/"research/results"/K/"claim.json"
+			P.parent.mkdir(exist_ok=True)
+			P.write_bytes(records.state.json_bytes(dict(id=K,title=K,text=Text,kind="question",needs=[],files=[])))
+		for K in ("Goal","Condition","Example"):
+			question(self.root,K,"All parameters")
+			question(self.dest,K,"All parameters")
+		self.assertEqual(self.manuscript("无源码").returncode,0)
+		File = self.folder/"claim.json"
+		Old = json.loads(File.read_bytes())
+		Route = dict(goal="Goal",conditions=["Condition"],example="Example")
+		# A project made by the previous release has no route pins or redundant links.
+		File.write_bytes(records.state.json_bytes(dict(Old,route=Route)))
+		Packet = self.base/"route.zip"
+		self.assertEqual(self.flow("pack",Output=Packet)["status"],"saved")
+		Manifest,Blobs = exchange.unpack(Packet.read_bytes())
+		self.assertEqual(set(Manifest["context"]),{"Goal","Condition","Example"})
+		self.assertEqual(Manifest["records"]["Root"]["route_context"]["Goal"]["text"],"All parameters")
+		self.assertEqual(Manifest["records"]["Root"]["needs"],[])
+		self.assertNotIn("route_context",json.loads(File.read_bytes()))
+		Wrong = dict(Manifest,context={})
+		with self.assertRaisesRegex(ValueError,"Goal"):
+			exchange.check_inventory(Wrong,Blobs)
+		Good = self.flow("receive",Root=self.dest,Source=Packet)
+		self.assertEqual(Good["status"],"preview",Good)
+		self.assertEqual(len(Good["routeContext"]),3)
+		for K in ("Goal","Condition","Example"):
+			question(self.dest,K,"Only one parameter")
+			Stop = self.flow("receive",Root=self.dest,Source=Packet,Confirm=Good["token"])
+			self.assertEqual(Stop["status"],"blocked")
+			self.assertIn(K,Stop["error"])
+			self.assertNotIn("token",Stop)
+			Diff = Stop["routeDifference"]
+			self.assertEqual((Diff["id"],Diff["current"],Diff["incoming"]),(K,"Only one parameter","All parameters"))
+			Borrow = self.flow("borrow",Root=self.dest,Source=self.root)
+			self.assertEqual(Borrow["routeDifference"],Diff)
+			self.assertFalse((self.dest/"research/results/Root/claim.json").exists())
+			question(self.dest,K,"All parameters")
+		self.assertEqual(self.flow("receive",Root=self.dest,Source=Packet,Confirm=Good["token"])["status"],"applied")
+		self.assertEqual(self.flow("receive",Root=self.dest,Source=Packet)["status"],"unchanged")
+		Saved = json.loads((self.dest/"research/results/Root/claim.json").read_bytes())
+		self.assertNotIn("text",Saved["route_context"]["Goal"])
+		question(self.dest,"Condition","Only one parameter")
+		Check = research_check.check(self.dest)
+		self.assertFalse(Check["ok"])
+		self.assertIn("Condition",str(Check["checks"]))
+
+	def test_plan_names_missing_or_changed_route_instead_of_treating_it_as_history(self):
+		self.assertEqual(self.manuscript("无源码").returncode,0)
+		for K in ("Goal","Condition"):
+			Dir = self.folder.parent/K
+			Dir.mkdir()
+			(Dir/"claim.json").write_bytes(records.state.json_bytes(dict(id=K,title=K,text="every x",kind="question")))
+		File = self.folder/"claim.json"
+		Row = json.loads(File.read_bytes())
+		Row["route"] = dict(goal="Goal",conditions=["Condition"],test="identity")
+		File.write_bytes(records.state.json_bytes(Row))
+		def check(Name):
+			Out = self.flow("plan",Fields=dict(base="HEAD"))
+			self.assertFalse(Out["ready"])
+			self.assertIn(Name,Out["groups"][0]["reason"])
+			Bad = self.flow("stage",Fields=dict(base="HEAD",branch="test/missing"))
+			self.assertIn(Name,Bad["error"])
+		check("Goal")
+		self.git("add","research/results/Goal","research/results/Condition")
+		self.git("commit","-qm","shared question")
+		self.assertEqual(self.flow("plan",Fields=dict(base="HEAD"))["ready"],1)
+		File = self.folder.parent/"Condition/claim.json"
+		File.write_bytes(records.state.json_bytes(dict(json.loads(File.read_bytes()),text="some x")))
+		check("Condition")
+
+	def sibling(self, Key, Needs=()):
+		Other = self.folder.parent/Key
+		Other.mkdir()
+		Original = json.loads((self.folder/"claim.json").read_bytes())
+		Row = dict(Original,id=Key,title=Key,text=Key,needs=list(Needs),files=[dict(F) for F in Original["files"]])
+		for Field in ("binding","route","route_context","links"):
+			Row.pop(Field,None)
+		for F in Row["files"]:
+			Source = self.root/F["path"]
+			F["path"] = F["path"].replace("/Root/","/"+Key+"/")
+			shutil.copyfile(Source,self.root/F["path"])
+		records.bind(Row,{"Root":Original})
+		(Other/"claim.json").write_bytes(records.state.json_bytes(Row))
+
+	def test_appendix_placement_follows_claims_and_survives_standalone_transfer(self):
+		import research_notes as notes
+		Intro = self.root/notes.PAPER
+		Intro.parent.mkdir()
+		Intro.write_bytes(b"# Study\n")
+		notes.apply(self.root,dict(sync="*"))
+		self.git("add","docs","state")
+		self.git("commit","-qm","study")
+		self.assertEqual(self.manuscript("无源码").returncode,0)
+		self.sibling("Other")
+		Chapter = self.root/"research/survey/bounds.md"
+		Chapter.parent.mkdir()
+		Chapter.write_text("## Bounds\n[X](#sym-x) [Root](#claim-Root)\n\n"
+			"[Y](#sym-y) [Other](#claim-Other) [source](#ref-article)\n\n"
+			"[both](#sym-z) [root](#claim-Root) [other](#claim-Other)\n",encoding="utf8")
+		notes.apply(self.root,dict(sync=["Bounds"],symbols={K:dict(name=K,meaning=K) for K in "xyz"},
+			sources=dict(article=dict(title="Article",claims=["Root"],depends=["Root"],url="https://example.org",
+				status="used",locator="1",version="v1",impact="bounds"))))
+		Plan = flow.execute(self.root,dict(schema=flow.SCHEMA,operation="plan",base="HEAD"))
+		Picks = {I["key"]:I["owners"] for I in Plan["joint"][0]["appendix"]}
+		self.assertEqual(Picks,{"sym-x":["Root"],"sym-y":["Other"],"sym-z":["Other","Root"],"ref-article":["Root"]})
+		Request = dict(schema=flow.SCHEMA,operation="stage",claims=["Other","Root"],branch="test/two",base="HEAD")
+		for Owners in ({"sym-z":[]},{"ref-article":["Other"]},{"sym-z":["Wrong"]},{"sym-no":["Other"]}):
+			self.assertEqual(flow.execute(self.root,dict(Request,owners=Owners))["status"],"blocked")
+		Preview = flow.execute(self.root,Request)
+		self.assertEqual(Preview["status"],"preview",Preview)
+		Dest = self.base/"combined"
+		Changed = flow.execute(self.root,dict(Request,owners={"sym-z":["Root"]}),Confirm=Preview["token"],Output=Dest)
+		self.assertEqual(Changed["status"],"blocked")
+		self.assertFalse(Dest.exists())
+		self.assertEqual(flow.execute(self.root,Request,Confirm=Preview["token"],Output=Dest)["status"],"staged")
+		for Key,Terms in (("Root",{"x","z"}),("Other",{"y","z"})):
+			Out = self.base/(Key+".zip")
+			Sent = flow.execute(Dest,dict(schema=flow.SCHEMA,operation="pack",claims=[Key]),Output=Out)
+			self.assertEqual(Sent["status"],"saved",Sent)
+			with ZipFile(Out) as Z:
+				Extra = json.loads(Z.read("manifest.json"))["records"][Key]["research"]
+			self.assertEqual(set(Extra["symbols"]),Terms)
+			self.assertEqual("sources" in Extra,Key=="Root")
+
+	def test_registered_source_details_show_paths_without_pruning_the_closure(self):
+		self.assertEqual(self.manuscript("编译通过",True).returncode,0)
+		self.sibling("Middle",["Root"])
+		self.sibling("Top")
+		File = self.folder.parent/"Top/claim.json"
+		Top = json.loads(File.read_bytes())
+		Top.pop("binding")
+		Top["needs"] = ["Middle"]
+		Index = {R["id"]:R for R in records.catalog(self.root)["claims"]}
+		records.bind(Top,Index)
+		File.write_bytes(records.state.json_bytes(Top))
+		[Item] = flow.execute(self.root,dict(schema=flow.SCHEMA,operation="assets",claims=["Top"]))["items"]
+		self.assertEqual([I["level"] for I in Item["sourceDetails"]],["self","direct","indirect"])
+		self.assertEqual([I["id"] for I in Item["sourceDetails"][-1]["chain"]],["Top","Middle","Root"])
+
+	def test_reading_links_block_only_the_wrong_selection(self):
+		File = self.root/"docs/manual.md"
+		File.parent.mkdir()
+		File.write_bytes(b"Instructions\n")
+		self.git("add","docs")
+		self.git("commit","-qm","manual")
+		self.assertEqual(self.manuscript("无源码").returncode,0)
+		Parent = self.folder
+		self.sibling("Other")
+		Doc = Parent/"verification.md"
+		with Doc.open("a",encoding="utf8") as F:
+			F.write("\n[Other](../Other/proof.md)\n[Manual](../../../docs/manual.md)\n`[not a link](missing.md)`\n")
+		Record = Parent/"claim.json"
+		Row = json.loads(Record.read_bytes())
+		Row.pop("binding")
+		for F in Row["files"]:
+			if(F["path"].endswith("verification.md")):
+				F["sha256"] = records.state.file_hash(Doc)
+		records.bind(Row,{})
+		Record.write_bytes(records.state.json_bytes(Row))
+		Plan = dict(schema=flow.SCHEMA,operation="plan",base="HEAD")
+		File.write_bytes(b"Different\n")
+		Mismatch = flow.execute(self.root,Plan)
+		Root = next(R for R in Mismatch["groups"] if R["id"]=="Root")
+		self.assertEqual({R["kind"] for R in Root["references"]},{"joint","sync"})
+		self.assertTrue(all(R["line"]>0 for R in Root["references"]))
+		self.assertFalse(Mismatch["joint"])
+		self.assertEqual(Mismatch["ready"],1)
+		File.write_bytes(b"Instructions\n")
+		Good = flow.execute(self.root,Plan)
+		Root = next(R for R in Good["groups"] if R["id"]=="Root")
+		self.assertEqual(Root["includedIn"],["Other","Root"])
+		self.assertEqual(Good["joint"][0]["claims"],["Other","Root"])
+		self.assertFalse(Row["needs"])
+
+	def test_sibling_sources_are_not_direct_proof_premises(self):
+		Rows = {"A":dict(id="A",paper_needs={"B":"ref"}),"B":dict(id="B",needs=["C"]),"C":dict(id="C")}
+		Trace = assets.source_details(Rows,["A"],[("C","C.lean"),("B","B.lean")])
+		self.assertEqual([R["level"] for R in Trace],["paper","paper"])
+
+	def test_scoped_template_and_single_choice_note_do_not_replace_existing_files(self):
+		for P in [self.root,self.dest]:
+			if(P==self.dest):
+				(P/"research/modules.json").unlink()
+			(P/"state").mkdir()
+			(P/"state/claims.json").write_bytes(records.state.json_bytes({"schema":"mathdesk/claims-v1","claims":[
+				dict(id="Goal",kind="question",title="Goal",text="Why?")]}))
+			Args = [sys.executable,"-I","-B","-X","utf8",str(SOURCE/"cli/mathdesk.py"),"result",str(P)]
+			Row = json.loads(subprocess.check_output(Args+["--template","Root","--question","Goal"]))
+			self.assertEqual(Row["links"],[dict(type="question",id="Goal")])
+			Proof = P/Row["files"][0]["path"]
+			Proof.parent.mkdir(exist_ok=True,parents=True)
+			Proof.write_text("Proof")
+			Note = Proof.parent/"verification.md"
+			Row.update(title="Root",text="Statement",write_note=dict(status="self",scope="lemma",build="none"))
+			def bind(Claim):
+				return subprocess.run(Args+["--bind","Root","--input","-"],input=json.dumps(Claim).encode(),capture_output=True)
+			for Test in [dict(Row,needs=["Missing"]),dict(Row,write_note=dict(Row["write_note"],build="passed")),
+				dict(Row,write_note=dict(Row["write_note"],build="无源码/未编译"))]:
+				self.assertNotEqual(bind(Test).returncode,0)
+				self.assertFalse(Note.exists())
+			Note.write_bytes(b"Author's note")
+			self.assertNotEqual(bind(Row).returncode,0)
+			self.assertEqual(Note.read_bytes(),b"Author's note")
+			Note.unlink()
+			Ok = bind(Row)
+			self.assertEqual(Ok.returncode,0,Ok.stderr)
+			self.assertIn("Lean 编译：无源码",Note.read_text(encoding="utf8"))
+			Bound = next(C for C in records.catalog(P)["claims"] if C["id"]=="Root")
+			self.assertNotIn("write_note",Bound)
+			self.assertEqual(records.evidence(P,records.catalog(P),"Root")["Root"]["code"],"reported")
 
 	def test_appendix_relocation_and_missing_entries_do_not_rebind_the_proof(self):
 		import research_notes as notes
@@ -1357,13 +1877,15 @@ class NoteTest(unittest.TestCase):
 		import research_notes as notes
 		Page = self.root/notes.PAPER
 		Page.parent.mkdir()
-		Page.write_bytes(b"# Survey\n## Target\n[Q](#claim-Goal)\n")
+		Page.write_bytes(b"# Survey\n## Target\n[Q](#claim-Goal) [Guide](../manual.md)\n")
+		Manual = self.root/"manual.md"
+		Manual.write_bytes(b"Original guide\n")
 		Goal = dict(id="Goal",title="Question",text="Positive?",kind="question",files=[])
 		Target = self.folder.parent/"Goal/claim.json"
 		Target.parent.mkdir()
 		Target.write_bytes(json.dumps(Goal).encode())
 		notes.apply(self.root,dict(sync="*"))
-		self.git("add","state","research","docs")
+		self.git("add","state","research","docs","manual.md")
 		self.git("commit","-qm","base")
 		self.assertEqual(self.manuscript("无源码").returncode,0)
 		Draft = json.loads((self.folder/"claim.json").read_bytes())
@@ -1383,6 +1905,19 @@ class NoteTest(unittest.TestCase):
 		self.assertEqual([G["state"] for G in Plan["groups"]],["survey","survey"])
 		Stage = dict(schema=flow.SCHEMA,operation="stage",base="HEAD",branch="test/two",claims=["Root","Second"])
 		self.assertEqual(flow.execute(self.root,Stage)["status"],"preview")
+		Manual.write_bytes(b"Changed guide\n")
+		Blocked = self.flow("plan",Fields=dict(base="HEAD"))
+		self.assertEqual(Blocked["ready"],0)
+		self.assertIn("manual.md",Blocked["jointIssues"][0]["reason"])
+		self.assertIn("manual.md",flow.execute(self.root,Stage)["error"])
+		Article = self.folder/"claim.json"
+		Metadata = json.loads(Article.read_bytes())
+		Metadata["materials"] = [dict(path="manual.md",title="Guide",group="笔记",usage="context")]
+		Article.write_bytes(records.state.json_bytes(Metadata))
+		Reading = self.flow("plan",Fields=dict(base="HEAD"))
+		self.assertEqual(Reading["ready"],0)
+		self.assertIn("manual.md",Reading["jointIssues"][0]["reason"])
+		Manual.write_bytes(b"Original guide\n")
 		Target.write_bytes(json.dumps(dict(Goal,text="Nonnegative?")).encode())
 		self.assertIn("反例针对的陈述",flow.execute(self.root,Stage)["error"])
 

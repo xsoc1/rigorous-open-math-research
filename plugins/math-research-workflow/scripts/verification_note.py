@@ -1,5 +1,6 @@
 """An author's statement of checks, separate from any independent review receipt."""
 from pathlib import PurePosixPath
+from contextlib import contextmanager
 import re
 
 DELIVERABLE = {"lemma","result","counterexample","method"}
@@ -36,6 +37,45 @@ def require_kind(Row, *, Historical=False, Previous=None):
 		return
 	if(Row.get("formal") or any(F["role"]=="proof" or identifies(F) for F in Row["files"])):
 		raise ValueError(f"{Row['id']} · kind={Kind!r}：带证明的成果请用 result、lemma、counterexample 或 method")
+
+
+@contextmanager
+def author_note(Root, Row, Fields):
+	"""Only an explicit author request creates a new adjacent note. Never replace a manuscript."""
+	if(Fields is None):
+		yield
+		return
+	from reading_materials import reader_path
+	import research_state as state
+	if(not isinstance(Fields,dict) or Fields.keys()-{"status","scope","build","details"} or
+		not all(isinstance(Fields.get(K),str) and Fields[K].strip() and len(Fields[K].splitlines())==1 for K in ("status","scope","build"))
+		or not isinstance(Fields.get("details",""),str)):
+		raise ValueError("write_note 请逐项填写 status、scope、build；引文和编译环境另放 details")
+	Build = Fields["build"].strip()
+	Build = BUILDS[Build][0] if Build in BUILDS else Build
+	if(Build not in [V[0] for V in BUILDS.values()]):
+		raise ValueError("build 只选一个值："+", ".join(BUILDS))
+	Body = ("核验状态："+Fields["status"].strip()+"\n\n核验范围："+Fields["scope"].strip()+
+		"\n\nLean 编译："+Build+"\n\n"+Fields.get("details","").strip()).rstrip()+"\n"
+	Raw = Body.encode("utf8")
+	Files = Row["files"]
+	Papers = [PurePosixPath(F["path"]) for F in Files if F["role"]=="proof"]
+	if(len(Papers)!=1 or Papers[0].name!="proof.md" or not reader_path(Root,Papers[0].as_posix()).is_file()
+		or Row["kind"] not in DELIVERABLE|{"theorem"} or len(Raw)>1_000_000):
+		raise ValueError("请为一篇已保存的 proof.md 新建核验说明")
+	Name = (Papers[0].parent/FILENAMES[0]).as_posix()
+	Path = reader_path(Root,Name)
+	if(any(reader_path(Root,(Papers[0].parent/N).as_posix()).exists() for N in FILENAMES)):
+		raise ValueError("已有核验说明，请直接附上原文，不要重复新建："+Name)
+	Notes = [F for F in Files if identifies(F)]
+	if(not Notes):
+		Files.append(dict(role="note",locator="核验说明",path=Name))
+	elif(len(Notes)!=1 or Notes[0]["path"]!=Name):
+		raise ValueError("请只在 proof.md 旁新建 verification.md")
+	read(Files,lambda F: Raw)
+	next(F for F in Files if identifies(F)).setdefault("sha256",state.digest(Raw))
+	with state.registration([(Path,Raw,None)]):
+		yield
 
 
 def prepare(Root, Row, Local, *, Discover=False):
@@ -136,7 +176,7 @@ def read(Files, Read):
 	BuildLabel = re.split(r"[;,，；：（(。]",Fields["compile"],maxsplit=1)[0].strip().casefold()
 	Build = next((K for K,V in BUILDS.items() if BuildLabel in V),None)
 	if(not Build):
-		raise ValueError("Lean 编译请写：无源码、未编译、已编译、编译通过、部分通过或编译失败")
+		raise ValueError("Lean 编译请写：无源码、未编译、已编译、编译通过、部分通过或编译失败。只选一项，环境与说明另起一段。")
 	if(any(F["path"].casefold().endswith(".lean") and F["role"]!="lean" for F in Files)):
 		raise ValueError("请把随附的 .lean 源文件登记为 lean 角色")
 	Sources = [F for F in Files if F["role"]=="lean"]

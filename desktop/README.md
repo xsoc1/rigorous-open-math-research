@@ -1,6 +1,6 @@
-# MathDesk 0.9.12 · Windows 数学研究台
+# MathDesk 0.9.13 · Windows 数学研究台
 
-**[下载 MathDesk 0.9.12 · Windows x64](https://github.com/xsoc1/rigorous-open-math-research/releases/download/mathdesk-v0.9.12/MathDesk.exe)** · [0.9.12 版本说明](https://github.com/xsoc1/rigorous-open-math-research/releases/tag/mathdesk-v0.9.12) · 仅供个人研究学习使用.
+**[下载 MathDesk 0.9.13 · Windows x64](https://github.com/xsoc1/rigorous-open-math-research/releases/download/mathdesk-v0.9.13/MathDesk.exe)** · [0.9.13 版本说明](https://github.com/xsoc1/rigorous-open-math-research/releases/tag/mathdesk-v0.9.13) · 仅供个人研究学习使用.
 
 直接运行这一个文件, 即可离线阅读内置示例或打开已有项目. 从 0.8.5 或更早版本升级时, 先右键托盘图标选 **退出 MathDesk**, 再用下载的 EXE 替换原文件. 从 0.8.6 起, 可在软件内更新到后续正式版.
 
@@ -37,7 +37,7 @@
 
 ## 单文件版的命令行
 
-不打开窗口时, 直接给 EXE 指定命令. 图形界面只在双击或提供一个现有目录的绝对路径时打开. 原来的 `--cli` 和 `--plugin-root` 都保留. 若机器不需要图形程序, 可用 [MathDesk-CLI.zip](https://github.com/xsoc1/rigorous-open-math-research/releases/download/mathdesk-v0.9.12/MathDesk-CLI.zip) 里的 `python -I -B -X utf8 cli/mathdesk.py` 替换下面的 `.\MathDesk.exe`. 两种入口共用项目读取、交付和核验逻辑.
+不打开窗口时, 直接给 EXE 指定命令. 图形界面只在双击或提供一个现有目录的绝对路径时打开. 原来的 `--cli` 和 `--plugin-root` 都保留. 若机器不需要图形程序, 可用 [MathDesk-CLI.zip](https://github.com/xsoc1/rigorous-open-math-research/releases/download/mathdesk-v0.9.13/MathDesk-CLI.zip) 里的 `python -I -B -X utf8 cli/mathdesk.py` 替换下面的 `.\MathDesk.exe`. 两种入口共用项目读取、交付和核验逻辑.
 
 在放置 `MathDesk.exe` 的目录打开 PowerShell. 将示例中的项目路径换成实际目录. 管道让 PowerShell 等待命令完成并显示结果:
 
@@ -57,13 +57,17 @@
 
 首次启动将版本文件释放到 `%LOCALAPPDATA%\MathDesk\bin`, 更新后的公开资料在同级 `public` 目录. 本地项目和独立工作区不会随 EXE 复制. 使用 Windows 10/11 x64 的 WebView2 和 .NET Framework 4.8. 自带隔离 Python、PyYAML 和备用 MinGit; 优先用现有 Git. GitHub 操作另需用户授权的 gh, 编译证明另需相应版本 Lean/Lake. 运行程序不需要安装 Node 或 Rust.
 
-[项目许可及适用范围](https://github.com/xsoc1/rigorous-open-math-research/tree/mathdesk-v0.9.12#许可与来源)见仓库首页. 程序包同时附带 LICENSE 和 LICENSE-LEGACY-MIT. 第三方组件保留原许可, 见随包 third-party.txt、runtime/LICENSE.txt 及 git/LICENSE.txt. [MinGit 上游和源码](https://github.com/git-for-windows/git/releases/tag/v2.56.1.windows.2)与[构建脚本](https://github.com/git-for-windows/build-extra). 研究地图移植自 [math-notes 的绘图实现](https://github.com/xsoc1/math-notes/blob/46e9960/.github/pages/graph.js), 只使用当前项目的命题与实际登记的关系.
+[项目许可及适用范围](https://github.com/xsoc1/rigorous-open-math-research/tree/mathdesk-v0.9.13#许可与来源)见仓库首页. 程序包同时附带 LICENSE 和 LICENSE-LEGACY-MIT. 第三方组件保留原许可, 见随包 third-party.txt、runtime/LICENSE.txt 及 git/LICENSE.txt. [MinGit 上游和源码](https://github.com/git-for-windows/git/releases/tag/v2.56.1.windows.2)与[构建脚本](https://github.com/git-for-windows/build-extra). 研究地图移植自 [math-notes 的绘图实现](https://github.com/xsoc1/math-notes/blob/46e9960/.github/pages/graph.js), 只使用当前项目的命题与实际登记的关系.
 
 ## 按整稿交付
 
 在 **交付核对 → 交付批次** 选择基线。展开“查看交付”能读到命题、直接前提、编译状态和核验说明；选择“修订影响”可追到受影响的后续文章。
 
-两篇推论一起修订引言时，在“可提交”下点“预览合稿”。两篇都用到的新引理只带一份，主线已有的前提单独列出。展开章节对照后，可预检本地分支或准备草稿 PR。已被可提交批次包含的文章不再重复列为待办。只想单交一篇，展开“批次内稿件”，查看它单交时需要核对的章节。
+- **先核对引用**：从来源路径与行号打开正文。共用说明有改动时，先在“本地与 GitHub”对照后同步；若引用另一篇尚未合入的文章，可用同一批次交付。可预检表示已具备准备候选的条件，隔离预检通过后才能确认。
+- **接收路线**：展开“已核对路线陈述”，检查目标、条件和实例。若旧成果包未固定引用，请从原项目重新打包。接收方还没有该条件时先同步问题原文，不把它列为证明前提。
+- **查源码来源**：在“资产检索 → 命题与复用”展开“源码来自哪里？”。每个文件给出一条登记路径，同稿其他声明的前提与分项关系单列。导出时仍核对原件和导入模块。
+
+两篇推论一起修订引言时，在“可预检”下选合稿。核对“附录随哪些稿件提交”，同一记号可以关联多篇。两篇都用到的新引理只带一份，主线已有的前提单独列出。展开章节对照后，可预检本地分支或准备草稿 PR。已被可提交批次包含的文章不再重复列为待办。只想单交一篇，展开“批次内稿件”，查看它单交时需要核对的章节。
 
 - **准备分支前**：依次查看“先核对综述”下的提示。确认正文和相关命题后，只同步读过的章节。同一节在主线和作者稿上分别有改动时，点“查看首处差异”对照共同版本、当前主线和本次修订。先合稿，再刷新。
 - **生成分支时**：预检只在独立目录中应用本批修订，保留主线上的其他章节。已被命题绑定的原件不会被章节合并覆盖。GitHub 阅读版从合成结果重新生成。
@@ -83,7 +87,7 @@ Lean 编译：无源码
 
 按实际情况填写前两项，另附参考原文、限制和复现方法。Lean 可选。附有源码时，登记 `.lean` 文件，编译情况写“未编译”“已编译”“编译通过”“部分通过”或“编译失败”。只交源码，编译产物、缓存和运行目录留在本机。
 
-登记新稿时，可在选择证明后点“附上同目录的 verification.md”。选择“仅保存研究稿”不会登记核验说明。用命令行时，先用 `mathdesk result . --template ID` 取一条样例，填好后用 `mathdesk result . --bind ID --input FILE` 检查并写入。已写好的项目登记仍可直接用 `--bind ID`。旧布局可在 `files` 中用 `"role":"note","locator":"核验说明"` 指定文件。按作者登记接收，不要求逐句形式化或独审。以后可在“审阅与讨论”中选择命题复审。核验记录没有到期日，引用旧报告时要对照它当时的版本。
+登记新稿时，可在选择证明后点“附上同目录的 verification.md”。没有说明时，选“在证明旁新建核验说明”，填写核验状态、范围和编译结果。已有文件不会被覆盖。用命令行时，先用 `mathdesk result . --template ID` 取一条样例（关联已有问题可加 `--question Q1`），填好后用 `mathdesk result . --bind ID --input FILE` 检查并写入。已写好的项目登记仍可直接用 `--bind ID`。旧布局可在 `files` 中用 `"role":"note","locator":"核验说明"` 指定文件。按作者登记接收，不要求逐句形式化或独审。以后可在“审阅与讨论”中选择命题复审。核验记录没有到期日，引用旧报告时要对照它当时的版本。
 
 - **准备 PR**：预览交付分支，核对文件、综述和主线已有的前提。连接 GitHub 后可提出草稿 PR；确认分支、权限和差异后再发送。
 - **分享**：导出一份成果包，接收方用“接收成果”核对来源和版本。文献、专题和记号从共享索引迁入单篇后，同版原件仍可往返。若本机已有定义但本篇尚未关联，预览会标为“沿用已有定义”。确认后补入缺少的条目或关联，再次分享也会带上。同键异义或引用范围不同须先解决冲突。

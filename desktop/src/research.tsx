@@ -204,11 +204,15 @@ function Register({api,close}:{api:Actions,close:()=>void})
 	const options=data.claims.filter(c=>c.kind!=="handoff"&&!c.origin&&data.mode==="claims")
 	const [kind,chooseKind]=useState("result"),[gap,hasGap]=useState(false)
 	const proof=kind!=="question"&&kind!=="open"
-	const supplied=proof&&files.some(f=>f.role==="note"&&f.locator==="核验说明")
+	const attached=proof&&files.some(f=>f.role==="note"&&f.locator==="核验说明")
+	const hasLean=files.some(f=>f.role==="lean")
+	const [writing,writeNote]=useState(false)
 	const papers=files.filter(f=>f.role==="proof")
 	const folder=papers.length===1&&/(^|\/)proof\.md$/.test(papers[0].path)?papers[0].path.slice(0,-8):null
-	const adjacent=proof&&!supplied&&folder!==null?api.directory?.files.filter(f=>!f.hidden&&!f.external&&f.size>0&&
+	const adjacent=proof&&!attached&&folder!==null?api.directory?.files.filter(f=>!f.hidden&&!f.external&&f.size>0&&
 		(f.path===folder+"verification.md"||f.path===folder+"核验说明.md")&&!files.some(i=>i.path===f.path)):[]
+	const canWrite=proof&&folder!==null&&!attached&&!adjacent?.length
+	const supplied=attached||canWrite&&writing
 	async function save(form:HTMLFormElement)
 	{
 		setBusy(true)
@@ -216,7 +220,10 @@ function Register({api,close}:{api:Actions,close:()=>void})
 		try{
 			const input=String(values.get("inputs")||"").trim(),output=String(values.get("output")||"").trim()
 			const parts=input||output?{interface:{inputs:input?input.split(/\r?\n\s*\r?\n/).map(t=>t.trim()):[],output}}:{}
-			const id=await call<string>(api.root,"register",{...Object.fromEntries(values.entries()),...parts,files,links,
+			const write_note=canWrite&&writing?{status:values.get("status"),scope:values.get("scope"),
+				build:hasLean?values.get("build"):"none",details:values.get("details")}:undefined
+			for(const field of ["status","scope","build","details"])values.delete(field)
+			const id=await call<string>(api.root,"register",{...Object.fromEntries(values.entries()),...parts,files,links,write_note,
 				needs:values.getAll("needs"),module:data.modules,base:data.files.find(f=>f.path==="state/claims.json")?.stamp||""})
 			const snapshot=await api.refresh()
 			const saved=snapshot?.claims.find(c=>c.id===id)
@@ -249,7 +256,7 @@ function Register({api,close}:{api:Actions,close:()=>void})
 				<option value="" disabled>选择关联（不作前提）</option>
 				{options.filter(o=>!links.some(l=>l.id===o.id&&l.type===relation)).map(o=><option key={o.id} value={o.id}>{data.reading[o.id].title}</option>)}</select></label></div>
 				{links.map((l,i)=><button type="button" className="chip" key={i} onClick={()=>setLinks(links.filter(x=>x!==l))}>{context[l.type]} · {data.reading[l.id].title} ×</button>)}</>}
-			<small>提交时附一份核验说明，逐行写明核验状态、核验范围、Lean 编译情况。源码可选。</small>
+			{proof&&<small>附上 proof.md 和已有核验说明，或在下方新建说明。Lean 只附源码，按实际情况登记。</small>}
 			<div className="inline"><label>材料类型<select value={role} onChange={e=>setRole(e.target.value)}>{Object.entries({...roles,verification:"核验说明"}).filter(([k])=>["proof","source","verification","lean","note","data"].includes(k)).map(([k,v])=><option key={k} value={k}>{v}</option>)}</select></label>
 			<FileChoice api={api} label="绑定当前版本" placeholder="选择原件，可多次添加"
 				items={()=>api.directory!.files.filter(f=>!f.external&&f.size>0&&f.size<=8000000&&f.path!=="state/claims.json"
@@ -265,6 +272,20 @@ function Register({api,close}:{api:Actions,close:()=>void})
 			{error&&<p className="alert">{error}</p>}
 			{!!adjacent?.length&&<div className="inline">{adjacent.map(f=><button type="button" className="outline" key={f.path}
 				onClick={()=>setFiles([...files,{path:f.path,stamp:f.stamp,role:"note",locator:"核验说明"}])}>附上同目录的 {f.path.slice(folder!.length)}</button>)}</div>}
+			{canWrite&&<div className="write-note">
+				<label><input type="checkbox" checked={writing} onChange={e=>writeNote(e.target.checked)}/>在证明旁新建核验说明</label>
+				{writing&&<>
+					<label>核验状态<input name="status" required placeholder="例如：作者自查，未独立复审"/></label>
+					<label>核验范围<input name="scope" required placeholder="哪些结论和步骤已核对？还有哪些限制？"/></label>
+					{hasLean?<label>Lean 编译<select required name="build" defaultValue="">
+						<option disabled value="">选择实际结果</option>
+						<option value="unbuilt">未编译</option><option value="compiled">已编译</option>
+						<option value="passed">编译通过</option><option value="partial">部分通过</option><option value="failed">编译失败</option>
+					</select></label>:<p>Lean 编译：无源码</p>}
+					<label>依据与复现说明（可选）<textarea name="details" placeholder="引文、适用范围、编译环境等，可用 Markdown。"/></label>
+					<small>将写入 {folder}verification.md</small>
+				</>}
+			</div>}
 			<button className="primary" disabled={busy||!files.length}>{!proof?"登记问题":supplied&&!gap?"登记成果":"仅保存研究稿"}</button>
 		</form>
 	</Modal>

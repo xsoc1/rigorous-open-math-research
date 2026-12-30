@@ -81,40 +81,54 @@ def location(Row):
 	return F.get("path",""),F.get("locator","")
 
 
-def local_links(Root, Names, Identifiers):
-	"""Only navigate explicit relative Markdown links in the changed reader files."""
+def document_links(Text, Name):
+	"""Yield source line, original destination and project-relative file or reading key."""
 	from posixpath import normpath, dirname, join
 	from urllib.parse import unquote, urlsplit
+	Fence = ""
+	for I,Line in enumerate(Text.splitlines(),1):
+		if(Line.startswith(("~~~","```"))):
+			if(not Fence or Fence==Line[:3]):
+				Fence = "" if Fence else Line[:3]
+		if(Fence):
+			continue
+		for M in re.finditer(r"\]\((?:<([^<>\n]+)>|([^()\s]+))\)",re.sub(r"`[^`]*`","",Line)):
+			Dest = M[1] or M[2]
+			Anchor = notes.LINK.fullmatch(M[0])
+			if(Anchor):
+				yield I,Dest,Anchor.groups()
+				continue
+			try:
+				Url = urlsplit(Dest)
+				if(not Url.path or Url.scheme or Url.netloc or Url.path.startswith("/")):
+					continue
+				Target = normpath(join(dirname(Name),unquote(Url.path)))
+			except ValueError:
+				Target = None
+			yield I,Dest,Target
+
+
+def local_links(Root, Names, Identifiers):
 	for Name in sorted(Names):
 		if(not Name.endswith(".md") or Name.startswith((".github/","research/work/"))):
 			continue
 		P = reading.local(Root,Name)
-		if(not P.is_file() or P.stat().st_size>2_000_000):
+		if(not P.is_file()):
 			continue
-		Fence = ""
-		for I,Line in enumerate(P.read_text(encoding="utf-8-sig").splitlines(),1):
-			if(Line.startswith(("~~~","```"))):
-				if(not Fence or Fence==Line[:3]):
-					Fence = "" if Fence else Line[:3]
-			if(Fence):
-				continue
-			Line = re.sub(r"`[^`]*`","",Line)
-			for Kind,Key in notes.LINK.findall(Line):
-				if(Key not in Identifiers[Kind]):
-					yield Name,"L"+str(I),"#"+Kind+"-"+Key
-			for M in re.finditer(r"\]\((?:<([^<>\n]+)>|([^()\s]+))\)",Line):
-				Dest = M[1] or M[2]
+		if(P.stat().st_size>8_000_000):
+			yield Name,"L1","文件超过 8 MB，无法核对引用"
+			continue
+		for I,Dest,Ref in document_links(P.read_text(encoding="utf-8-sig"),Name):
+			if(isinstance(Ref,tuple)):
+				if(Ref[1] in Identifiers[Ref[0]]):
+					continue
+			elif(Ref is not None):
 				try:
-					Url = urlsplit(Dest)
-					if(not Url.path or Url.scheme or Url.netloc or Url.path.startswith("/")):
-						continue
-					Ref = normpath(join(dirname(Name),unquote(Url.path)))
 					if(Ref=="." or (Ref!=".." and not Ref.startswith("../") and reading.local(Root,Ref).exists())):
 						continue
 				except (ValueError,OSError):
-					# Keep the location of an invalid local link and inspect the rest.
 					pass
-				yield Name,"L"+str(I),Dest
+			yield Name,"L"+str(I),Dest
 
 
 def claim_path(Root, Key):
@@ -222,6 +236,8 @@ def inspect(Root, Base):
 		for K,Reason in delta.history_issues(Old,Rows,Required,Paths):
 			note("impact",Reason,Rows.get(K) or Old[K])
 		for K,R in Rows.items():
+			if(R.get("route_issue")):
+				note("links",R["route_issue"],R,Warn=bool(Base and K not in Touched and Old.get(K,{}).get("route_issue")==R["route_issue"]))
 			if(K in Invalid):
 				note("links","别名必须指向同一项原稿，不能改变陈述、前提或原件",R)
 			Needs = results.evidence_needs(R)

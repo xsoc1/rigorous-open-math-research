@@ -6,7 +6,7 @@
 
 [路线提案](skills/math-research-workflow/references/harness.md#proposal)可单独提交, 后续成果可登记思路来源. [证明组装](skills/math-research-workflow/references/harness.md#assemble)从已核验声明生成候选, 可按实际状态登记，独立复审按需进行.
 
-**MathDesk 0.9.12** 内置本工作流 `2.42.0`. 认领议题后, 已接入的助手可通过 [brief 接手](skills/math-research-workflow/references/harness.md). 在“接入助手 → 语言标准”检查 math-writing 更新或导入个人规范. 送审前核对只登记网址的引文. 有退修时先看摘要中的具体位置和理由. 从“接入助手”复制当前项目的接入说明交给外部助手. [写作约定](skills/math-research-workflow/references/research-standards.md)仅供按需查阅. [协作时](skills/math-research-workflow/references/topic-pr.md)在本地做完再提交草稿 PR, 不直接推送默认分支. 用研究提案讨论共同选择, 用 `ci --project P --base origin/main` 核对变化及受影响的证明.
+**MathDesk 0.9.13** 内置本工作流 `2.43.0`. 认领议题后, 已接入的助手可通过 [brief 接手](skills/math-research-workflow/references/harness.md). 在“接入助手 → 语言标准”检查 math-writing 更新或导入个人规范. 送审前核对只登记网址的引文. 有退修时先看摘要中的具体位置和理由. 从“接入助手”复制当前项目的接入说明交给外部助手. [写作约定](skills/math-research-workflow/references/research-standards.md)仅供按需查阅. [协作时](skills/math-research-workflow/references/topic-pr.md)在本地做完再提交草稿 PR, 不直接推送默认分支. 用研究提案讨论共同选择, 用 `ci --project P --base origin/main` 核对变化及受影响的证明.
 
 长期项目以[研究综述和专题证明](skills/math-research-workflow/references/living-research.md)交付. 用 `research` 同步前沿与受影响的小节. [查找外部进展](skills/math-research-workflow/references/living-research.md#外部进展)时, 助手用 `intake` 从本地资料找线索. 单文件版附带数学日报公开副本, 仅在获准调研时用 `--refresh` 按需更新. 独立插件可用 `--feed` 指定资料. 候选不进入读者页面.
 
@@ -49,7 +49,7 @@
 
 Git 项目保存研究索引时自动维护本机忽略规则和 [GitHub 版综述](skills/math-research-workflow/references/living-research.md#github). 只改一份正文, 不自动上传.
 
-需要协作时, 从[实际合入版本](skills/math-research-workflow/references/agent-review.md#integration)核对整合和复用范围. README 只作[仓库入口](skills/math-research-workflow/references/project-pages.md). 调研、试算和普通手记不加手续. CLI 配套 lean-verify 2.42.0, 无需 MCP 或后台服务.
+需要协作时, 从[实际合入版本](skills/math-research-workflow/references/agent-review.md#integration)核对整合和复用范围. README 只作[仓库入口](skills/math-research-workflow/references/project-pages.md). 调研、试算和普通手记不加手续. CLI 配套 lean-verify 2.43.0, 无需 MCP 或后台服务.
 
 命题绑定时自动显示[复核分级与附录](skills/math-research-workflow/references/result-record.md#review-appendix).
 用 `python scripts/result_record.py PROJECT --evidence ID` 查看外引原文、核验范围和公理, 不重新启动 Lean.

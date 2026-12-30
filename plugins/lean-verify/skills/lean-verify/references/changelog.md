@@ -1,5 +1,9 @@
 # Release history
 
+## 2.43.0 · MathDesk 0.9.13 (2026-12-30)
+
+Paired with the workflow that explains source provenance. The verifier and the evidence standard are unchanged.
+
 ## 2.42.0 · MathDesk 0.9.12 (2026-12-30)
 
 Paired with the workflow that exposes registered premise sources for text-only results. The exporter still checks the exact source files. This paired release does not change Lean acceptance.

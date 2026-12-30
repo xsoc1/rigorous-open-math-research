@@ -259,6 +259,10 @@ def survey(Root, Data, Rows, Sync=None, Writes=None, Impact=None, Blocks=None, B
 					Files[Path] = Originals[Path]
 				else:
 					Files[Path] = [Info.st_size,str(Info.st_mtime_ns)]
+		# Map inputs already watch the referenced statements. Exporting a legacy
+		# route with its transport pins must not invalidate a reviewed chapter.
+		if(Kind=="claim" and "route_context" in Item):
+			Item = {K:V for K,V in Item.items() if K!="route_context"}
 		Watch[Name] = dict(item=Item,files=Files,corrections=Corrections[Key] if Kind=="claim" else [])
 
 	Result = []

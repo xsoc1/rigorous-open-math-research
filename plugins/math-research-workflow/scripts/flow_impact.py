@@ -166,8 +166,9 @@ def impact(View, Key=None):
 	return dict(base=View.base,items=Items)
 
 
-def compare_pins(View, Upstream, Repository):
+def compare_pins(View, Upstream, Repository, *, CheckLocal=True):
 	"""Only compare explicit pins. A successor does not overwrite a cited statement."""
+	import research_routes as routes
 	Out = []
 	for K,R in View.raw.items():
 		Pin = sources_for(R).get(Repository)
@@ -176,7 +177,14 @@ def compare_pins(View, Upstream, Repository):
 		New = Upstream.rows.get(K)
 		Reason = Upstream.reason(K)
 		Successor = Upstream.replaced.get(K)
-		if(not New or K not in View.shareable or any(N not in Upstream.shareable or
+		Scope = View.route_changes.get(K) or Upstream.route_changes.get(K)
+		if(New and not Scope):
+			Scope = New.get("route_issue") or routes.difference(K,View.rows,Upstream.rows)
+		if(CheckLocal and not Scope):
+			Scope = View.rows[K].get("route_issue")
+		if(Scope):
+			State,Reason = "hold",Scope
+		elif(not New or K not in View.shareable or any(N not in Upstream.shareable or
 			not same_version(View.rows.get(N),Upstream.rows[N]) for N in New["closure"])):
 			State = "hold"
 		elif(Successor):

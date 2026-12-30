@@ -159,6 +159,17 @@ def claim_path(Key, Files, Legacy):
 	return "state/claims.json"
 
 
+def require_new_key(Root, Key, Existing, Files, Modular):
+	"""The marker can be hidden by a legacy list until its first module is created."""
+	from reading_materials import local
+	Initial = decode(Files[MARKER]).get("question") if MARKER in Files else None
+	if(any(K.casefold()==Key.casefold() for K in Existing) or Initial and Key.casefold()==Initial["id"].casefold()):
+		raise ValueError(Key+" · 编号已存在，请换用新编号")
+	Folder = local(Root,RESULTS+Key) if Modular else None
+	if(Folder and Folder.is_dir() and Folder.resolve(strict=True).name!=Key):
+		raise ValueError(Key+" · 请按已有目录的拼写登记："+Folder.resolve(strict=True).name)
+
+
 def claims(Base, Parts):
 	Rows,Q = Parts
 	# Keep a new project's opening question stable before and after its first PR.

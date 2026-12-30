@@ -1,5 +1,7 @@
 """Plan reviewed survey edits by heading; apply only to a fresh checkout of the pinned base."""
 from functools import cached_property
+import re
+from collections import defaultdict
 
 from agent_review import ensure
 import project_modules as modules
@@ -16,6 +18,75 @@ def select(View, Keys):
 	if(not hasattr(View,"survey")):
 		View.survey = Survey(View)
 	return View.survey.select(Keys)
+
+
+GROUP = {"ref":"sources","sym":"symbols","topic":"topics"}
+
+
+def appendix_plan(View, Keys, Survey):
+	"""Preserve explicit ownership. Only a reviewed body, never a heading, implies a citation."""
+	Selected = set(Keys)
+	Known = defaultdict(set)
+	Found = {}
+	if(not Survey):
+		return []
+	for ID in Keys:
+		for Data in (View.raw[ID].get("research",{}),View.survey.data.get("supplements",{}).get(ID,{}).get("refs",{})):
+			for G,Items in Data.items():
+				for K in Items:
+					Known[G,K].add(ID)
+	for Section in Survey:
+		if(Section["action"] not in ("add","edit","sync")):
+			continue
+		Body = View.survey.basis[Section["title"]][0]
+		Links = notes.LINK.findall(Body)
+		Used = {K for T,K in Links if T=="claim" and K in Selected}
+		Blocks = [(P,notes.LINK.findall(P)) for P in re.split(r"\n\s*\n",Body)]
+		InSection = defaultdict(set)
+		for _,Here in Blocks:
+			Near = {K for T,K in Here if T=="claim" and K in Selected}
+			for Kind,Key in Here:
+				if(Kind=="claim"):
+					continue
+				Group = GROUP[Kind]
+				Token = Kind+"-"+Key
+				Item = View.survey.data[Group][Key]
+				Part = Found.setdefault(Token,dict(key=Token,group=Group,id=Key,label=Item.get("name") or Item["title"],
+					options=set(),near=set()))
+				Part["options"].update(Used)
+				InSection[Token].update(Near)
+				if(Kind=="sym" and len(Used)>1 and Item["name"].startswith("$")):
+					# The same notation may also be used literally beside another claim.
+					for Text,Refs in Blocks:
+						if(Item["name"] in Text):
+							InSection[Token].update(K for T,K in Refs if T=="claim" and K in Selected)
+		# A close match in one section must not erase another section's use.
+		for Token,Owners in InSection.items():
+			Found[Token]["near"].update(Owners or Used)
+	Plan = []
+	for Part in Found.values():
+		Item = View.survey.data[Part["group"]][Part["id"]]
+		Declared = set(Item.get("claims",[]))
+		Stated = Declared & Selected
+		Missing = Declared - Selected - View.before.keys()
+		Existing = Known[Part["group"],Part["id"]]
+		Near,Options = Part.pop("near"),Part.pop("options")
+		if(Declared and not Stated and not Missing):
+			if(Part["id"] not in View.registry[Part["group"]] and not Existing):
+				Part.update(sync=True,explicit=True,owners=[],options=[])
+				Plan.append(Part)
+			continue
+		Owners = (Stated or Near or Options or Selected)-Existing
+		Options = (Stated or Options or Selected)-Existing
+		if(Part["group"]=="symbols" and len(Options)>1):
+			Part["meaning"] = Item["meaning"]
+		if(Missing):
+			Part["missing"] = sorted(Missing)
+			Owners = set()
+		if(Owners or Missing):
+			Part.update(owners=sorted(Owners),options=sorted(Options),explicit=bool(Declared))
+			Plan.append(Part)
+	return Plan
 
 
 def claim_inputs(Inputs):
@@ -140,6 +211,19 @@ class Survey:
 	def sync_path(Page):
 		return notes.INDEX if Page==notes.PAPER else Page[:-3]+".sync.json"
 
+	def reading_match(self, Path):
+		# Compare a reading definition's text across Git checkouts. Proof bindings
+		# and the actual bytes seen by the survey are still checked separately.
+		if(Path not in self.reading_matches):
+			View = self.view
+			File = local(View.root,Path)
+			Matches = View.matches(Path,File)
+			if(not Matches and File.is_file() and Path.lower().endswith((".md",".txt",".tex"))):
+				Raw = checks.read_blobs(View.root,View.tree,[Path])[Path]
+				Matches = Raw.replace(b"\r\n",b"\n")==notes.read(View.root,Path).replace(b"\r\n",b"\n")
+			self.reading_matches[Path] = Matches
+		return self.reading_matches[Path]
+
 	def compare(self, Item, Hidden):
 		Page,Title = Item["path"],Item["title"]
 		Sync = self.sync_path(Page)
@@ -154,19 +238,9 @@ class Survey:
 				Item.update(action="review",reason="主线同名依据不同，先同步并核对："+Name)
 				return
 			Path = Used["item"].get("path")
-			if(Path and Path in View.tree):
-				if(Path not in self.reading_matches):
-					# Git may check a text blob out with CRLF. The isolated checkout
-					# still has to match the author's actual watched bytes at assembly.
-					File = local(View.root,Path)
-					Matches = View.matches(Path,File)
-					if(not Matches and Path.lower().endswith((".md",".txt",".tex"))):
-						Raw = checks.read_blobs(View.root,View.tree,[Path])[Path]
-						Matches = Raw.replace(b"\r\n",b"\n")==notes.read(View.root,Path).replace(b"\r\n",b"\n")
-					self.reading_matches[Path] = Matches
-				if(not self.reading_matches[Path]):
-					Item.update(action="review",reason="综述依据与主线版本不同："+Path)
-					return
+			if(Path and Path in View.tree and not self.reading_match(Path)):
+				Item.update(action="review",reason="综述依据与主线版本不同："+Path)
+				return
 		Main = lines(self.version(Page,Title,View.base))
 		Author = lines(self.version(Page,Title))
 		if(Main==Author):
@@ -263,7 +337,11 @@ def inputs(Root, Basis):
 	Items = {}
 	for Key,Item in Seen.items():
 		Files = {N:state.file_hash(local(Root,N)) if isinstance(V,list) else V for N,V in Item["files"].items()}
-		Items[Key] = dict(Item,files=Files)
+		Value = Item["item"]
+		if(Key.startswith("claim-") and "reading_refs" in Value):
+			# Carriage metadata can move to a shared ledger. Definitions are compared separately.
+			Value = {K:V for K,V in Value.items() if K!="reading_refs"}
+		Items[Key] = dict(Item,item=Value,files=Files)
 	return Body,Focus,Map,Items
 
 

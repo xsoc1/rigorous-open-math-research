@@ -23,7 +23,7 @@ import proof_delivery
 from agent_review import ensure
 from reading_materials import local
 from flow_assets import Library, paper_axioms, parts, proof_key, seal_file, same_version
-from flow_materials import Collection, check_refutations
+from flow_materials import Collection, check_refutations, reference_issues
 from flow_exchange import proposal, commit_additions, token
 
 
@@ -57,9 +57,14 @@ def batch(View, Roots, Repo="", Detailed=False):
 		external=[K for K in All if paper_axioms(View.rows[K])])
 	if(Survey):
 		Entry["survey"] = Survey
+		Entry["appendix"] = flow_survey.appendix_plan(View,Include,Survey)
+	if(View.base):
+		Refs = reference_issues(View,Include,Survey,Entry.get("appendix",[]))
+		if(Refs):
+			Entry.update(state="references",references=Refs,reason=Refs[0]["reason"])
 	if(Problems):
 		Entry.update(state="survey",reason=Problems)
-	elif(Detailed and View.base):
+	elif(Detailed and View.base and not Entry.get("references")):
 		Entry["details"] = Collection(View,Roots,Publish=True,Repository=Repo).describe()
 	return Entry
 
@@ -76,6 +81,7 @@ def selections(Groups):
 			Seen.add(tuple(G["claims"]))
 		for Part in G["parts"]:
 			Owners[Part].add(K)
+		Required[K].update(R["include"] for R in G.get("references",[]) if "include" in R)
 		for Section in G.get("survey",[]):
 			Missing = Section.get("missing")
 			if(not Missing):
@@ -132,13 +138,14 @@ def joint_batches(View, Groups):
 
 def mark_included(Groups, Joint):
 	"""A batch covers a paper only if it carries all of its selected parts."""
-	Pending = {G["id"]:G for G in Groups if G["state"]=="survey"}
+	Pending = {G["id"]:G for G in Groups if G["state"] in ("survey","references")}
 	if(not Pending):
 		return
 	for Batch in [*Joint,*(G for G in Groups if G["state"]=="candidate")]:
 		Names = set(Batch["claims"])
 		for Key in Pending.keys() & Names:
-			if(Names.issuperset(Pending[Key]["claims"])):
+			if(Names.issuperset(Pending[Key]["claims"]) and all(
+				R.get("include") in Names for R in Pending[Key].get("references",[]))):
 				Pending.pop(Key)["includedIn"] = Batch["roots"]
 
 
@@ -473,8 +480,8 @@ def assemble(View, Group, Folder, Branch):
 	return Preview
 
 
-def stage(View, Keys, Repository, Branch, Output=None, Confirm=None, Account=None):
-	Group = Collection(View,Keys,Publish=True,Repository=Repository)
+def stage(View, Keys, Repository, Branch, Output=None, Confirm=None, Account=None, Owners=None):
+	Group = Collection(View,Keys,Publish=True,Repository=Repository,Owners=Owners)
 	if(Output):
 		Output = Output.resolve()
 		ensure(not Output.exists() and Output.parent.is_dir() and not Output.is_relative_to(View.root)

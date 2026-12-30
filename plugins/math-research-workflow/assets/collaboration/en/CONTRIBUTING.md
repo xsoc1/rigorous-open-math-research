@@ -38,6 +38,8 @@ Lean build: no source
 
 Describe the checks and their limits in your own words. Include references or reproduction steps when relevant. Lean is optional. If you supply Lean, register the `.lean` sources and choose `not compiled`, `compiled`, `passed`, `partial` or `failed`. Keep binaries, caches and run directories local.
 
+Add `--question Q1` to `mathdesk result . --template ID` to link an existing question. Route targets, conditions and examples must match the original statements. Sync a missing question first; never turn it into a premise. Check `flow plan` for references and joint submissions.
+
 Use `mathdesk result . --bind ID` to register the new version. It picks up the adjacent note; in older layouts add an entry in `files` with `"role":"note","locator":"Verification note"`. Accept the author's account. No paper-wide formalization or independent review is required. Request a review of selected claims later if needed. Reports have no expiry date; each refers to a particular version.
 
 ## Proposing a merge

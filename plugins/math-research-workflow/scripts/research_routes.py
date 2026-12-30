@@ -2,6 +2,94 @@
 from graphlib import CycleError, TopologicalSorter
 
 
+def references(Row):
+	"""Map endpoints are reading context. They never enter the proof graph."""
+	Rule = Row.get("route") or Row.get("proposed_route")
+	if(not Rule):
+		return {}
+	Refs = {Rule["goal"]:"目标"}
+	Refs.update((K,"条件") for K in Rule["conditions"])
+	if("example" in Rule):
+		Refs[Rule["example"]] = "实例"
+	return Refs
+
+
+def endpoint_version(Row, Index=None):
+	import result_record as results
+	import research_state as state
+	Content = results.signature(Row)
+	Parents = Row.get("binding",{}).get("parents",{})
+	if(Index is not None and Row.get("needs")):
+		# A stated prerequisite is not necessarily a bound proof. Compare its
+		# actual meaning too; a missing binding does not imply an empty list.
+		if(any(K not in Index for K in Row["needs"])):
+			raise ValueError(Row["id"]+" · 请先补齐路线条目所引的原件")
+		Current = {K:results.signature(Index[K]) for K in Row["needs"]}
+		if(Row.get("binding") and Current!=Parents):
+			raise ValueError(Row["id"]+" · 路线条目的直接前提已变化")
+		Parents = Current
+	return state.digest(state.json_bytes([Content,sorted(Parents.items())])) if Parents else Content
+
+
+def borrowed_issue(Row, Index):
+	"""An older borrower can only attest to the endpoints actually stored by its source."""
+	Rule = references(Row)
+	if(not Rule or not Row.get("borrowed")):
+		return ""
+	import result_record as results
+	Unpinned = set(Rule) if "route_context" not in Row else set()
+	Upstream = Row["borrowed"]
+	while Upstream:
+		for Link in Upstream.get("context",[]):
+			K = Link["id"]
+			if(K not in Rule):
+				continue
+			if(K not in Index or results.signature(Index[K])!=Link["version"]):
+				return f"{Row['id']} · 原项目路线{Rule[K]} {K} 已变化，请从原项目同步同版陈述"
+			if(not Index[K].get("needs") and not Index[K].get("binding",{}).get("parents")):
+				Unpinned.discard(K)
+		Upstream = Upstream.get("upstream")
+	if(Unpinned):
+		return Row["id"]+" · 旧引入记录未固定路线条目或其前提，请从原项目重新打包："+", ".join(sorted(Unpinned))
+	return ""
+
+
+def difference(Key, Local, Base):
+	"""Check the route separately from the version of the theorem carrying it."""
+	A,B = Local[Key],Base[Key]
+	if(not A.get("route") and not B.get("route")):
+		return ""
+	if(A.get("route")!=B.get("route")):
+		return Key+" · 请核对两个版本的路线所指条目"
+	for K,Role in references(A).items():
+		if(K not in Local or K not in Base or endpoint_version(Local[K],Local)!=endpoint_version(Base[K],Base)):
+			return f"{Key} · 路线{Role} {K} 的陈述或前提版本不同，请先核对"
+	return ""
+
+
+def pins(Row, Index):
+	"""Freeze the exact scope independently of the author's proof and its review status."""
+	if(Issue:=borrowed_issue(Row,Index)):
+		raise ValueError(Issue)
+	Values = {}
+	for K,Role in references(Row).items():
+		if(K not in Index):
+			raise ValueError(f"{Row['id']} · 缺少路线{Role} {K}，请先同步该条目的原陈述")
+		Values[K] = dict(role=Role,version=endpoint_version(Index[K],Index))
+	return Values
+
+
+def check_pins(Row, Index):
+	Known = Row.get("route_context")
+	if(Known is None):
+		return
+	Expected = pins(Row,Index)
+	if(Known!=Expected):
+		Key = next((K for K,V in Expected.items() if not isinstance(Known,dict) or Known.get(K)!=V),None)
+		Item = Expected[Key]["role"]+" "+Key if Key else "引用"
+		raise ValueError(f"{Row['id']} · 路线{Item}与登记的版本不同，请对照目标、条件和实例并另立修订版")
+
+
 def bind(Rows, Index=None):
 	"""Expand IDs from the same local or PR snapshot; never accept a supplied grade."""
 	if(Index is None):
@@ -25,12 +113,18 @@ def bind(Rows, Index=None):
 		Target = R["goal"]
 		Inputs = R["conditions"]
 		Refs = targets(R)
+		if(not all(isinstance(K,str) for K in Refs)):
+			raise ValueError(Key+" · 目标、条件和实例请使用条目编号")
+		for K,Role in references(Row).items():
+			if(K not in Index):
+				raise ValueError(f"{Key} · 缺少路线{Role} {K}，请先同步该条目的原陈述")
 		if(any(not isinstance(K,str) or K not in Index or Index[K].get("aliasOf") or not Index[K]["text"].strip() for K in Refs)
 			or len(set(Refs+[Key])) != len(Refs)+1 or set([Target,*Inputs]).intersection(Row["needs"])):
 			raise ValueError(Key+" · 路线引用须有明确陈述, 不得重复、自引或把待证条件当作证明前提")
 		if(Index[Target]["kind"]=="withdrawn"):
 			del Row["route"]
 			continue
+		check_pins(Row,Index)
 		if("test" in R and (not isinstance(R["test"],str) or not R["test"].strip() or len(R["test"])>1000)):
 			raise ValueError(Key+" · 写明要在哪类对象上检验什么条件")
 		def statement(K):
@@ -76,7 +170,7 @@ def outline(Rows, Affected=()):
 		return K not in Disputed and reviewed(Index[K])
 	Out = []
 	for Row in Rows:
-		if("route" not in Row):
+		if("route" not in Row or Row.get("route_issue")):
 			continue
 		R, Key = Row["route"], Row["id"]
 		Ids = [R["goal"],Key,*R["conditions"]]
@@ -246,8 +340,11 @@ def connect(Root, Update, Materials=None):
 				Raw["links"] = Raw.get("links",[])+[dict(type="refutes",id=K) for K in Ids]
 		# Check the combined graph before writing either the relationship or the reading links.
 		Checked = results.records(Data)
-		if("route" in Update and not any(R["id"]==Key and "route" in R for R in Checked)):
-			raise ValueError("cannot attach a route to a withdrawn goal")
+		if("route" in Update):
+			if(not any(R["id"]==Key and "route" in R for R in Checked)):
+				raise ValueError("cannot attach a route to a withdrawn goal")
+			if(Changed and Field=="route"):
+				Raw["route_context"] = pins(Raw,ById)
 		Target = reading.local(Root,Name)
 		Report = dict(mapped=Key,map_changed=Changed)
 		if(Materials):

@@ -6,8 +6,26 @@ import {Proposition} from "./links"
 import {Markdown,Modal} from "./read"
 import "./flow.css"
 
+export type SourceDetail={file:string,level:"self"|"direct"|"indirect"|"paper"|"part",chain:{id:string,title:string}[]}
+
+export function SourceList({items}:{items?:SourceDetail[]}){
+	if(!items?.length)return null
+	return <details className="source-chain">
+		<summary>源码来自哪里？ · {items.length} 份</summary>
+		{(["self","direct","indirect","paper","part"] as const).map(level=>{
+			const rows=items.filter(item=>item.level===level)
+			if(!rows.length)return null
+			return <div key={level}>
+				<strong>{{self:"本篇",direct:"直接前提",indirect:"间接前提",paper:"同稿其他声明的前提",part:"整稿与分项"}[level]} · {rows.length}</strong>
+				{rows.map(item=><p key={item.file}><code>{item.file}</code><br/>
+					{item.chain.map(i=>i.title||i.id).join(" → ")}</p>)}
+			</div>
+		})}
+	</details>
+}
+
 export type Operation = "stage"|"publish"|"share"|"pack"|"sources"|"receive"|"register"|"borrow"|"part"|"trace"
-export type Request = {operation:Operation,claims?:string[],title?:string,root?:string,needs?:string[],as?:string,
+export type Request = {operation:Operation,owners?:Record<string,string[]>,claims?:string[],title?:string,root?:string,needs?:string[],as?:string,
 	branch?:string,base?:string,repository?:string,link?:string}
 type Envelope = {schema:string,status:string,error?:string,operation:string}
 type Host = {config?:Config,peer?:string,confirm?:string}
@@ -48,11 +66,14 @@ export function ChapterEdits({api,items,open}:{api:Actions,items:ChapterEdit[],o
 
 type RecordInfo={verification?:Verification,id:string,title:string,text:string,needs:string[],previous:string[],refutes?:string[],edits:{line?:number,original?:string,revised?:string,before?:string,after?:string}[],reports:number,axioms:string[],paperAxioms:string[],sameDraftProof?:boolean}
 type LakeInfo = {status:"configured",command:string,added:string[],targets:string[]}|{status:"manual",reason:string}
+type RouteDifference={id:string,role:string,current:string,incoming:string}
 type Detail = Envelope & {
+	routeDifference?:RouteDifference,
+	pinnedRoutes?:string[],routeContext?:{id:string,title:string,text:string,roles:string[]}[],sourceDetails?:SourceDetail[],supportFiles?:string[],
 	token?:string,paths?:string[],diff?:{path:string,add:string,remove:string}[],records?:RecordInfo[],claims?:string[],
 	account?:{account:string,private:boolean},repository?:string,branch?:string,body?:string,base?:string,
 	source?:{repository?:string,commit?:string,package?:string},sections?:string[],downstream?:string[],
-	reading?:{reported?:number,articles:number,lake?:LakeInfo,survey?:string[],totals?:{before:{articles:number,declarations:number},after:{articles:number,declarations:number}}},selection?:{survey?:ChapterEdit[],legacyImports?:string[],required:string[],changes:{type:string,path?:string,missing?:string[]}[],imports:Record<string,string>},
+	reading?:{reported?:number,articles:number,lake?:LakeInfo,survey?:string[],totals?:{before:{articles:number,declarations:number},after:{articles:number,declarations:number}}},selection?:{survey?:ChapterEdit[],legacyImports?:string[],required:string[],changes:{type:string,path?:string,missing?:string[],owners?:string[],label?:string}[],imports:Record<string,string>},
 	checks?:{ok:boolean,issues:{category:string,message?:string,reason?:string,path?:string}[]},
 	supplements?:{group:"topics"|"sources"|"symbols",key:string,linkOnly:boolean,owners:string[],entry:{name?:string,title?:string,meaning?:string,version?:string,locator?:string,depends?:string[],status?:string,impact?:string,url?:string,path?:string}}[],
 	questions?:string[],missingReferences?:{path:string,target:string}[],notice?:string,toolchains?:{version:string,claims:string[]}[],
@@ -63,9 +84,28 @@ const confirmText:Partial<Record<Operation,string>>={publish:"推送并创建草
 const labels:Record<Operation,string>={stage:"本地交付分支",publish:"创建草稿 PR",share:"分享成果包",pack:"保存成果包",sources:"导出源码",receive:"接收成果",register:"登记独审封装",borrow:"跨项目复用",part:"登记可引用的引理",trace:"实际证明调用"}
 const completed:Record<string,string>={applied:"已接入本项目",unchanged:"本项目已有同版成果",saved:"已导出",staged:"已生成本地分支",published:"草稿 PR 已创建",shared:"已生成固定版本链接"}
 
+function RouteConflict({api,diff}:{api:Actions,diff:RouteDifference}){
+	const [full,setFull]=useState(false)
+	const left=diff.current.split(/\n\s*\n/),right=diff.incoming.split(/\n\s*\n/)
+	let pos=0
+	while(pos<left.length&&left[pos]===right[pos])pos++
+	const excerpt=pos<Math.max(left.length,right.length)&&Math.max(left.length,right.length)>1
+	return <>
+		<p className="alert" role="alert">路线{diff.role}《{title(api,diff.id)}》的两版陈述不同，暂未接入。</p>
+		<div className="route-compare">
+			<div><strong>本地</strong><Markdown text={!full&&excerpt?left[pos]||"此处无正文":diff.current}/></div>
+			<div><strong>来件</strong><Markdown text={!full&&excerpt?right[pos]||"此处无正文":diff.incoming}/></div>
+		</div>
+		{excerpt&&<button className="link" onClick={()=>setFull(!full)}>{full?"只看首处差异":"对照两版全文"}</button>}
+		<p>请先同步同版陈述。若适用范围确实不同，请为新命题另立编号。</p>
+	</>
+}
+
 function Scope({api,info:d}:{api:Actions,info:Detail}){
+	if(d.routeDifference)return <RouteConflict api={api} diff={d.routeDifference}/>
 	const url=d.attachment?.url||d.pull?.url
 	const unresolved=d.selection?.changes.filter(x=>["deferred","reference"].includes(x.type))
+	const attached=d.selection?.changes.filter(x=>x.type==="citation"&&x.owners)
 	const local=d.directory||d.file
 	const historical=d.legacyImports||d.selection?.legacyImports
 	const lake=d.reading?.lake
@@ -78,6 +118,9 @@ function Scope({api,info:d}:{api:Actions,info:Detail}){
 		{d.directory&&d.operation==="stage"&&<p>变更已暂存。可从新目录比较差异并继续提交，原研究分支保持不变。</p>}
 		{d.operation==="sources"&&<>
 			{d.notice?<p className="alert">{d.notice}</p>:<p>请用目标项目的 Lean 环境编译这些源码，再核对新证明是否真的调用了相应声明。</p>}
+			<SourceList items={d.sourceDetails}/>
+			{!!d.supportFiles?.length&&<details className="flow-record"><summary>另含导入模块 · {d.supportFiles.length}</summary>
+				{d.supportFiles.map(f=><p key={f}><code>{f}</code></p>)}</details>}
 			{!!d.toolchains?.length&&<details className="flow-record" open={d.toolchains.length>1}>
 				<summary>原项目记录的 Lean 版本</summary>
 				{d.toolchains.map(t=><p key={t.version}><code>{t.version}</code> · {t.claims.map(k=>title(api,k)).join("、")}</p>)}
@@ -88,6 +131,14 @@ function Scope({api,info:d}:{api:Actions,info:Detail}){
 		{d.source?.package&&<p className="flow-caption">以包内原件为准 · 成果包 {d.source.package.slice(0,12)}。打包时尚未提交的改动不在基线中。</p>}
 		{d.account&&<p><strong>{d.account.account}</strong> → {d.repository}（{d.account.private?"私有":"公开"}）<br/>新分支：{d.branch}</p>}
 		{d.operation==="share"&&d.status==="preview"&&<p>将原件上传到独立附件分支，生成可交给合作者的链接。能访问该仓库的人都能下载。</p>}
+		{!!d.pinnedRoutes?.length&&<p>为同版旧稿补记路线版本：{d.pinnedRoutes.map(k=>title(api,k)).join("、")}</p>}
+		{!!d.routeContext?.length&&<details className="flow-record">
+			<summary>{d.operation==="pack"||d.operation==="share"?"随包附上的路线陈述":"已核对路线陈述"} · {d.routeContext.length} 项</summary>
+			{d.routeContext.map(i=><section key={i.id}><strong>{i.roles.join("、")} · {i.title}</strong><Markdown text={i.text}/></section>)}
+		</details>}
+		{!!attached?.length&&<details className="flow-record"><summary>随稿附录 · {attached.length} 项</summary>
+			{attached.map((a,i)=><section key={i}><Markdown text={a.label||""}/><small>关联：{a.owners!.map(k=>title(api,k)).join("、")}</small></section>)}
+		</details>}
 		{!!d.supplements?.length&&<details className="flow-record" open>
 			<summary>{d.status==="preview"?"将补入附录":"已补入附录"} · {d.supplements.length} 项</summary>
 			{d.supplements.map(({group,key,linkOnly,owners,entry:e})=><div className="flow-appendix" key={group+":"+key}>

@@ -65,9 +65,13 @@ def handle(Request, Cache):
 				raise ValueError("请核对工作台当前连接的账号和仓库")
 		else:
 			Config = None
-		return flow.execute(Root,Body,Cache=Cache,Confirm=Request.get("confirm"),Connection=Config,
+		Reply = flow.execute(Root,Body,Cache=Cache,Confirm=Request.get("confirm"),Connection=Config,
 			Source=Path(Request["source"]) if Request.get("source") else None,
 			Output=Path(Request["output"]) if Request.get("output") else None)
+		if(Reply.get("routeDifference")):
+			# The native error channel carries text only. Keep both statements for comparison.
+			Reply["notice"] = Reply.pop("error")
+		return Reply
 	if(Op=="route-origin"):
 		return versions.proposal_origin(Root,Request["claim"])
 	if(Op=="route-update"):

@@ -10,6 +10,8 @@ mathdesk result P --bind even-square --input row.json
 
 The template is a single object in both layouts. With `research/modules.json`, registration writes `research/results/even-square/claim.json`. Otherwise it appends to `state/claims.json`. Edit the proof and verification paths to match your files. Use `--input -` for standard input. A rejected row creates no claim. Never wrap it in `schema` or `claims`.
 
+Add `--question Q1` to `--template even-square` for an existing question. The command fills `"links":[{"type":"question","id":"Q1"}]` without adding a premise.
+
 A short title
 should let a reader predict what is true. Prefer “光滑对称单阱也能使 λ₃/λ₂ 大于 9/4”
 to “反例 3” or “单阱问题”. Aim for 15–30 Chinese characters where natural.
@@ -73,6 +75,14 @@ readers of dependent results must recheck it. A binding detects drift;
 it does not authorize a submission.
 
 ## Verification note
+
+When there is no note yet, `--bind ID --input FILE` can create `verification.md` beside a single `proof.md`. Include this input-only field on the result row, or use the equivalent form in Desk:
+
+~~~json
+"write_note": {"status":"Author checked, not independently reviewed","scope":"Only the endpoint estimates","build":"none","details":"See the cited lemma, p. 3."}
+~~~
+
+Choose exactly one build value: `none`, `unbuilt`, `compiled`, `passed`, `partial` or `failed`. Use `details` for references and build instructions. If a note already exists, omit `write_note` and attach the original. No result or independent review is inferred from a compiler log.
 
 The only verification document required for a new submission is `verification.md`.
 Keep the statement, proof and direct premises in their usual record. For example:

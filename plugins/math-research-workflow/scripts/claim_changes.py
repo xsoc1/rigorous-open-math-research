@@ -107,6 +107,13 @@ def history_issues(Old, New, Required, Paths):
 		if(not Current):
 			continue
 		Retired = Current["kind"]=="withdrawn"
+		if(not Retired and Original.get("binding") and "route" in Original and "route_context" not in Original and "route" in Current):
+			import research_routes as routes
+			for Target,Role in routes.references(Original).items():
+				if(Target in routes.references(Current) and routes.endpoint_version(Old[Target])!=routes.endpoint_version(New[Target])):
+					yield Key,f"原路线{Role} {Target} 的陈述或前提已变化，先保留旧版并另立新条目"
+		if(not Retired and "route_context" in Original and Original["route_context"]!=Current.get("route_context")):
+			yield Key,"请保留原路线所指版本，适用范围改变时请另立修订版"
 		if(not Original.get("binding") and not Retired):
 			continue
 		Compare = dict(Current,kind=Original["kind"]) if Retired else Current

@@ -1,5 +1,9 @@
 # Release history
 
+## 2.43.0 · MathDesk 0.9.13 (2026-12-30)
+
+Bind route context independently of proof premises. Preflight linked files, choose appendix owners, generate a question link or an author note, and show source paths. Existing notes and proof versions remain readable.
+
 ## 2.42.0 · MathDesk 0.9.12 (2026-12-30)
 
 Validate new results before writing. Reconcile shared and per-result reading entries, check upstream chapters at planning time and distinguish a standalone review from a ready batch.

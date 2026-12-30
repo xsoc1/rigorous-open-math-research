@@ -151,6 +151,10 @@ def bind(Row, Index):
 			raise ValueError("先绑定证明前提的原件: "+P)
 		Seen.add(P)
 		Queue.extend(evidence_needs(Node))
+	if("route" in Row):
+		import research_routes
+		research_routes.check_pins(Row,Index)
+		Row["route_context"] = research_routes.pins(Row,Index)
 	Row["binding"] = dict(version=2,parents={P:signature(Index[P]) for P in Parents})
 	Row["binding"]["content"] = signature(Row)
 
@@ -644,7 +648,7 @@ def links(Refs, Keys, Key):
 		if(not isinstance(Link,dict)):
 			raise ValueError(Where+" 请使用含 type 和 id 的对象")
 		if(not isinstance(Link.get("type"),str) or Link["type"] not in LINKS):
-			Hint = "，请将 rel 改为 type" if "rel" in Link else "，可选 "+", ".join(LINKS)
+			Hint = "，请将 rel 改为 type" if "rel" in Link else '，例如 {"type":"question","id":"Q1"}，可选 '+", ".join(LINKS)
 			raise ValueError(Where+".type 缺失或无效"+Hint)
 		if(not isinstance(Link.get("id"),str) or Link["id"] not in Keys or Link["id"]==Key):
 			raise ValueError(Where+".id 请指向其他已登记条目")
@@ -693,6 +697,10 @@ def parse_record(Record, CheckPath=None):
 		if(Field not in Record or ("route" in Record and "proposed_route" in Record)):
 			raise ValueError(Key+" · open 用 proposed_route, 条件命题用 route, 仅写一处")
 		Row["route"] = Record[Field]
+	if("route_context" in Record and Row["kind"]!="withdrawn"):
+		if("route" not in Row or not isinstance(Record["route_context"],dict)):
+			raise ValueError(Key+" · 路线引用与条件登记不完整")
+		Row["route_context"] = Record["route_context"]
 	if("contribution" in Record and Row["kind"]!="withdrawn"):
 		check(Row["kind"]=="open" and "proposed_route" in Record)
 		Row["contribution"] = Record["contribution"]
@@ -721,6 +729,10 @@ def records(Data, CheckPath=None):
 	if(any("route" in R or R["kind"]=="counterexample" for R in Out)):
 		import research_routes
 		research_routes.bind(Out)
+		Index = {R["id"]:R for R in Out}
+		for Raw in Data["claims"]:
+			if(Raw.get("borrowed") and (Issue:=research_routes.borrowed_issue(Raw,Index))):
+				Index[Raw["id"]]["route_issue"] = Issue
 		if(any(R["kind"]=="open" and "route" in R for R in Out)):
 			import route_credit
 			route_credit.annotate(Out)
@@ -871,12 +883,18 @@ def catalog(Root, Legacy=None, Files=None):
 	return dict(Legacy,claims=modules.claims(Legacy["claims"],Parts))
 
 
-def template(Root, Key):
+def template(Root, Key, Question=None):
 	"""Only emit the row. --input chooses the actual ledger, never the author."""
 	if(not re.fullmatch(r"[\w][\w.-]{0,71}",Key)):
 		raise ValueError("请给出有效的成果编号")
 	Folder = (modules.RESULTS if modules.enabled(Root) else "notes/")+Key+"/"
-	return dict(id=Key,kind="result",title="",text="",needs=[],links=[],files=[
+	Links = []
+	if(Question is not None):
+		Index = {R["id"]:R for R in catalog(Root)["claims"]}
+		if(Question==Key or Index.get(Question,{}).get("kind") not in {"question","open"}):
+			raise ValueError("--question 请指定该项目已有的问题编号："+Question)
+		Links.append(dict(type="question",id=Question))
+	return dict(id=Key,kind="result",title="",text="",needs=[],links=Links,files=[
 		dict(role="proof",path=Folder+"proof.md",locator="L1"),
 		dict(role="note",path=Folder+"verification.md",locator="核验说明")])
 
@@ -915,6 +933,7 @@ def main():
 	Parser.add_argument("project",type=Path)
 	Mode = Parser.add_mutually_exclusive_group(required=True)
 	Mode.add_argument("--template",metavar="ID",help="print one editable result row for this project's layout")
+	Parser.add_argument("--question",help="include a question link in a new template")
 	Mode.add_argument("--bind",metavar="NEW_ID")
 	Parser.add_argument("--input",metavar="FILE",help="with --bind, register a new result from a single JSON row or - for stdin")
 	Mode.add_argument("--evidence",metavar="ID",help="read current tier and appendix; * for all visible results")
@@ -924,8 +943,10 @@ def main():
 	Target = local(Root,"state/claims.json")
 	if(Args.input is not None and Args.bind is None):
 		Parser.error("--input requires --bind ID")
+	if(Args.question is not None and Args.template is None):
+		Parser.error("--question requires --template ID")
 	if(Args.template is not None):
-		print(json.dumps(template(Root,Args.template),ensure_ascii=False,indent=2))
+		print(json.dumps(template(Root,Args.template,Args.question),ensure_ascii=False,indent=2))
 		return
 	if(Args.bind is None):
 		Data = catalog(Root)
@@ -941,6 +962,7 @@ def main():
 		print(json.dumps(Result,ensure_ascii=False,indent=2))
 		return
 	Incoming = candidate(Root,Args.bind,Args.input) if Args.input is not None else None
+	NoteFields = Incoming.pop("write_note",None) if Incoming is not None else None
 	with state.writer_lock(local(Root,".research-state/claims.lock")), modules.snapshot():
 		Files = modules.files(Root)
 		Name = modules.RESULTS+Args.bind+"/claim.json"
@@ -948,9 +970,8 @@ def main():
 		Old = state.read_optional(Target)
 		Legacy = json.loads(Old,object_pairs_hook=modules.unique) if Old else dict(schema="mathdesk/claims-v1",claims=[])
 		if(Incoming is not None):
-			if(any(R["id"].casefold()==Args.bind.casefold() for R in catalog(Root,Legacy,Files)["claims"])):
-				raise ValueError(Args.bind+" · 已有登记，请勿覆盖原件")
 			Modular = bool(Files)
+			modules.require_new_key(Root,Args.bind,(R["id"] for R in catalog(Root,Legacy,Files)["claims"]),Files,Modular)
 			if(Modular):
 				# Stage in the request-local snapshot; no incomplete module can reach disk.
 				if(local(Root,Name).exists()):
@@ -998,29 +1019,32 @@ def main():
 		if(Incoming is not None):
 			from reading_materials import reader_file, reader_path
 			parse_record(Row,lambda N:reader_path(Root,N))
-		verification_note.prepare(Root,Row,local,Discover=True)
-		for I,F in enumerate(Row["files"]):
-			Item = local(Root,F["path"])
-			if(Item==Target):
-				raise ValueError(Args.bind+" · 不能将待写入的登记文件用作原件："+F["path"])
-			if(Incoming is not None and not F["path"].endswith(".lean") and not reader_file(F["path"])):
-				raise ValueError(Args.bind+" · 请用可阅读的成果原件，不要登记指令或机器记录："+F["path"])
-			if(not Item.is_file() or not 0<Item.stat().st_size<=8_000_000):
-				raise ValueError(f"{Args.bind} · files[{I}].path 缺失、为空或过大：{F['path']}")
-			Value = state.file_hash(Item)
-			check(F.setdefault("sha256",Value)==Value)
-		attach_review_sources(Root,Row)
-		bind(Row,Index)
-		Body = state.json_bytes(dict(Draft,**Row) if Modular else Legacy)
-		check(len(Body)<=1_000_000)
-		Info = evidence(Root,Data,Args.bind)[Args.bind]
-		if(Incoming is not None and Info.get("code")!="reported"):
-			Reason = (Info.get("issues") or Info.get("appendix",{}).get("missing") or ["请附核验说明 verification.md"])[0]
-			raise ValueError(Args.bind+" · 成果未登记："+Reason)
-		if(Materials!=[]):
-			import reading_materials
-			reading_materials.merge(Root,Materials,Args.bind)
-		state.atomic_write(Target,Body,Old)
+		with verification_note.author_note(Root,Row,NoteFields):
+			verification_note.prepare(Root,Row,local,Discover=True)
+			for I,F in enumerate(Row["files"]):
+				Item = local(Root,F["path"])
+				if(Item==Target):
+					raise ValueError(Args.bind+" · 不能将待写入的登记文件用作原件："+F["path"])
+				if(Incoming is not None and not F["path"].endswith(".lean") and not reader_file(F["path"])):
+					raise ValueError(Args.bind+" · 请用可阅读的成果原件，不要登记指令或机器记录："+F["path"])
+				if(not Item.is_file() or not 0<Item.stat().st_size<=8_000_000):
+					raise ValueError(f"{Args.bind} · files[{I}].path 缺失、为空或过大：{F['path']}")
+				Value = state.file_hash(Item)
+				check(F.setdefault("sha256",Value)==Value)
+			attach_review_sources(Root,Row)
+			bind(Row,Index)
+			Body = state.json_bytes(dict(Draft,**Row) if Modular else Legacy)
+			check(len(Body)<=1_000_000)
+			Info = evidence(Root,Data,Args.bind)[Args.bind]
+			if(Incoming is not None and Info.get("code")!="reported"):
+				Reason = (Info.get("issues") or Info.get("appendix",{}).get("missing") or ["请附核验说明 verification.md"])[0]
+				raise ValueError(Args.bind+" · 成果未登记："+Reason)
+			Writes = []
+			if(Materials):
+				import reading_materials
+				_,Writes = reading_materials.prepare_merge(Root,Materials,Args.bind)
+			with state.registration(Writes):
+				state.atomic_write(Target,Body,state.NEW_FILE if Old is None else Old)
 	if(Info.get("code")=="reported"):
 		Note = Info["verification"]
 		print("已登记: "+Args.bind+" · "+Note["status"]+" · Lean: "+Note["compilation"])

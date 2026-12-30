@@ -17,7 +17,9 @@
 
 **先让读者看到问题.** 总览从 `state/overview.md` 读取研究目标和数学背景, 再显示选中的命题. 按 [math-writing 约定](../plugins/math-research-workflow/skills/math-research-workflow/references/mathematical-writing.md) 写清量词、假设和已知结论的限度. 改变目标时保留原稿与成立范围, 更新总览和接续位置. 背景只写问题的由来和主要困难, 进展另放接续页. 计算表和证书先用 `purpose` 交代判定目标、表格读法和推论边界. 局部结果按实际范围登记。
 
-**新稿登记。** 用 `mathdesk result P --template ID` 取得一条记录，填写后用 `mathdesk result P --bind ID --input FILE`。程序核对命题、原件与核验说明后，按项目布局写入单篇或追加旧式清单。若已在项目中写好未绑定条目，沿用 `--bind ID`。阅读器隔离格式损坏的单篇，缺失前提不可用于交付。
+**新稿登记。** 用 `mathdesk result P --template ID` 取得一条记录；可加 `--question Q1` 关联已有问题。填写后用 `mathdesk result P --bind ID --input FILE`。程序核对命题、原件与核验说明后，按项目布局写入单篇或追加旧式清单。若已在项目中写好未绑定条目，沿用 `--bind ID`。阅读器隔离格式损坏的单篇，缺失前提不可用于交付。 新建说明时，`write_note` 只选择一个编译状态，原文与引文另写，已有说明直接引用。
+
+**合稿与接收。** `flow plan` 列出待同步文件和使用位置，按实际同批引用选择稿件和附录归属。分支预检与 GitHub 核对依然独立。路线目标、条件与实例按原陈述核对，不把待证条件写入直接前提。源码路径区分本篇、证明前提和整稿附带的材料。
 
 **命题复核和附录。** 提交时信任作者登记。随 proof.md 写 verification.md，分三行写核验状态、核验范围、Lean 编译。无 Lean 写无源码；若有，仅交 .lean 源码，写明是否编译及结果，编译产物留在本机。无需全文覆盖检查和预先独审，按需复审具体命题。 保留引用原文、版本、位置与用途。旧版报告只对当时的材料有效，不设时间期限。
 
@@ -226,7 +228,7 @@ Lean 编译：无源码
 
 ## Pipeline full flow: from a math problem to a verified result
 
-MathDesk accepts an author verification note (status, scope, Lean build). Lean is optional; only source is shared. Review selected claims on request. The protocol descriptions below document optional or legacy workflows, not submission gates.
+MathDesk accepts an author verification note (status, scope, Lean build). Lean is optional; only source is shared. Review selected claims on request. The protocol descriptions below document optional or legacy workflows, not submission gates. Route targets, conditions and examples are checked as statement references. Delivery planning flags mismatched references before an isolated branch preview.
 
 Use [hints by question](../plugins/math-research-workflow/skills/math-research-workflow/references/research-hints.md) only when they
 could change a decision. New projects carry a local copy. Existing projects can

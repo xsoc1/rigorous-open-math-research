@@ -25,6 +25,7 @@ import threading
 import time
 
 UNCHECKED = object()
+NEW_FILE = object()
 
 
 def hidden_child_options(Platform=None):
@@ -85,12 +86,47 @@ def atomic_write(Item, Data, ExpectedData=UNCHECKED):
 			Stream.flush()
 			os.fsync(Stream.fileno())
 		def replace_current():
-			if(ExpectedData is not UNCHECKED and read_optional(Item) != ExpectedData):
+			if(ExpectedData is not NEW_FILE and ExpectedData is not UNCHECKED and read_optional(Item) != ExpectedData):
 				raise ValueError("file changed during save; merge the current contents")
-			os.replace(Name, Item)
+			if(ExpectedData is NEW_FILE):
+				# Publish only complete bytes; an editor may have created the file meanwhile.
+				if(os.name=="nt"):
+					os.rename(Name,Item)
+				else:
+					os.link(Name,Item)
+			else:
+				os.replace(Name,Item)
 		retry_io(replace_current)
 	finally:
 		Path(Name).unlink(missing_ok=True)
+
+
+@contextmanager
+def registration(Writes):
+	"""Under the project lock, restore only files still bearing this registration's bytes."""
+	Saved = []
+	try:
+		for Pathname,Body,Old in Writes:
+			atomic_write(Pathname,Body,NEW_FILE if Old is None else Old)
+			Saved.append((Pathname,Body,Old))
+		yield
+	except BaseException:
+		Conflicts = []
+		for Pathname,Body,Old in reversed(Saved):
+			def remove_own():
+				if(read_optional(Pathname)!=Body):
+					raise ValueError("changed during rollback")
+				Pathname.unlink()
+			try:
+				if(Old is None):
+					retry_io(remove_own)
+				else:
+					atomic_write(Pathname,Old,Body)
+			except (OSError,ValueError):
+				Conflicts.append(str(Pathname))
+		if(Conflicts):
+			raise ValueError("未能撤销本次写入，请先核对："+"、".join(Conflicts))
+		raise
 
 
 def preserve_blob(Item, Data):

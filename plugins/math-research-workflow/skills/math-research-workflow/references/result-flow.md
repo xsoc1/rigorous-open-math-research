@@ -13,7 +13,7 @@ mathdesk flow impact --project P --base origin/main
 ```
 
 - `P` 是研究目录. `origin/main` 应换成已获取的目标主线或提交. 不给 `--base` 时按本机全部登记列出, 不推断哪些成果已合入.
-- `candidate` 表示可从基线分出交付稿，`portable` 表示可本地分享。`claims` 列出本批登记，`required` 列出主线已有的同版前提。`verification` 是随稿说明，不产生独审结论。`delivery` 将登记齐全的新稿列作 `recorded`。
+- `candidate` 表示可进入分支预检，`portable` 表示可本地分享。`claims` 列出本批登记，`required` 列出主线已有的同版前提。`verification` 是随稿说明，不产生独审结论。`delivery` 将登记齐全的新稿列作 `recorded`。
 - `state: survey` 表示登记已齐，组装分支前还有章节需处理。`survey` 中列出章节和原因。`review` 要复看内容或补齐同批引用，`conflict` 要先处理双改或冻结原件。`add/edit/sync` 分别指新增、修订、同步依据；`deferred` 表示新节另行交付。可以单独导出成果包。若有 `includedIn`，按里面的入口选整批即可，单篇的 `survey` 只说明拆开提交时还差什么。若出现 `upstream: true`，指出的是主线已有而本机尚缺的相关章节；先合入该节，读过再同步。
 - 若共用一节综述的新稿须同时提交，查看 `joint`。每组 `roots` 是需要一起选择的入口，`claims` 还包括随稿带入的前提。`ready` 计入这些组合；逐篇分享仍看 `groups`。组合有冲突时看 `jointIssues`，其它批次不受牵连。未处理的章节冲突不会因组合而消失。
 - 如需查询旧记录，用 `flow coverage` 读取已登记的声明、报告和定位；它不扫描正文寻找额外断言。`returnNote.findings` 保留逐条意见。先核对受影响的文件与版本。
@@ -24,6 +24,16 @@ mathdesk flow impact --project P --base origin/main
 ~~~sh
 mathdesk flow plan --project P --base origin/main --claim Left --claim Right
 mathdesk flow stage --project P --base origin/main --claim Left --claim Right --branch codex/two-bounds
+~~~
+
+### 先看引用，再决定如何合稿
+
+`references` 列出未能带入的引用。`sync` 先核对本地和主线的差异，`joint` 可按 `include` 与另一篇一同交付，`context` 需要同版路线目标、条件或实例。`path` 和 `line` 指向使用处。一条阅读链接不会自动变成证明前提。`ready` 统计候选方案，不是独立论文数；正式预检仍会检查隔离候选。
+
+`appendix` 列出随综述带入的定义和关联。优先使用作者指定的文献范围；多篇共用的记号可以有多个 `owners`。如需调整，在交付面板勾选，或按计划中给出的键向 `flow --input -` 传入下面这样的请求。只允许在相应的 `options` 中选择。生成分支时复用同一请求及该次预览的确认值。
+
+~~~json
+{"schema":"mathdesk/flow-v1","operation":"stage","base":"origin/main","branch":"codex/pair","claims":["Left","Right"],"owners":{"sym-radius":["Right"]}}
 ~~~
 
 ## 从封装到接收
@@ -44,6 +54,8 @@ mathdesk flow receive --project Q --from ../T.mathdesk.zip --confirm TOKEN
 
 接收预览中，`questions` 来自新增稿已有的所属问题和反例关系，`sections` 指出要复看的章节。`missingReferences` 提示包内和接收目录都没有的链接目标。若其中有证明前提，请作者用 `needs` 补录；不要自动收集链接所指材料。反例的目标已绑定前提时，两端还要核对这些前提的版本。旧包未记录目标的前提版本时，应从原项目用新版重新打包，不必改写原稿或重做独审。
 
+发包、接收、跨项目复用和合入前会比较 `route` 引用的目标、条件和实例。新版成果包只附所引条目的陈述和版本，不自动带入其证明。若同编号的文字不同，先看 `routeDifference` 里的本地和来件陈述。若提示旧包缺少路线版本，在原工作区核对后重新打包。缺少对应问题时先同步同版原文；同编号异文不合并。原有作者复核和证明前提保持各自的版本。
+
 ## 在另一篇文章或项目中复用
 
 ```sh
@@ -63,6 +75,8 @@ mathdesk flow trace --project Q --from evidence/run-manifest.json
 - `borrow` 和 `part` 都先预览, 加 `--confirm TOKEN` 才写入. 跨项目引入保留原标识和版本, 不会把两个项目的同名问题当成同一个对象. 同一工作区有来源项目时, 使用现有本机检出查已知撤回与异议. 离线副本只能反映所见版本; 用 `pins` 对照更新后的确切来源, 按 `downstream` 查影响. 不自动升级或替换已引用的命题.
 - 即使本篇未附 Lean，`assets --claim ID` 的 `premiseSources` 也可显示前提中登记的源码数。`sources` 从所选声明出发, 在项目外的新目录准备同版 Lean 源码及所需导入. 有确切绑定时使用对应原件; 同名源码不同版、缺件或来源不明时先解决差异. 整篇原文和其他声明仍留在 `pack` 与 `stage` 的交付范围. `toolchains` 按原稿列出已记录的 Lean 版本. 多个版本并存时 `toolchain` 为空, 仍可导出纯源码; 结合外部模块和 `imports` 在目标版本复编. 不复制旧的编译产物. 旧稿若依赖未单列的本地定义, 只取原核验所在 Git 版本中, 属于该稿核验目录或同版复现清单明确列出的源码. 只读旧版清单的模块名, 不运行项目脚本. 所有同名副本须与其一致, `legacyImports` 列出须另行复查的模块. 普通工作稿不能补缺. 接口不相容时先证明适配步骤. 新证明和整篇覆盖仍须另验.
 - 作者核验检测到已有原件时返回 `premise_hint`. `trace` 也可单独分析成功的真实核验清单, 从主声明追到第一个已登记的证明调用. `offers` 指出可独立登记的分项. 没有完全匹配的调用保留待核, 不因导入模块就自动改写 `needs`. 实际使用和完整性由封装器及独审者复核.
+
+`assets --claim ID` 和 `sources` 中的 `sourceDetails` 给每个已登记源文件一条最短引用路径。`self`、`direct`、`indirect` 分别表示本篇、直接和间接前提。`paper` 是同稿其他声明的前提，`part` 经由整稿与分项关系带入。仅因模块导入而带入的文件另列在 `supportFiles`。这些路径反映登记关系，不代替 Lean 对实际调用的核查。
 
 ## 只送出本次完成的成果
 

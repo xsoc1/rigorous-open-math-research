@@ -24,7 +24,7 @@ FIELDS = {
 	"register":("claims","as"), "part":("claims","root","title","needs","as"),
 	"borrow":("claims",), "pins":(), "receive":("link",),
 	"sources":("claims",), "pack":("claims",), "share":("claims","repository","branch"),
-	"stage":("claims","base","repository","branch"), "publish":("claims","base","repository","branch")
+	"stage":("claims","base","repository","branch","owners"), "publish":("claims","base","repository","branch","owners")
 }
 FILES = {"register","receive","trace"}
 PROJECTS = {"borrow","pins","assets"}
@@ -42,7 +42,12 @@ def validate(Request, Source, Output, Confirm):
 		if(K not in Request):
 			continue
 		Value = Request[K]
-		if(K in ("claims","needs")):
+		if(K=="owners"):
+			ensure(isinstance(Value,dict) and len(Value)<=768 and all(
+				re.fullmatch(r"(?:sym|topic|ref)-[\w.-]{1,72}",Name) and isinstance(Ids,list)
+				and 0<len(Ids)<=256 and all(isinstance(I,str) for I in Ids) and len(Ids)==len(set(Ids))
+				for Name,Ids in Value.items()),"每条附录须至少关联一篇稿件")
+		elif(K in ("claims","needs")):
 			ensure(isinstance(Value,list) and len(Value)<=256 and all(isinstance(S,str)
 				and re.fullmatch(r"[\w.-]{1,72}",S) for S in Value) and len(set(Value))==len(Value),"命题列表无效或重复")
 		else:
@@ -96,7 +101,7 @@ def intake(View, Op, Request, Source, Confirm):
 		if(Op=="borrow"):
 			Peer = view(Source)
 			ensure(Peer.root!=View.root,"同项目请直接引用命题版本")
-			Group = exchange.borrow(Peer,Keys)
+			Group = exchange.borrow(Peer,Keys,View)
 			Records,Blobs = Group.records,Group.paths
 			Origin = dict(repository=exchange.source_id(Peer),commit=Group.commit)
 		elif(Op=="part"):
@@ -130,13 +135,15 @@ def outbound(View, Op, Request, Output, Confirm, Connection):
 	if(Op in ("stage","publish")):
 		if(Account):
 			flow_github.check_target(Account,View.base,Fresh=True)
-		Result = release.stage(View,Keys,Repo,Request["branch"],Output,Confirm,Account)
+		Result = release.stage(View,Keys,Repo,Request["branch"],Output,Confirm,Account,Request.get("owners"))
 		Status = "blocked" if not Result["checks"]["ok"] else "published" if "pull" in Result else "staged" if Output else "preview"
 		return dict(Result,status=Status)
 	Group = materials.Collection(View,Keys)
 	Raw,Manifest = exchange.pack(Group)
 	Result = dict(Group.describe(),status="preview",repository=Group.repository,commit=Group.commit,
 		versions=Manifest["pins"],bytes=len(Raw))
+	if(Statements:=exchange.route_summary(Group.records,View.raw)):
+		Result["routeContext"] = Statements
 	if(Account):
 		Result.update(account=Account,branch=Request["branch"])
 		Result["token"] = exchange.fingerprint([Request,Account,Manifest])
@@ -205,6 +212,8 @@ def execute(Root, Request, *, Source=None, Output=None, Confirm=None, Cache=None
 			except desk_storage.FAILURES as Error:
 				Result["storage"] = dict(status="blocked",error=str(Error))
 		return dict(schema=SCHEMA,operation=Op,status="ok") | Result
+	except exchange.RouteDifference as Error:
+		return dict(schema=SCHEMA,operation=Op,status="blocked",error=str(Error),routeDifference=Error.comparison)
 	except subprocess.TimeoutExpired:
 		Message = "Git 或 GitHub 未在限时内返回。若正在提交，请先核对远端分支，再按原预览重试。"
 	except (KeyError,TypeError,AttributeError,IndexError,RecursionError,StopIteration) as Error:

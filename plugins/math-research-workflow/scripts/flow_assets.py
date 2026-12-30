@@ -83,6 +83,7 @@ def workspace_holds(View, Cache):
 	if(View.root not in Roots):
 		return Blocked
 	Repositories = {Name for Chain in Pins.values() for Name in Chain}
+	Matches = defaultdict(list)
 	for Other in Roots-{View.root}:
 		if(not Other.is_absolute() or not Other.is_dir()):
 			continue
@@ -93,11 +94,15 @@ def workspace_holds(View, Cache):
 			continue
 		try:
 			Peer = Library(Other,Cache=Cache,CheckPins=False)
-			for I in compare_pins(View,Peer,Repo):
+			# Missing local pins are checked by reason(), not an upstream conflict.
+			for I in compare_pins(View,Peer,Repo,CheckLocal=False):
 				if(I["status"]=="hold"):
 					Blocked[I["id"]] = "上游版本需复查："+(I["reason"] or "声明或原件已改变")
+				elif(I["status"]=="current" and Repo.startswith("local:")):
+					Matches[I["id"]].append(Repo)
 		except (ValueError,KeyError,AttributeError,OSError,TypeError):
 			Blocked.update({K:"无法核对来源项目的登记" for K,P in Pins.items() if Repo in P})
+	View.local_sources = {K:Names[0] for K,Names in Matches.items() if len(Names)==1 and K not in Blocked}
 	return Blocked
 
 
@@ -136,11 +141,20 @@ class Library:
 			and not R.get("aliasOf") and delivery.sealed(R) and R["check"].get("piece")
 			and K not in self.returns and K not in self.disputed}
 		self.scope_checks = {}
+		import research_routes
+		self.route_changes = {K:Issue for K in self.rows.keys() & self.before.keys()
+			if (Issue:=research_routes.difference(K,self.rows,self.before))}
+		for Key,Row in self.rows.items():
+			for Target,Role in research_routes.references(Row).items():
+				if(any(F["state"]!="same" for F in self.rows[Target]["files"] if F["role"]=="proof")):
+					self.route_changes[Key] = f"{Key} · 路线{Role} {Target} 的原稿已变化或未绑定，请核对所引版本"
+					break
 		# A declared result can travel. It is not an independent Lean receipt.
 		self.reported = {K for K,R in self.rows.items() if R["kind"] in review.review_evidence.DELIVERABLE
 			and not R.get("aliasOf") and delivery.recorded(R) and not R.get("formal")
 			and K not in self.returns and K not in self.disputed}
 		self.shareable = self.eligible | self.reported
+		self.local_sources = {}
 		self.holds = workspace_holds(self,Cache) if CheckPins else {}
 		for Group in (self.eligible,self.reported,self.shareable):
 			Group.difference_update(self.holds)
@@ -160,14 +174,18 @@ class Library:
 		return checks.git(self.root,"cat-file","blob",Oid)==review.read(File,8_000_000)
 
 	def integrated(self, Key):
-		return Key in self.before and all(same_version(self.rows[K],self.before.get(K)) for K in self.rows[Key]["closure"])
+		return Key in self.before and all(K not in self.route_changes and same_version(self.rows[K],self.before.get(K)) for K in self.rows[Key]["closure"])
 
-	def reason(self, Key, *, Inherited=False):
+	def reason(self, Key, *, Inherited=False, RefreshRoute=False):
 		R = self.rows.get(Key)
 		if(not R):
 			return "找不到登记："+Key
+		if(Key in self.route_changes):
+			return self.route_changes[Key]
 		if(Key in self.holds):
 			return self.holds[Key]
+		if(R.get("route_issue") and not RefreshRoute):
+			return R["route_issue"]
 		if(Key in self.disputed):
 			return "有反例，先核对适用范围"
 		if(Key in self.children):
@@ -269,7 +287,8 @@ class Library:
 				family=K,versions=[dict(id=M,title=self.rows[M]["title"],version=version(self.rows[M]),
 					changed=self.rows[M]["text"]!=R["text"] or self.rows[M].get("interface")!=R.get("interface"),
 					status=self.rows[M]["check"]["code"]) for M in Members],
-				parts=sorted(self.pieces[K]),parents=parts(Selected,self.rows),uses=sorted(self.users[Selected["id"]]),
+				parts=sorted(self.pieces[K]),parents=parts(Selected,self.rows),
+				uses=sorted(C for C in self.users[Selected["id"]] if Selected["id"] in self.rows[C]["needs"]),
 				pin=version(Selected),needs=Selected["needs"],blockers=Problems,
 				mode="reading" if Problems else "reported" if self.reported.intersection(Selected["closure"]) else "conditional" if any(paper_axioms(self.rows[I]) for I in Selected["closure"]) else "verified")
 			if(Selected["id"] in self.reported):
@@ -279,10 +298,13 @@ class Library:
 					for F in ("text","gap","purpose","next","proposed_route","route"))
 			if(Key):
 				Original = self.raw[Key]
-				if(not Problems and Key in self.reported and not Item["verification"]["sources"]):
-					# Count only registered originals. Imports and pins are resolved on explicit export.
-					Item["premiseSources"] = len({F["path"] for N in Selected["closure"] if N!=Key
-						for F in self.rows[N]["files"] if F["role"]=="lean" and F["path"].endswith(".lean")})
+				if(not Problems):
+					# The detail view counts registered originals, not a guessed import closure.
+					Files = [(N,F["path"]) for N in Selected["closure"] for F in self.rows[N]["files"]
+						if F["role"]=="lean" and F["path"].endswith(".lean")]
+					Item["sourceDetails"] = source_details(self.rows,[Key],Files)
+					if(Key in self.reported and not Item["verification"]["sources"]):
+						Item["premiseSources"] = len(Item["sourceDetails"])
 				Item.update(text=Selected["text"],scope=Selected["check"].get("scope",""),
 					assumptions=Selected.get("formal",{}).get("assumptions",{}),
 					purpose=Original.get("purpose",""),borrowed=Original.get("borrowed"),
@@ -291,6 +313,49 @@ class Library:
 					downstream=descendants(self.users,Key),alternatives=self.children.get(Key,[]))
 			Items.append(Item)
 		return Items
+
+
+def source_paths(Rows, Keys):
+	"""Prefer proof paths. A sibling premise or a paper owner is a distinct edge."""
+	from collections import deque
+	Queue = deque(Keys)
+	Paths = {K:([K],"self") for K in Keys}
+	Extra = deque()
+	while Queue or Extra:
+		if(not Queue):
+			Key,Other,Role = Extra.popleft()
+			if(Other in Rows and Other not in Paths):
+				Paths[Other] = (Paths[Key][0]+[Other],Role)
+				Queue.append(Other)
+			continue
+		Key = Queue.popleft()
+		Row = Rows[Key]
+		Chain,Level = Paths[Key]
+		for Other in Row.get("needs",[]):
+			if(Other in Rows and Other not in Paths):
+				Role = Level if Level in ("paper","part") else "direct" if len(Chain)==1 else "indirect"
+				Paths[Other] = (Chain+[Other],Role)
+				Queue.append(Other)
+		Extra.extend((Key,K,"paper") for K in Row.get("paper_needs",{}))
+		Extra.extend((Key,K,"part") for K in parts(Row,Rows))
+	return Paths
+
+
+def source_details(Rows, Keys, Files):
+	"""Explain the supplied inventory, without deciding which files may be exported."""
+	Paths = source_paths(Rows,Keys)
+	Out = []
+	Seen = set()
+	Order = ("self","direct","indirect","paper","part")
+	# An imported module may be carried by a sibling with no path from the selected statement.
+	Registered = [I for I in Files if I[0] in Paths]
+	for Key,Name in sorted(Registered,key=lambda I:(Order.index(Paths[I[0]][1]),len(Paths[I[0]][0]),I[1],I[0])):
+		if(Name in Seen):
+			continue
+		Seen.add(Name)
+		Chain,Role = Paths[Key]
+		Out.append(dict(file=Name,level=Role,chain=[dict(id=K,title=Rows[K].get("title") or K) for K in Chain]))
+	return Out
 
 
 def descendants(Reverse, Key):

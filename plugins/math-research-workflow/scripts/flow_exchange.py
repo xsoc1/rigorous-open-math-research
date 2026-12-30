@@ -18,6 +18,7 @@ import verification_note
 import proof_delivery
 import reading_materials as reading
 import research_notes as notes
+import research_routes as routes
 from reading_materials import local
 from agent_review import ensure
 from flow_assets import parts, version, seal_file, proof_key, same_version, sources_for
@@ -42,21 +43,43 @@ def refuted(Entries):
 
 
 def context_pin(Row, Refuted):
-	# Ordinary reading links and statements without pinned parents keep their v1 identity.
-	Content = records.signature(Row)
-	Parents = Row.get("binding",{}).get("parents")
-	if(Row["id"] in Refuted and Parents):
-		return fingerprint([Content,sorted(Parents.items())])
-	return Content
+	return routes.endpoint_version(Row) if Row["id"] in Refuted else records.signature(Row)
+
+
+class RouteDifference(ValueError):
+	def __init__(self, Row, Key, Role, Incoming, Current):
+		super().__init__(f"{Row['id']} · 路线{Role} {Key} 与本地陈述不同，请先核对两版原文")
+		self.comparison = dict(id=Key,role=Role,incoming=Incoming,current=Current)
+
+
+def compare_statement(View, Row, Key, Role, Text):
+	"""The excerpt explains a conflict. Only the original version and premise checks authorize intake."""
+	ensure(isinstance(Text,str) and Text.strip(),"缺少路线陈述："+Key)
+	if(Key in View.raw and View.raw[Key]["text"]!=Text):
+		raise RouteDifference(Row,Key,Role,Text,View.raw[Key]["text"])
+
+
+def route_summary(Entries, Index):
+	Roles = {}
+	for Row in Entries.values():
+		for Key,Role in routes.references(Row).items():
+			Roles.setdefault(Key,set()).add(Role)
+	return [dict(id=K,title=Index[K]["title"],text=Index[K]["text"],roles=sorted(Roles[K])) for K in sorted(Roles)]
 
 
 def pack(Group):
 	ensure(not Group.publish,"发布差异不能代替跨机原件")
 	Refuted = refuted(Group.records)
 	Manifest = dict(schema=FORMAT,repository=Group.repository,commit=Group.commit,roots=Group.keys,
-		records=Group.records,pins={K:version(Group.records[K]) for K in Group.records},
+		records=Group.records.copy(),pins={K:version(Group.records[K]) for K in Group.records},
 		context={K:context_pin(Group.view.raw[K],Refuted) for K in Group.context},
 		files={N:state.digest(Raw) for N,Raw in Group.paths.items()})
+	# Include only the statement, never a private proof or a local path. The
+	# recipient removes this transport field before cataloguing the version.
+	for Key,Row in Group.records.items():
+		if(Pins:=Row.get("route_context")):
+			Manifest["records"][Key] = dict(Row,route_context={
+				K:dict(P,text=Group.view.raw[K]["text"]) if K not in Group.records else P for K,P in Pins.items()})
 	Raw = state.json_bytes(Manifest)
 	ensure(len(Raw)<=6_000_000,"登记清单过大，请分批")
 	Stream = io.BytesIO()
@@ -115,7 +138,31 @@ def dependencies(View, Additions, Inherited=()):
 	return Used
 
 
-def proposal(View, Records, Files, *, Inherited=()):
+def same_registration(Existing, Incoming, Sender, Index):
+	"""Borrowing moves external links into provenance. Match that representation only at its source."""
+	if(not Existing.get("borrowed") or not Incoming.get("route_context")):
+		return reviewed_same(Existing,Incoming)
+	Record = sources_for(Existing).get(Sender)
+	Issue = routes.borrowed_issue(Existing,Index)
+	if(Issue):
+		ensure(Record,Issue)
+		# Complete missing evidence from the original, never override a known conflict.
+		ensure(not routes.borrowed_issue(dict(Existing,route_context=Incoming["route_context"]),Index),Issue)
+	if(reviewed_same(Existing,Incoming)):
+		return True
+	if(not Record):
+		return False
+	History = {(I["type"],I["id"]):I["version"] for I in Record.get("context",[])}
+	Keep = []
+	for Link in Incoming.get("links",[]):
+		Key = Link["id"]
+		if(Key in Index and History.get((Link["type"],Key))==records.signature(Index[Key])):
+			continue
+		Keep.append(Link)
+	return reviewed_same(Existing,dict(Incoming,links=Keep))
+
+
+def proposal(View, Records, Files, *, Inherited=(), Sender=""):
 	"""Additive registry adapter for both layouts. No in-place rewriting of issued identifiers."""
 	Writes = {}
 	Root = View.root
@@ -136,9 +183,26 @@ def proposal(View, Records, Files, *, Inherited=()):
 			Prior = View.raw[Key].get("borrowed")
 			if(Prior and Row.get("borrowed")):
 				ensure(Prior["repository"]==Row["borrowed"]["repository"],"同名引入项来自不同项目："+Key)
-			ensure(reviewed_same(View.raw[Key],Row),"现有同名登记与来件不同，请另立修订版："+Key)
-			ensure(not View.reason(Key),Key+" · "+View.reason(Key))
+			Origin = Sender or Row.get("borrowed",{}).get("repository") or View.local_sources.get(Key)
+			ensure(same_registration(View.raw[Key],Row,Origin,View.raw),"现有同名登记与来件不同，请另立修订版："+Key)
+			Refresh = bool(Row.get("route_context") and "route_context" not in View.raw[Key])
+			Reason = View.reason(Key,RefreshRoute=Refresh)
+			ensure(not Reason,Key+" · "+Reason)
+			if(Refresh):
+				Name = modules.RESULTS+Key+"/claim.json"
+				if(Name in Modules):
+					Old[Name] = Modules[Name]
+					Original = dict(modules.entry(Name,Old[Name]))
+					Original["route_context"] = Row["route_context"]
+					Writes[Name] = Modules[Name] = state.json_bytes(Original)
+					ensure(len(Writes[Name])<=1_000_000,"登记过大："+Key)
+				else:
+					Original = next(R for R in Central["claims"] if R["id"]==Key)
+					Original["route_context"] = Row["route_context"]
+					Writes[CLAIMS] = state.json_bytes(Central)
+					ensure(len(Writes[CLAIMS])<=1_000_000,"旧清单过大，请先分拆项目")
 			continue
+		modules.require_new_key(Root,Key,View.raw,Modules,View.modular)
 		Additions.append(Key)
 	New = {K:Records[K] for K in Additions}
 	Used = dependencies(View,Records,Inherited)
@@ -161,6 +225,7 @@ def proposal(View, Records, Files, *, Inherited=()):
 	Index = {R["id"]:R for R in Rows}
 	for K in Records:
 		Row = Records[K]
+		routes.check_pins(Row,Index)
 		for Group,Entries in Row.get("research",{}).items():
 			for Metadata in Entries.values():
 				notes.validate(Root,Group,Metadata,set(Index),CheckFiles=False)
@@ -246,6 +311,11 @@ def check_inventory(P, Blobs):
 				Required.add(K)
 	ensure(Required==Have.keys(),"包中夹带了无关登记")
 	Expected = {L["id"] for R in Have.values() for L in R.get("links",[]) if L["id"] not in Have}
+	for R in Have.values():
+		for Key,Role in routes.references(R).items():
+			if(Key not in Have):
+				ensure(Key in P["context"],f"{R['id']} · 旧包未固定路线{Role} {Key}，请在原项目核对后重新打包")
+				Expected.add(Key)
 	ensure(Expected==P["context"].keys(),"原稿和上下文清单不符")
 	Allowed = set()
 	Inputs = set()
@@ -312,6 +382,20 @@ def resolve_context(View, Manifest):
 	Peer = Manifest["repository"]
 	SameRepo = bool(Peer and Peer.casefold()==source_repo(View.root).casefold())
 	Refuted = refuted(Manifest["records"])
+	for Row in Manifest["records"].values():
+		for Key,Role in routes.references(Row).items():
+			if(Key in Manifest["records"]):
+				compare_statement(View,Row,Key,Role,Manifest["records"][Key]["text"])
+				continue
+			Pin = Row.get("route_context",{}).get(Key,{})
+			if("text" in Pin):
+				compare_statement(View,Row,Key,Role,Pin.pop("text"))
+			ensure(Key in View.raw,f"{Row['id']} · 缺少路线{Role} {Key}，请先同步同版陈述，再接收此包")
+			if("route_context" not in Row and (View.raw[Key].get("needs") or View.raw[Key].get("binding",{}).get("parents"))
+				and not (Key in Refuted and View.raw[Key].get("binding",{}).get("parents"))):
+				raise ValueError(f"{Row['id']} · 旧包未固定路线{Role} {Key} 的前提，请在原项目重新打包")
+			ensure(context_pin(View.raw[Key],Refuted)==Manifest["context"].get(Key),
+				f"{Row['id']} · 路线{Role} {Key} 与本地版本不同，请对照原陈述和前提后再接收")
 	for Key,Sig in Manifest["context"].items():
 		if(Key in View.raw):
 			if(Key in Refuted):
@@ -331,6 +415,12 @@ def resolve_context(View, Manifest):
 					"缺少相同上下文："+Key+"。请先同步"+records.LINKS[Link["type"]][0]+"所指的同版原件。")
 				R["links"].remove(Link)
 				R.setdefault("history_links",[]).append(dict(Link,sameProof=True,version=Sig))
+
+	# Older bundles with explicit, validated links can also preserve this scope
+	# on first intake. Never infer it from an unpinned, same-named local row.
+	for Row in Manifest["records"].values():
+		if("route" in Row and "route_context" not in Row):
+			Row["route_context"] = routes.pins(Row,{**View.raw,**Manifest["records"]})
 
 	# An unchanged copy can travel back to a collaborator who still has the draft.
 	for R in Manifest["records"].values():
@@ -353,7 +443,7 @@ def receive(View, Raw):
 	Manifest,Blobs = unpack(Raw)
 	check_inventory(Manifest,Blobs)
 	resolve_context(View,Manifest)
-	Writes,Old,Added = proposal(View,Manifest["records"],Blobs)
+	Writes,Old,Added = proposal(View,Manifest["records"],Blobs,Sender=Manifest["repository"])
 	return Manifest,Writes,Old,Added
 
 
@@ -521,37 +611,16 @@ def commit_additions(View, Writes, Old, *, Inherited=()):
 		with modules.snapshot():
 			ensure(modules.enabled(Root)==View.modular and modules.unpack(modules.files(Root))[0]==View.modules,
 				"项目在预览后有新登记，请重新检查")
-		Created,Saved = [],[]
-		try:
-			for Name in sorted(Writes.keys()-Old.keys(),key=lambda N:(N.endswith("/claim.json"),N)):
-				File = local(Root,Name)
-				File.parent.mkdir(parents=True,exist_ok=True)
-				with File.open("xb") as F:
-					Created.append((File,Writes[Name]))
-					F.write(Writes[Name])
-			for Name in (notes.INDEX,flow_catalogue.MATERIALS,CLAIMS):
-				if(Name in Writes):
-					state.atomic_write(local(Root,Name),Writes[Name],Old[Name])
-					Saved.append(Name)
+		Names = sorted(Writes,key=lambda N:(N in Old,N.endswith("/claim.json"),N==CLAIMS,N))
+		# Use fresh files for new originals and compare-and-replace for existing ledgers,
+		# including an older module that is only acquiring its missing route pins.
+		with state.registration((local(Root,N),Writes[N],Old.get(N)) for N in Names):
 			with modules.snapshot():
 				Data = records.catalog(Root)
 				Added = sorted({R["id"] for R in Data["claims"]}-View.raw.keys())
 				if(Added):
 					Rows = records.checked_rows(Root,Data,Added)
 					require_scope(Root,[R for R in Rows if R["id"] not in Inherited])
-		except Exception:
-			for Name in reversed(Saved):
-				File = local(Root,Name)
-				if(state.read_optional(File)!=Writes[Name]):
-					raise ValueError("登记在保存中被其他程序修改，已保留原件，请核对："+Name)
-				if(Old[Name] is None):
-					File.unlink()
-				else:
-					state.atomic_write(File,Old[Name],Writes[Name])
-			for File,Expected in reversed(Created):
-				if(File.is_file() and File.read_bytes()==Expected):
-					File.unlink()
-			raise
 
 
 def source_id(Upstream):
@@ -566,11 +635,13 @@ def source_id(Upstream):
 	return Key
 
 
-def borrow(Upstream, Keys):
+def borrow(Upstream, Keys, Destination):
 	"""Pin original facts, not a proof of their applicability in a different project."""
 	Group = Collection(Upstream,Keys,WithParts=False)
 	Repo = source_id(Upstream)
 	for K,R in Group.records.items():
+		for Key,Role in routes.references(R).items():
+			compare_statement(Destination,R,Key,Role,Upstream.raw[Key]["text"])
 		Keep,History = [],[]
 		for L in R.get("links",[]):
 			if(L["id"] in Group.records):
@@ -685,6 +756,11 @@ def preview(View, Operation, Entries, Writes, Added, Source):
 					Entry["owners"].append(Owner)
 		if(Changes):
 			Result["supplements"] = list(Changes.values())
+	if(any(routes.references(R) for R in Entries.values())):
+		Updated = [K for K,R in Entries.items() if K not in Added and "route_context" in R and "route_context" not in View.raw.get(K,{})]
+		if(Updated):
+			Result["pinnedRoutes"] = Updated
+		Result["routeContext"] = route_summary(Entries,{**View.raw,**Entries})
 	if(Questions):
 		Result["questions"] = sorted(Questions)
 	if(Missing):

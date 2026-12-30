@@ -1,5 +1,9 @@
 # MathDesk
 
+## 0.9.13
+
+Check route statements and reading links before delivery. Place shared notation with the correct papers, create a verification note from one build choice and trace source dependencies.
+
 ## 0.9.12
 
 Prepare a single claim for either layout. Review missing appendices without reissuing a proof. See the whole delivery batch and export premise sources even for an article with no Lean file.

@@ -223,6 +223,12 @@ def check_file(Root, Name):
 
 def merge(Root, Items, Claim=None, *, KeepMetadata=False):
 	"""The caller holds claims.lock. Validate both lists first; retries add no duplicates."""
+	Added,Writes = prepare_merge(Root,Items,Claim,KeepMetadata)
+	with state.registration(Writes):
+		return Added
+
+
+def prepare_merge(Root, Items, Claim, KeepMetadata=False):
 	import public_delivery as public
 	if(not isinstance(Items,list) or not Items or not all(isinstance(I,dict) and isinstance(I.get("path"),str) for I in Items)):
 		raise ValueError("expected a nonempty materials array with paths")
@@ -236,11 +242,9 @@ def merge(Root, Items, Claim=None, *, KeepMetadata=False):
 		Part = [I for I in Items if (I["path"] in Hidden)==(Name==PRIVATE)]
 		if(Part):
 			Added += prepare(Root,Part,Claim,KeepMetadata,Keys,Name,Writes)
-	for Target,Body,Old in Writes:
-		if(Target==Root/PRIVATE):
-			private_state(Root,PRIVATE)
-		state.atomic_write(Target,Body,Old)
-	return Added
+	if(any(Target==Root/PRIVATE for Target,_,_ in Writes)):
+		private_state(Root,PRIVATE)
+	return Added,Writes
 
 
 def prepare(Root, Items, Claim, KeepMetadata, Keys, Ledger, Writes):

@@ -115,16 +115,17 @@ def register(Root, Request):
 		Files = modules.files(Root)
 		All = results.catalog(Root,Data,Files)
 		Keys = {N["id"] for N in results.records(All)}
+		modules.require_new_key(Root,Key,Keys,Files,Modular)
 		if(Modular):
 			Name = modules.RESULTS+Key+"/claim.json"
 			if(not Files or not modules.CLAIM.fullmatch(Name)):
 				raise ValueError("请核对项目布局和成果编号")
 			Target = library.checked(Root,Name)
-			if(Target.exists() or (Key=="Q1" and modules.unpack(Files)[1])):
+			if(Target.exists()):
 				raise ValueError("编号已存在，请换用新编号")
 			Old = None
 		Problems = library.checked(Root,"problems/README.md")
-		if(Key in Keys or (Problems.is_file() and any(N["id"]==Key for N in problem_table(Root)))):
+		if(Problems.is_file() and any(N["id"]==Key for N in problem_table(Root))):
 			raise ValueError("编号已存在, 请换用新编号")
 		Needs = Request["needs"]
 		if(not isinstance(Needs,list) or not set(Needs)<=Keys):
@@ -143,13 +144,14 @@ def register(Root, Request):
 			Row["files"].append(dict(path=Name,role=Role,locator=str(Ref.get("locator","")),sha256=research_state.file_hash(Item)))
 		if(not Row["files"]):
 			raise ValueError("至少绑定一份原件")
-		verification_note.prepare(Root,Row,library.checked)
-		results.bind(Row,{R["id"]:R for R in All["claims"]})
-		Data["claims"].append(Row)
-		Body = research_state.json_bytes(Row if Modular else Data)
-		if(len(Body)>1_000_000):
-			raise ValueError("清单已到大小上限")
-		research_state.atomic_write(Target,Body,Old)
+		with verification_note.author_note(Root,Row,Request.get("write_note")):
+			verification_note.prepare(Root,Row,library.checked)
+			results.bind(Row,{R["id"]:R for R in All["claims"]})
+			Data["claims"].append(Row)
+			Body = research_state.json_bytes(Row if Modular else Data)
+			if(len(Body)>1_000_000):
+				raise ValueError("清单已到大小上限")
+			research_state.atomic_write(Target,Body,research_state.NEW_FILE if Old is None else Old)
 	return Key
 
 

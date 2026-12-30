@@ -382,6 +382,41 @@ class DeskTests(unittest.TestCase):
 		self.assertEqual(Row["check"]["code"],"stale",Row)
 		self.assertIn("争议",str(Row["issues"]))
 
+	def test_duplicate_module_id_is_rejected_before_creating_its_note(self):
+		self.start()
+		P = self.Root/"research/results/Maße/claim.json"
+		P.parent.mkdir(parents=True)
+		(self.Root/"research/modules.json").write_bytes(b'{"schema":"mathdesk/modules-v1"}')
+		P.write_bytes(json.dumps(dict(id="Maße",kind="question",title="Old",text="Why?",files=[])).encode())
+		New = self.Root/"research/results/Masse/proof.md"
+		New.parent.mkdir()
+		New.write_bytes(b"Proof")
+		Proof = dict(role="proof",path="research/results/Masse/proof.md",stamp=str(New.stat().st_mtime_ns))
+		with self.assertRaisesRegex(ValueError,"编号已存在"):
+			self.run_op("register",module=True,id="Masse",kind="result",title="New",text="Claim",needs=[],files=[Proof],base="",
+				write_note=dict(status="self",scope="paper",build="none"))
+		self.assertEqual(list(New.parent.iterdir()),[New])
+
+	def test_new_note_uses_the_authors_choice_without_implying_a_review(self):
+		self.start()
+		Files = []
+		for Role,Name in (("proof","proof.md"),("lean","Proof.lean")):
+			P = self.Root/Name
+			P.write_bytes(b"Example")
+			Files.append(dict(role=Role,path=Name,stamp=str(P.stat().st_mtime_ns),locator="L1"))
+		Args = dict(id="L",kind="result",title="Bound",text="Conditional bound",needs=[],files=Files,base="")
+		Note = dict(status="Author check",scope="Arithmetic only",build="none")
+		with self.assertRaisesRegex(ValueError,"已附"):
+			self.run_op("register",write_note=Note,**Args)
+		File = self.Root/"verification.md"
+		self.assertFalse(File.exists())
+		Note.update(build="partial",details="Step one only.")
+		self.run_op("register",write_note=Note,**Args)
+		Row = self.run_op("snapshot")["claims"][0]
+		self.assertEqual(Row["check"]["verification"]["build"],"partial")
+		self.assertEqual(Row["check"]["tier"],"unreviewed")
+		self.assertIn("Step one only.",File.read_text(encoding="utf8"))
+
 	def test_register_note_and_source(self):
 		self.start()
 		Files = []

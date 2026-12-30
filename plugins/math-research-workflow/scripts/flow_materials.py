@@ -3,27 +3,27 @@ from collections import defaultdict
 from copy import deepcopy
 from pathlib import Path, PurePosixPath
 import os
-import posixpath
 import re
-from urllib.parse import quote, unquote, urlsplit
+from urllib.parse import quote, urlsplit
 
 import project_modules as modules
 import flow_survey
 import public_delivery as public
 import research_check as checks
 import research_notes as notes
+import research_routes as routes
 import research_state as state
 import result_record as records
 import agent_review as review
 from agent_review import ensure
 from reading_materials import local
-from flow_assets import version, seal_file
+from flow_assets import version, seal_file, source_details
 
 MAX_FILE = 8_000_000
 MAX_TOTAL = 64_000_000
 MAX_FILES = 768
+HISTORY_LINKS = {"corrects","related","generalizes","specializes","question"}
 TYPES = {".md",".tex",".txt",".lean",".json",".tsv",".csv",".pdf",".png",".jpg",".jpeg",".bib"}
-LINK = re.compile(r"\]\((?:<([^<>\n]+)>|([^()\s]+))\)")
 REPO = re.compile(r"[\w.-]+/[\w.-]+",re.ASCII)
 
 
@@ -45,21 +45,10 @@ def material_path(Name):
 
 
 def local_references(Text, Name):
-	"""Match the reader's inline local links, without treating code blocks as links."""
-	Fence = ""
-	for Line in Text.splitlines():
-		if(Line.startswith(("~~~","```"))):
-			if(not Fence or Line.startswith(Fence)):
-				Fence = "" if Fence else Line[:3]
-			continue
-		if(Fence):
-			continue
-		for Match in LINK.finditer(re.sub(r"`[^`]*`","",Line)):
-			Target = Match[1] or Match[2]
-			Url = urlsplit(Target)
-			if(not Url.scheme and not Url.netloc and Url.path and not Url.path.startswith("/")):
-				File = posixpath.normpath(posixpath.join(posixpath.dirname(Name),unquote(Url.path)))
-				yield Target,review.safe_name(File)
+	for _,Dest,Ref in checks.document_links(Text,Name):
+		if(not isinstance(Ref,tuple)):
+			ensure(Ref is not None,"本地引用格式无效："+Name)
+			yield Dest,review.safe_name(Ref)
 
 
 def lean_imports(Text):
@@ -187,6 +176,21 @@ def same_draft(Source, Edition):
 		and anchors(Source)==anchors(Edition))
 
 
+def route_issues(View, Keys):
+	Selected = set(Keys)
+	for Key in Keys:
+		if(View.rows[Key].get("route_issue")):
+			yield Key,Key,View.rows[Key]["route_issue"]
+		for Other,Role in routes.references(View.raw[Key]).items():
+			if(Other in Selected):
+				continue
+			if(Other not in View.before):
+				What = "请先将问题原文同步到主线，不要列作证明前提" if View.rows[Other]["kind"] in ("question","open") else "请先同步该条目或把它加入同批交付"
+				yield Key,Other,f"{Key} · 主线缺少路线{Role} {Other}，{What}"
+			elif(routes.endpoint_version(View.rows[Other],View.rows)!=routes.endpoint_version(View.before[Other],View.before)):
+				yield Key,Other,f"{Key} · 路线{Role} {Other} 与主线版本不同，请先核对陈述和前提"
+
+
 def check_refutations(View, Keys):
 	"""A shared ID alone cannot establish which statement was refuted."""
 	for Key in Keys:
@@ -198,13 +202,159 @@ def check_refutations(View, Keys):
 					Key+" · 反例针对的陈述与主线版本不同，请先核对："+Target)
 
 
+class ReferenceIndex:
+	"""One request-local index for the list, joint selection and actual branch preflight."""
+	def __init__(self, View):
+		self.view = View
+		self.links = {}
+		self.matches = {}
+		self.owners = defaultdict(set)
+		for K,Row in View.raw.items():
+			if(View.modular):
+				self.owners[modules.RESULTS+K+"/claim.json"].add(K)
+			for F in Row.get("files",[]):
+				self.owners[F["path"]].add(K)
+
+	def documents(self, Keys, Survey, Appendix):
+		"""Only selected originals and chapter edits, not unrelated sections or local notes."""
+		View = self.view
+		Names,Pages,Definitions = set(),set(),set()
+		Reading = set()
+		Docs = []
+		if(not hasattr(self,"book")):
+			self.book = View.survey.data if hasattr(View.survey,"data") else notes.load(View.root)[1]
+		for K in Keys:
+			Row = View.raw[K]
+			Names.update(F["path"] for F in Row.get("files",[]))
+			Reading.update(F["path"] for F in Row.get("materials",[]))
+			for Data in (Row.get("research",{}),self.book.get("supplements",{}).get(K,{}).get("refs",{})):
+				Definitions.update((G,Key) for G,Items in Data.items() for Key in Items)
+			if(View.modular):
+				Pages.add(modules.RESULTS+K+"/claim.json")
+		Definitions.update((A["group"],A["id"]) for A in Appendix)
+		for Group,Key in Definitions:
+			if(Path:=self.book[Group][Key].get("path")):
+				Names.add(Path)
+		Reading.difference_update(Names)
+		for Name in sorted(Names|Reading):
+			if(Name.endswith(".md")):
+				if(Name not in self.links):
+					Text = review.read(local(View.root,Name),MAX_FILE).decode("utf-8-sig")
+					self.links[Name] = list(checks.document_links(Text,Name))
+				Docs.append((Name,self.links[Name]))
+		for Entry in Survey:
+			if(Entry["action"] not in ("add","edit","sync")):
+				continue
+			Name,Title = Entry["path"],Entry["title"]
+			Pages.add(Name)
+			if(Name not in Names):
+				Block = View.survey.version(Name,Title)
+				if((Name,Title) not in self.links):
+					Start = 0
+					if(Name==notes.PAPER):
+						for Header,Earlier in View.survey.sources[None][Name].items():
+							if(Header==Title):
+								break
+							Start += Earlier.count("\n")
+					# A chapter heading names the section, not a dependency of its body.
+					self.links[Name,Title] = [(Start+I,D,T) for I,D,T in checks.document_links(Block,Name)
+						if not (I==1 and isinstance(T,tuple) and T[0]!="claim" and T[1] in View.registry[flow_survey.GROUP[T[0]]])]
+				Docs.append((Name,self.links[Name,Title]))
+		return Docs,Names|Pages|Reading,Definitions,Reading
+
+	def same_file(self, Name):
+		if(Name not in self.matches):
+			self.matches[Name] = self.view.matches(Name,local(self.view.root,Name))
+		return self.matches[Name]
+
+	def problem(self, Place, Choices):
+		if(len(Choices)==1):
+			Other = next(iter(Choices))
+			if(self.view.raw.get(Other,{}).get("kind") in review.review_evidence.DELIVERABLE):
+				return dict(Place,kind="joint",include=Other,reason="本批缺少引用的原件："+Place["target"])
+		return dict(Place,kind="missing",reason="请先同步引用的条目或文件："+Place["target"])
+
+	def issues(self, Keys, Survey, Appendix):
+		View = self.view
+		for Key,Other,Reason in route_issues(View,Keys):
+			Issue = dict(kind="context",id=Key,target=Other,reason=Reason)
+			if(Key!=Other and Other not in View.before and View.raw[Other]["kind"] in review.review_evidence.DELIVERABLE):
+				Issue["include"] = Other
+			yield Issue
+		Docs,Available,Definitions,Reading = self.documents(Keys,Survey,Appendix)
+		Edits = {S["path"] for S in Survey if S["action"]=="edit"}
+		for Key in Keys:
+			for Link in View.raw[Key].get("links",[]):
+				Other = Link["id"]
+				if(Other not in Keys and Link["type"] not in HISTORY_LINKS):
+					if(Other not in View.before):
+						yield self.problem(dict(id=Key,target=Other),{Other})
+					elif(records.signature(View.rows[Other])!=records.signature(View.before[Other])):
+						yield dict(id=Key,kind="sync",target=Other,reason="引用的主线条目版本不同："+Other)
+		for A in Appendix:
+			if(A.get("sync")):
+				yield dict(kind="sync",target=A["key"],reason="这条附录属于主线上的其他稿件，请先同步定义："+A["key"])
+		for Group,Key in sorted(Definitions):
+			Item = self.book[Group][Key]
+			for ID in sorted(set(Item.get("claims",[]))-View.before.keys()-set(Keys)):
+				yield self.problem(dict(target=Group+"."+Key+" → "+ID),{ID})
+		for Name,Links in Docs:
+			for I,Dest,Target in Links:
+				Place = dict(path=Name,line=I,target=Dest)
+				if(isinstance(Target,tuple)):
+					Kind,Key = Target
+					if(Kind=="claim"):
+						if(Key in Keys):
+							continue
+						if(Key not in View.before):
+							yield self.problem(Place,{Key})
+							continue
+						Same = Key in View.rows and routes.endpoint_version(View.rows[Key])==routes.endpoint_version(View.before[Key])
+					else:
+						Group = flow_survey.GROUP[Kind]
+						if(Key not in View.registry[Group]):
+							if((Group,Key) not in Definitions):
+								yield self.problem(Place,set())
+							continue
+						Entry = View.registry[Group][Key]
+						Same = self.book[Group].get(Key)==Entry
+						if(Same and Entry.get("path")):
+							Source = Entry["path"]
+							Same = View.survey.reading_match(Source) if Source in View.tree else Source in Available
+							Place["target"] = Dest+" → "+Source
+					if(not Same):
+						yield dict(Place,kind="sync",reason="引用的陈述或原件与主线版本不同："+Place["target"])
+					continue
+				ensure(Target is not None,"本地引用格式无效："+Name)
+				Target = review.safe_name(Target)
+				if(Target in Available and (Target not in View.tree or Target in Edits)):
+					continue
+				Place["target"] = Target
+				if(Target in View.tree):
+					if(not self.same_file(Target)):
+						yield dict(Place,kind="sync",reason="基线引用的原件版本不同："+Target)
+				elif(Name in Reading and not Target.endswith(".lean") and source_repo(View.root)):
+					# Only standalone reading files may point to a prior committed copy.
+					if(checks.git(View.root,"show","HEAD:"+Target)!=review.read(local(View.root,Target),MAX_FILE)):
+						yield self.problem(Place,set())
+				elif(not any(N.startswith(Target+"/") for N in View.tree)):
+					yield self.problem(Place,self.owners.get(Target,set()))
+
+
+def reference_issues(View, Keys, Survey, Appendix):
+	if(not hasattr(View,"reference_index")):
+		View.reference_index = ReferenceIndex(View)
+	return list(View.reference_index.issues(Keys,Survey,Appendix))
+
+
 class Collection:
 	"""Closed selection of proof records plus the necessary, explicitly identified files."""
-	def __init__(self, View, Keys, *, Publish=False, Repository="", WithParts=True, SourcesOnly=False):
+	def __init__(self, View, Keys, *, Publish=False, Repository="", WithParts=True, SourcesOnly=False, Owners=None):
 		ensure(Keys and all(k in View.rows for k in Keys),"请选择已登记的成果")
 		self.view = View
 		self.root = View.root
 		self.publish = Publish
+		self.owners = Owners or {}
 		self.keys = list(dict.fromkeys(Keys))
 		self.all = View.closure(self.keys,WithParts,SourcesOnly=SourcesOnly,Publish=Publish)
 		import proof_delivery
@@ -259,13 +409,17 @@ class Collection:
 		return "https://github.com/"+self.repository+("/blob/" if Name else "/tree/")+self.commit+("/"+quote(Name) if Name else "")
 
 	def reading_edges(self, Key, Record):
+		if("route" in Record):
+			# A legacy route can be pinned on the outbound copy without rebinding its proof.
+			Record["route_context"] = routes.pins(Record,self.view.rows)
+			self.context.update(K for K in Record["route_context"] if K not in self.records)
 		Keep = []
 		for Link in Record.get("links",[]):
 			Other = Link["id"]
 			if(Other not in self.records and Other not in self.view.before):
 				self.context.add(Other)
 				if(self.publish):
-					ensure(Link["type"] in ("corrects","related","generalizes","specializes","question"),
+					ensure(Link["type"] in HISTORY_LINKS,
 						"不能省略所需的关系："+Key+" → "+Other)
 					Source = self.view.raw[Other]
 					if(Link["type"]=="corrects" and same_draft(Source,Record)
@@ -349,8 +503,9 @@ class Collection:
 
 	def check_overlay(self, Files, Origins):
 		"""Check each actual consumer, including imports reached through a sealed premise."""
+		Entries = []
 		if(len(self.all)==1):
-			return
+			return Entries
 		Names = {N.casefold():N for N in Files}
 		Imports = {}
 		# Match by the verified entry, not which copy happened to supply equal bytes.
@@ -375,6 +530,8 @@ class Collection:
 				ensure(not any(F.get("sha256")==Digest for F in Row["files"] if F["role"]=="lean"),
 					Key+" · 入口源码版本冲突："+Entry)
 				continue
+			if(Digest and any(F["role"]=="lean" and F.get("sha256")==Digest for F in Row["files"])):
+				Entries.append((Key,Entry))
 			Exact = Packet.get("review_index")==3
 			if(Exact):
 				Expected = {N:D for N,_,D in records.source_locations(Row,Packet,self.view.rows,
@@ -403,6 +560,7 @@ class Collection:
 						Matches = {D for N,D in Expected if ("/"+N).endswith("/"+Name)}
 						ensure(not Matches or Matches=={Digest},Key+" · 同名模块版本不一致："+Name)
 					Pending.append(Name)
+		return Entries
 
 	def prebuilt_imports(self, Row, Packet, Link):
 		"""Old prebuilt proof: only walk imports of this exact, registered entry."""
@@ -518,14 +676,16 @@ class Collection:
 					self.external.add(Name)
 
 	def references(self):
+		Included = {S["path"] for S in self.survey if S["action"]!="deferred"}
 		for Name,Raw in list(self.paths.items()):
 			if(not Name.endswith(".md")):
 				continue
 			for Dest,Pathname in local_references(Raw.decode("utf-8-sig"),Name):
-				if(Pathname in self.paths or Pathname in self.chapters or any(Pathname==modules.RESULTS+K+"/claim.json" for K in self.records)):
+				if(Pathname in self.paths or Pathname in Included or any(Pathname==modules.RESULTS+K+"/claim.json" for K in self.records)):
 					continue
 				if(self.publish and Pathname in self.view.tree):
-					ensure(self.view.matches(Pathname,local(self.root,Pathname)),"基线引用的原件版本不同："+Pathname)
+					if(Pathname not in self.view.reference_index.matches):
+						ensure(self.view.matches(Pathname,local(self.root,Pathname)),"基线引用的原件版本不同："+Pathname)
 					continue
 				# A prose link is not permission to collect a local source file.
 				if(Pathname.endswith(".lean")):
@@ -547,34 +707,29 @@ class Collection:
 		Problems = flow_survey.blockers(self.survey)
 		ensure(not Problems,"请先处理综述："+Problems)
 		Have = set(self.records)|View.before.keys()
+		Choices = self.owners.copy()
+		Appendix = flow_survey.appendix_plan(View,self.selected,self.survey)
+		for Issue in reference_issues(View,self.selected,self.survey,Appendix):
+			Loc = f" ({Issue['path']}:{Issue['line']})" if "path" in Issue else ""
+			raise ValueError(Issue["reason"]+Loc)
+		for Part in Appendix:
+			Token,Group,Key = Part["key"],Part["group"],Part["id"]
+			Owners = sorted(Choices.pop(Token,Part["owners"]))
+			ensure(set(Owners)<=set(Part["options"]) and (not Part["explicit"] or Owners==Part["owners"]),
+				"附录关联与所选稿件或作者登记不符："+Token)
+			Item = deepcopy(View.survey.data[Group][Key])
+			ensure(not set(Item.get("depends",[]))-Have,"本节引用依赖未交付的声明："+Key)
+			for Owner in Owners:
+				self.records[Owner].setdefault("research",{}).setdefault(Group,{})[Key] = Item
+			if(Item.get("path")):
+				self.add(Item["path"],"reference")
+			self.hints.append(dict(type="citation",id=Key,claim=Owners[0],group=Group,label=Part["label"],owners=Owners))
+		ensure(not Choices,"请重新核对附录关联："+", ".join(Choices))
 		for Section in self.survey:
 			Page,Title = Section["path"],Section["title"]
 			if(Section["action"]=="deferred"):
 				self.hints.append(dict(type="deferred",path=Page,missing=Section["missing"]))
 				continue
-			Links = notes.LINK.findall(View.survey.basis[Title][0])  # Only the reviewed body, never the heading.
-			Used = {v for t,v in Links if t=="claim"}
-			for Kind,Key in Links:
-				if(Kind=="claim"):
-					continue
-				Group = {"ref":"sources","topic":"topics","sym":"symbols"}[Kind]
-				Entry = View.survey.data[Group][Key]
-				if(Key in View.registry[Group]):
-					ensure(Entry==View.registry[Group][Key],"主线中的同名引用不同："+Key)
-					continue
-				if(any(Key in R.get("research",{}).get(Group,{}) for R in self.records.values())):
-					continue
-				# A citation may belong to a former draft. Move only reading metadata,
-				# never manufacture a new proof citation for the successor.
-				Item = deepcopy(Entry)
-				ensure(not set(Item.get("depends",[]))-Have,"本节引用依赖未交付的声明："+Key)
-				Owner = next((K for K in self.selected if K in Used),self.keys[0])
-				if("claims" in Item):
-					Item["claims"] = [K for K in Item["claims"] if K in Have] or [Owner]
-				self.records[Owner].setdefault("research",{}).setdefault(Group,{})[Key] = Item
-				if(Item.get("path")):
-					self.add(Item["path"],"reference")
-				self.hints.append(dict(type="citation",id=Key,claim=Owner))
 			if(Page!=notes.PAPER):
 				self.chapters[Page] = Title
 			if(Section["action"]=="add"):
@@ -660,10 +815,13 @@ def sources(View, Keys, Output=None):
 	Declared = {I["file"] for I in Inputs if "verification" in I}
 	ensure(not Group.exact_overlay or Group.pins.keys()|Declared==Files.keys(),"导出了此声明核验范围之外的模块")
 	ensure(len(Files)==len({N.casefold() for N in Files}),"导入路径的大小写有冲突")
-	Group.check_overlay(Files,Origins)
+	Entries = Group.check_overlay(Files,Origins)
 	# A source-only overlay has no executable or reusable build state.
 	Result = dict(inputs=Inputs,paths=sorted(Files),toolchain=next(iter(Tools)) if len(Tools)==1 else None,external=sorted(Group.external),
 		imports=sorted({"import "+I["file"][:-5].replace("/",".") for I in Inputs}),advisory=True)
+	Entries.extend((I["id"],I["file"]) for I in Inputs)
+	Result["sourceDetails"] = source_details(View.rows,Keys,Entries)
+	Result["supportFiles"] = sorted(Files.keys()-{D["file"] for D in Result["sourceDetails"]})
 	if(Tools):
 		Result["toolchains"] = [dict(version=T,claims=sorted(Keys)) for T,Keys in sorted(Tools.items())]
 	if(len(Tools)>1):
