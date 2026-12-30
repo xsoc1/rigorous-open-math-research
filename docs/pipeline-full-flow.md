@@ -17,6 +17,8 @@
 
 **先让读者看到问题.** 总览从 `state/overview.md` 读取研究目标和数学背景, 再显示选中的命题. 按 [math-writing 约定](../plugins/math-research-workflow/skills/math-research-workflow/references/mathematical-writing.md) 写清量词、假设和已知结论的限度. 改变目标时保留原稿与成立范围, 更新总览和接续位置. 背景只写问题的由来和主要困难, 进展另放接续页. 计算表和证书先用 `purpose` 交代判定目标、表格读法和推论边界. 局部结果按实际范围登记。
 
+**新稿登记。** 用 `mathdesk result P --template ID` 取得一条记录，填写后用 `mathdesk result P --bind ID --input FILE`。程序核对命题、原件与核验说明后，按项目布局写入单篇或追加旧式清单。若已在项目中写好未绑定条目，沿用 `--bind ID`。阅读器隔离格式损坏的单篇，缺失前提不可用于交付。
+
 **命题复核和附录。** 提交时信任作者登记。随 proof.md 写 verification.md，分三行写核验状态、核验范围、Lean 编译。无 Lean 写无源码；若有，仅交 .lean 源码，写明是否编译及结果，编译产物留在本机。无需全文覆盖检查和预先独审，按需复审具体命题。 保留引用原文、版本、位置与用途。旧版报告只对当时的材料有效，不设时间期限。
 
 **材料随研究入库.** 调研、试算或复核留下可供复用的文件时, 就[关联具体命题](../plugins/math-research-workflow/skills/math-research-workflow/references/result-record.md#reading-links), 写清用途、定位和限制. 原题未解先挂问题, 后续结果用到时追加关联. 短开题自动把实际调研挂到 Q1. CLI 交接或命题绑定时带上 `materials`, 没有其他变化时用 `link` 单独补充. 同一路径只记一次. 可借鉴的失败要写出障碍; 隔离、撤回及失效版本只留历史. 交接时从命题和材料两边检查, 不把延伸阅读放进证明包.
@@ -156,7 +158,7 @@ flowchart TD
 
 **[另行委托的复审](../plugins/math-research-workflow/skills/math-research-workflow/references/harness.md#从作者核验到独审)。** 按请求挑出声明和待审问题。声明盲读只附类型和定义，另请一人对照数学陈述和实际前提。没有独立见证时只保留意见。
 
-**[按整稿交付](../plugins/math-research-workflow/skills/math-research-workflow/references/result-flow.md).** 研究分支可以长期保留. `flow plan --project P --base REV` 对照本批引用和综述章节. `joint` 列出可一起提交的稿件, 例如同节引言需要的两篇并列推论. 以重复的 `--claim` 指定各入口; `needs` 只列证明真正使用的直接前提. 仍为 `survey` 的小节先复看再同步. 已同步且只有作者改动的章节, 可以在独立检出中带入; 同节双方改动时先解决差异, 不覆盖冻结原件. 从一篇整稿出发, 带上同版分项、直接前提的完整依赖、可复核的源码与引文. 减去主线已具备的同版材料后, `flow stage` 从固定基线另建检出, 补充阅读入口、复现表和已核对的综述章节, 在该候选上执行完整交付检查. 同版、同布局的 Lake TOML 项目同时补入核验模块和可复制的复现命令, 其他布局提示单独核对; 预检不执行构建. `flow publish` 须另行核实授权、账号、两端版本和文件差异, 再确认发起草稿 PR. 变动的输入使旧预览失效.
+**[按整稿交付](../plugins/math-research-workflow/skills/math-research-workflow/references/result-flow.md).** 研究分支可以长期保留. `flow plan --project P --base REV` 对照本批引用和综述章节，包括主线新增的受影响章节。若有 `includedIn`，优先提交包含这篇稿件的完整批次。合稿回传按实际生效的附录核对；相同内容不因存放位置改变而改版，缺项先预览，定义冲突先核对。 `joint` 列出可一起提交的稿件, 例如同节引言需要的两篇并列推论. 以重复的 `--claim` 指定各入口; `needs` 只列证明真正使用的直接前提. 仍为 `survey` 的小节先复看再同步. 已同步且只有作者改动的章节, 可以在独立检出中带入; 同节双方改动时先解决差异, 不覆盖冻结原件. 从一篇整稿出发, 带上同版分项、直接前提的完整依赖、可复核的源码与引文. 减去主线已具备的同版材料后, `flow stage` 从固定基线另建检出, 补充阅读入口、复现表和已核对的综述章节, 在该候选上执行完整交付检查. 同版、同布局的 Lake TOML 项目同时补入核验模块和可复制的复现命令, 其他布局提示单独核对; 预检不执行构建. `flow publish` 须另行核实授权、账号、两端版本和文件差异, 再确认发起草稿 PR. 变动的输入使旧预览失效.
 
 **退修与回传。** 修订时保留旧版与首次意见。用 `pack` 或 `share` 分享，接收方用 `receive` 预览差异、前提、反例所指的命题和受影响的综述节。提取跨版本 Lean 源码时，按 `toolchains` 区分来源，在目标环境重新编译。只接收获准分享的资料。旧式独立报告可按原版本用 `flow register` 接入。
 

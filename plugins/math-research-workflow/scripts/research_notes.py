@@ -153,8 +153,37 @@ def chapter_blocks(Text):
 	return Chapters
 
 
+def chapter_body(Block):
+	return "\n".join(Block.splitlines()[1:]).strip()
+
+
 def chapters(Text):
-	return {K:"\n".join(Block.splitlines()[1:]).strip() for K,Block in chapter_blocks(Text).items()}
+	return {K:chapter_body(Block) for K,Block in chapter_blocks(Text).items()}
+
+
+def chapter_inputs(Body, Rows, Topics):
+	"""Text, proof premises and topic members watched by this chapter."""
+	Todo = LINK.findall(Body)
+	Seen = set()
+	while(Todo):
+		Kind,Key = Todo.pop()
+		Name = Kind+"-"+Key
+		if(Name in Seen):
+			continue
+		Seen.add(Name)
+		yield Kind,Key
+		if(Kind=="claim" and Key in Rows):
+			Todo.extend(("claim",P) for P in Rows[Key].get("needs",[]))
+		if(Kind=="topic" and Key in Topics):
+			Todo.extend(("claim",P) for P in Topics[Key]["claims"])
+
+
+def split_chapter(Source, Name):
+	Text = Source.strip()
+	Part = chapters("# _\n"+Text)
+	if(not Text.startswith("## ") or len(Part)!=2):
+		raise ValueError("one ## heading per file: "+Name)
+	return list(Part.items())[1]
 
 
 def survey(Root, Data, Rows, Sync=None, Writes=None, Impact=None, Blocks=None, Basis=None):
@@ -173,11 +202,7 @@ def survey(Root, Data, Rows, Sync=None, Writes=None, Impact=None, Blocks=None, B
 		Source = read(Root,Name).decode("utf-8-sig")
 		if(Blocks is not None):
 			Blocks[Name] = Source
-		Text = Source.strip()
-		Part = chapters("# _\n"+Text)
-		if(not Text.startswith("## ") or len(Part)!=2):
-			raise ValueError("one ## heading per file: "+Name)
-		Title,Body = list(Part.items())[1]
+		Title,Body = split_chapter(Source,Name)
 		if(Title in Sections or not Body):
 			raise ValueError("duplicate or empty section: "+Title)
 		Sections[Title] = Body
@@ -240,19 +265,10 @@ def survey(Root, Data, Rows, Sync=None, Writes=None, Impact=None, Blocks=None, B
 	for Title, Body in Sections.items():
 		if(Title in Split and Title==next(iter(Split))):
 			Watch.clear()  # Older central sections can still use legacy observations.
-		Todo = LINK.findall(Body)
 		Seen = set()
-		while(Todo):
-			Kind, Key = Todo.pop()
-			Name = Kind+"-"+Key
-			if(Name in Seen):
-				continue
-			Seen.add(Name)
+		for Kind,Key in chapter_inputs(Body,Rows,Data["topics"]):
+			Seen.add(Kind+"-"+Key)
 			watch(Kind,Key)
-			if(Kind=="claim" and Key in Rows):
-				Todo.extend(("claim",P) for P in Rows[Key].get("needs",[]))
-			if(Kind=="topic" and Key in Data["topics"]):
-				Todo.extend(("claim",P) for P in Data["topics"][Key]["claims"])
 		# A widely used premise is stored once. Syncing one section must not
 		# acknowledge the same changed premise in every other section.
 		Inputs = {}

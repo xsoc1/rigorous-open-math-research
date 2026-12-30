@@ -218,7 +218,7 @@ flowchart LR
 
 {tr("总览 state/overview.md 先写研究目标与数学背景: 给定对象、精确量词、待证结论及已知结果留下的缺口. 按用户选定的语言标准写作, 默认使用 math-writing 或 references/research-standards.md. 定义先于使用, 引用给出位置及适用条件, 关键推导可复核. 进展另记在接续页. 计算或证书用 purpose 说明解决什么、如何读和还缺哪一步. 局部 Lean 核验不替代整项.", "Lead state/overview.md with Research goal and Background: objects, quantifiers, target and gap. Follow the selected writing style, defaulting to math-writing or references/research-standards.md. Define terms before use, justify key steps, locate citations and check hypotheses. Log progress separately. Use purpose to explain what computations decide, how to read them and what remains. Do not extend a Lean check to the parent result.")}
 
-{tr("题名要明确, 写全陈述、证明位置与直接前提. 外引给版本、原文、位置与用途. 在 research/results/<编号>/claim.json 登记 proof.md、前提与可选的 .lean 源码。用 mathdesk result . --bind 编号 绑定新稿。", "Give a descriptive title, full statement, proof location, direct premises and located citations. List proof.md, direct premises and optional .lean files in research/results/<ID>/claim.json. Use mathdesk result . --bind ID to bind the new version.")}
+{tr("题名要明确, 写全陈述、证明位置与直接前提. 外引给版本、原文、位置与用途. 用 mathdesk result . --template 编号 生成单条记录，填好后用 mathdesk result . --bind 编号 --input 文件名 登记。", "Give a descriptive title, full statement, proof location, direct premises and located citations. Fill the single row from mathdesk result . --template ID. Register with mathdesk result . --bind ID --input FILE.")}
 
 {tr("保存可复用材料时关联问题或命题: 写本项 materials, 跨项写 state/materials.json, 含路径、题名、用途及限制. 只读 modules 聚合视图.", "Link retained material to its question or claim, including path, title, use and limits. Use materials or, across claims, state/materials.json. Never write back the modules view.")}
 

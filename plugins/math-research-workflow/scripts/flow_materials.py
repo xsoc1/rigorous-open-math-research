@@ -552,7 +552,7 @@ class Collection:
 			if(Section["action"]=="deferred"):
 				self.hints.append(dict(type="deferred",path=Page,missing=Section["missing"]))
 				continue
-			Links = notes.LINK.findall(View.survey.version(Page,Title))
+			Links = notes.LINK.findall(View.survey.basis[Title][0])  # Only the reviewed body, never the heading.
 			Used = {v for t,v in Links if t=="claim"}
 			for Kind,Key in Links:
 				if(Kind=="claim"):
@@ -588,6 +588,8 @@ class Collection:
 				self.reasons[Page].add("chapter")
 
 	def collect(self):
+		import flow_catalogue
+		flow_catalogue.include_supplements(self.root,self.records)
 		self.originals()
 		if(self.publish):
 			self.chapters_for_release()

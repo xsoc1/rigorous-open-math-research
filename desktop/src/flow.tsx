@@ -23,16 +23,16 @@ export function title(api:Actions,id:string){
 }
 
 export type ChapterEdit={path:string,title:string,action:"edit"|"sync"|"review"|"conflict"|"deferred"|"add",
-	reason?:string,missing?:string[],comparison?:{ancestor:string,main:string,author:string}}
+	reason?:string,missing?:string[],upstream?:boolean,comparison?:{ancestor:string,main:string,author:string}}
 const chapterActions={edit:"修订",sync:"同步依据",review:"待核对",conflict:"需合并",deferred:"暂不带入",add:"新增"}
 
 export function ChapterEdits({api,items,open}:{api:Actions,items:ChapterEdit[],open?:(path:string)=>void}){
 	const count=items.filter(i=>i.reason).length
 	return <details className="chapter-edits" open={count>0}>
 		<summary>{count?"须先核对综述 · "+count:"随稿处理的综述 · "+items.length}</summary>
-		{items.map(i=><div key={i.title}>
+		{items.map(i=><div key={i.path+":"+i.title}>
 			<span className={i.reason?"chapter-hold":""}>{chapterActions[i.action]}</span>
-			<div>{open?<button className="link" onClick={()=>open(i.path)}>{i.title}</button>:<strong>{i.title}</strong>}
+			<div>{open&&!i.upstream?<button className="link" onClick={()=>open(i.path)}>{i.title}</button>:<strong>{i.title}</strong>}
 				{i.reason&&<p>{i.missing?"本节还引用了《"+i.missing.map(id=>title(api,id)).join("》《")+"》。请随同一批次交付。":i.reason}</p>}
 				{i.comparison&&<details><summary>查看首处差异</summary>
 					{([["ancestor","共同版本"],["main","当前主线"],["author","本次修订"]] as const).map(([key,name])=>
@@ -54,6 +54,7 @@ type Detail = Envelope & {
 	source?:{repository?:string,commit?:string,package?:string},sections?:string[],downstream?:string[],
 	reading?:{reported?:number,articles:number,lake?:LakeInfo,survey?:string[],totals?:{before:{articles:number,declarations:number},after:{articles:number,declarations:number}}},selection?:{survey?:ChapterEdit[],legacyImports?:string[],required:string[],changes:{type:string,path?:string,missing?:string[]}[],imports:Record<string,string>},
 	checks?:{ok:boolean,issues:{category:string,message?:string,reason?:string,path?:string}[]},
+	supplements?:{group:"topics"|"sources"|"symbols",key:string,linkOnly:boolean,owners:string[],entry:{name?:string,title?:string,meaning?:string,version?:string,locator?:string,depends?:string[],status?:string,impact?:string,url?:string,path?:string}}[],
 	questions?:string[],missingReferences?:{path:string,target:string}[],notice?:string,toolchains?:{version:string,claims:string[]}[],
 	legacyImports?:string[],attachment?:{url:string},pull?:{url:string,number:number},file?:string,directory?:string,
 	links?:{declaration:string,id?:string}[],offers?:{owner:string,declaration:string}[]
@@ -87,6 +88,20 @@ function Scope({api,info:d}:{api:Actions,info:Detail}){
 		{d.source?.package&&<p className="flow-caption">以包内原件为准 · 成果包 {d.source.package.slice(0,12)}。打包时尚未提交的改动不在基线中。</p>}
 		{d.account&&<p><strong>{d.account.account}</strong> → {d.repository}（{d.account.private?"私有":"公开"}）<br/>新分支：{d.branch}</p>}
 		{d.operation==="share"&&d.status==="preview"&&<p>将原件上传到独立附件分支，生成可交给合作者的链接。能访问该仓库的人都能下载。</p>}
+		{!!d.supplements?.length&&<details className="flow-record" open>
+			<summary>{d.status==="preview"?"将补入附录":"已补入附录"} · {d.supplements.length} 项</summary>
+			{d.supplements.map(({group,key,linkOnly,owners,entry:e})=><div className="flow-appendix" key={group+":"+key}>
+				{linkOnly&&<small>沿用已有定义，补充关联：{owners.map(k=>d.records?.find(r=>r.id===k)?.title||title(api,k)).join("、")}</small>}
+				{group==="symbols"?<Markdown text={e.name+"　"+e.meaning}/>:<>
+					<strong>{group==="sources"?"文献":"专题"} · {e.title}</strong>
+					<small>{[e.version,e.locator].filter(Boolean).join(" · ")}</small>
+					{e.impact&&<Markdown text={e.impact}/>}
+					{(e.url||e.path)&&<small>{e.url||e.path}</small>}
+				</>}
+				{e.status==="disputed"&&<p className="alert">该来源存在争议，请先核对。</p>}
+				{!!e.depends?.length&&<small>直接引用：{e.depends.map(k=>d.records?.find(r=>r.id===k)?.title||title(api,k)).join("、")}</small>}
+			</div>)}
+		</details>}
 		{d.records?.filter(r=>r.edits.length>0).map(r=><div className="flow-edits" key={r.id}>
 			{r.edits.map((e,i)=><div key={i}><strong>{e.line?"正文首处变化 · 第 "+e.line+" 行":"证明文件有变化"}</strong>
 				{e.line?<><p><s>{e.original}</s></p><p><ins>{e.revised}</ins></p></>:<p>{e.before} → {e.after}</p>}</div>)}

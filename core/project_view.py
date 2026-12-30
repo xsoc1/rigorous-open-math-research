@@ -88,7 +88,7 @@ def introduction(Root, Files, Rows, Warnings):
 	return dict(goal=Question["text"]) if Question else None
 
 
-def snapshot(Root, Summary=False):
+def snapshot(Root, Summary=False, *, Recovery=None):
 	Files, Errors = (library.priority(Root),[]) if Summary else library.inventory(Root)
 	Warnings = []
 	if(Errors):
@@ -115,7 +115,9 @@ def snapshot(Root, Summary=False):
 				Entry["bindings"] = {K:V["sha256"] for K,V in Row["inputs"].items()}
 	except (OSError,AttributeError,ValueError,KeyError,TypeError) as Error:
 		Warnings.append("交接记录不完整, 请复查 state/handoffs: "+str(Error))
-	Mode, Rows = claims.collect(Root, Files, Report, Warnings)
+	Mode, Rows = claims.collect(Root, Files, Report, Warnings,Recovery=Recovery)
+	if(Summary and Recovery is not None and Warnings):
+		Files.update(library.priority(Root, {F["path"] for R in Rows for F in R["files"]}))
 	Related = {} if Summary else library.reading_links(Root, Files, Rows, Warnings)
 	return dict(title=Title, intro=introduction(Root,Files,Rows,Warnings), mode=Mode, modules=modules.enabled(Root), claims=Rows,
 		reading=claims.reading_index(Rows), entries=Report["entries"], revision=Report["revision"],
@@ -127,15 +129,17 @@ def catalogue(Root):
 	"""Directory metadata only. The current proof and review state always come from a fresh snapshot."""
 	Files, Errors = library.inventory(Root,IncludeSources=True)
 	Warnings = []
-	_, Rows = claims.collect(Root,Files,dict(entries=[]),Warnings,Catalogue=True)
-	Related = library.reading_links(Root,Files,Rows,Warnings)
+	with modules.snapshot() as Cache:
+		_, Rows = claims.collect(Root,Files,dict(entries=[]),Warnings,Catalogue=True,Recovery=Cache)
+		Related = library.reading_links(Root,Files,Rows,Warnings)
 	return dict(files=list(library.documents(Files,Rows,Related)), inventoryErrors=Errors, warnings=Warnings)
 
 
 def read(Root, Cache=None, *, Summary=False, Survey=False, Reviews=False):
-	"""The caller owns a project_modules.snapshot() for this read only."""
-	Data = snapshot(Root,Summary)
-	research(Root,Data,Survey,Cache)
+	# A partially readable catalogue must not escape into a write, review or export.
+	with modules.snapshot() as View:
+		Data = snapshot(Root,Summary,Recovery=View)
+		research(Root,Data,Survey,Cache)
 	if(Reviews):
 		import review_batch
 		Data["reviews"] = review_batch.read(Root,Data,Summary)

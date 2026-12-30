@@ -23,6 +23,64 @@ def explicit(Root):
 	return results.records(Data,lambda Name:library.checked(Root,Name))
 
 
+def readable(Root, Cache, Warnings, Failure):
+	"""Only the displayed claims are filtered. Valid source disputes still apply project-wide."""
+	import research_routes
+	Skipped = []
+	Files = modules.files(Root,Skipped=Skipped)
+	Ledgers = {modules.MARKER:Files[modules.MARKER]}
+	Base = results.catalog(Root,Files={})
+	Entries = [("state/claims.json",R) for R in Base["claims"]]
+	_,Question = modules.unpack(Ledgers)
+	if(Question and not any(isinstance(R,dict) and R.get("id")=="Q1" for _,R in Entries)):
+		Entries.append((modules.MARKER,Question))
+	for Name,Raw in Files.items():
+		if(Name==modules.MARKER):
+			continue
+		try:
+			Entries.append((Name,modules.entry(Name,Raw)))
+			Ledgers[Name] = Raw
+		except (ValueError,TypeError,RecursionError) as Error:
+			Skipped.append(str(Error))
+	Index,Names = {},{}
+	from collections import Counter
+	Counts = Counter(str(R.get("id","")).casefold() for _,R in Entries if isinstance(R,dict))
+	def check(Name):
+		return library.checked(Root,Name)
+	for Name,Record in Entries:
+		try:
+			Row = results.parse_record(Record,check)
+			Key = Row["id"]
+			if(Counts[Key.casefold()]!=1):
+				raise ValueError("编号冲突："+Key)
+			Names[Key] = Name
+			Index[Key] = Row
+		except (OSError,ValueError,TypeError,KeyError,AttributeError) as Error:
+			Skipped.append(Name+" · "+str(Error))
+	# Cross-layout links must resolve too. A missing proof premise stays visible as
+	# an issue and invalidates its consumers in resolve(), never as an approved edge.
+	while True:
+		Broken = []
+		for Key,Row in Index.items():
+			try:
+				results.links(Row.get("links",[]),Index,Key)
+				if("route" in Row):
+					research_routes.bind([dict(Row)],Index)
+			except (ValueError,TypeError,KeyError,AttributeError) as Error:
+				Skipped.append(Names[Key]+" · "+str(Error))
+				Broken.append(Key)
+		if(not Broken):
+			break
+		for Key in Broken:
+			del Index[Key]
+	if(not Skipped):
+		raise Failure
+	Base["claims"] = [R for _,R in Entries if isinstance(R,dict) and isinstance(R.get("id"),str) and R["id"] in Index]
+	Cache[Root] = Ledgers
+	Warnings.append(f"有 {len(Skipped)} 条登记无法读取，其余内容仅供查阅。请先修正："+"；".join(Skipped[:3]))
+	return results.records(Base,check)
+
+
 def register(Root, Request):
 	"""Add a draft declaration with version-bound materials. Never alter existing rows."""
 	Target = library.checked(Root, "state/claims.json")
@@ -76,6 +134,8 @@ def register(Root, Request):
 		for Ref in Request["files"]:
 			Name, Role = Ref["path"],Ref["role"]
 			Item = library.checked(Root,Name)
+			if(Item==Target):
+				raise ValueError("不能将待写入的登记文件用作原件："+Name)
 			if(Role not in ROLES or not Item.is_file() or not 0<Item.stat().st_size<=8_000_000):
 				raise ValueError("请选择可读的非空原件")
 			if(str(Item.stat().st_mtime_ns)!=Ref["stamp"]):
@@ -209,13 +269,18 @@ def problem_table(Root):
 	return list(Rows.values())
 
 
-def collect(Root, Files, Report, Warnings, Catalogue=False):
+def collect(Root, Files, Report, Warnings, Catalogue=False, Recovery=None):
 	Rows = []
 	Mode = "legacy"
 	try:
 		Declared = "state/claims.json" in Files
 		if(Declared or modules.enabled(Root)):
-			Rows = explicit(Root)
+			try:
+				Rows = explicit(Root)
+			except (ValueError,KeyError,AttributeError,TypeError,OSError) as Failure:
+				if(Recovery is None or not modules.enabled(Root)):
+					raise
+				Rows = readable(Root,Recovery,Warnings,Failure)
 			# The opening question is a row even before any results. A bare marker isn't.
 			if(Rows or Declared):
 				Mode = "claims"

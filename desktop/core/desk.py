@@ -142,7 +142,8 @@ def handle(Request, Cache):
 		Hits = []
 		Query = harness.require_text(Request["query"],"关键词",180).strip().casefold()
 		if((Root/"state/claims.json").is_file() or modules.enabled(Root)):
-			Project = snapshot(Root,Summary=True)
+			with modules.snapshot() as CacheView:
+				Project = snapshot(Root,Summary=True,Recovery=CacheView)
 			Hits = [dict(path="@"+R["id"],title=Project["reading"][R["id"]]["title"],
 				snippet=R["text"][:128],line=0) for R in Project["claims"]
 				if R["kind"]!="handoff" and Query in (R["title"]+" "+R["text"]).casefold()]

@@ -57,7 +57,7 @@ export type Directory = {files:Document[], inventoryErrors:string[], warnings:st
 export type Actions = {
 	directory?:Directory, directoryError?:string,
 	preview:boolean, data:Data, root:string, claim:Claim|undefined, pick:(id:string)=>void, go:(p:string)=>void,
-	open:(path:string)=>void, note:()=>void, refresh:()=>Promise<void>, notify:(s:string)=>void
+	open:(path:string)=>void, note:()=>void, refresh:()=>Promise<Data|undefined>, notify:(s:string)=>void
 }
 export const stateNames:Record<string,string>={unbound:"未绑定版本",same:"与登记一致",changed:"已更改",empty:"空文件",missing:"缺少原件",unavailable:"缺失或不可读"}
 export const roles:Record<string,string>={proof:"证明",source:"来源",lean:"Lean 源码",build:"编译回执",review:"独立复核",note:"原文",data:"实验",axioms:"外引说明",readback:"类型盲读"}

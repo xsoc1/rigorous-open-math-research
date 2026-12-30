@@ -140,25 +140,25 @@ def proposal(View, Records, Files, *, Inherited=()):
 			ensure(not View.reason(Key),Key+" · "+View.reason(Key))
 			continue
 		Additions.append(Key)
-		if(View.modular):
+	New = {K:Records[K] for K in Additions}
+	Used = dependencies(View,Records,Inherited)
+	Book = flow_catalogue.prepare(Root,New,Central,Writes,Old,Records=Records,Modular=View.modular,Scope=Used,Known=View.raw)
+	if(View.modular):
+		for Key,Row in New.items():
 			Name = modules.RESULTS+Key+"/claim.json"
 			ensure(not local(Root,Name).exists(),"已有未登记文件："+Name)
 			Modules[Name] = state.json_bytes(Row)
 			ensure(len(Modules[Name])<=1_000_000,"登记过大："+Key)
 			Writes[Name] = Modules[Name]
-	New = {K:Records[K] for K in Additions}
-	if(View.modular):
-		Old[notes.INDEX],Book = notes.load(Root)
-		Old[flow_catalogue.MATERIALS] = state.read_optional(local(Root,flow_catalogue.MATERIALS))
-		modules.registry(Book,(New,None))
-		Existing = reading.manifest_rows(Root,flow_catalogue.MATERIALS,8_000_000,reading.SCHEMA,"items")
-		modules.materials(Existing,(New,None))
-	else:
-		Book = flow_catalogue.prepare(Root,New,Central,Writes,Old)
+	if(Writes.keys() & Old.keys()):
+		Frozen = {F["path"].casefold():K for Source in (View.raw,Records) for K,R in Source.items()
+			for F in R.get("files",[]) if F.get("sha256")}
+		for Pathname in Writes.keys() & Old.keys():
+			if(Pathname.casefold() in Frozen):
+				raise ValueError(Pathname+" 已绑定为原件，不能改写："+Frozen[Pathname.casefold()])
 	Catalog = records.catalog(None,Central,Modules)
 	Rows = records.records(Catalog)
 	Index = {R["id"]:R for R in Rows}
-	Used = dependencies(View,Records,Inherited)
 	for K in Records:
 		Row = Records[K]
 		for Group,Entries in Row.get("research",{}).items():
@@ -226,8 +226,9 @@ def proposal(View, Records, Files, *, Inherited=()):
 
 
 def reviewed_same(Left, Right):
+	# flow_catalogue.reconcile checks the reading index across all owners, including legacy projects.
 	return bool(same_version(Left,Right)
-		and all(Left.get(K)==Right.get(K) for K in ("route","links","aliasOf","research","assembly")))
+		and all(Left.get(K)==Right.get(K) for K in ("route","links","aliasOf","assembly")))
 
 
 def check_inventory(P, Blobs):
@@ -667,6 +668,23 @@ def preview(View, Operation, Entries, Writes, Added, Source):
 					Missing.add((Name,Target))
 	Result = dict(source=Source,claims=list(Entries),added=Added,records=Summary,downstream=sorted(Downstream),
 		sections=Sections,paths=sorted(Writes),total=sum(len(Raw) for Raw in Writes.values()))
+	if(any(R.get("research") for R in Entries.values())):
+		Book = notes.load(View.root)[1]
+		Changes = {}
+		Refs = json.loads(Writes[notes.INDEX]).get("supplements",{}) if notes.INDEX in Writes else {}
+		for Owner,Row in Entries.items():
+			Before = Book.get("supplements",{}).get(Owner,{}).get("refs",{})
+			After = Refs.get(Owner,{}).get("refs",{})
+			for Group,Items in Row.get("research",{}).items():
+				for Key,Item in Items.items():
+					Linked = Owner in Added or (Key in After.get(Group,[]) and Key not in Before.get(Group,[]))
+					if(Key in Book[Group] and not Linked):
+						continue
+					Entry = Changes.setdefault((Group,Key),dict(group=Group,key=Key,entry=Item,
+						linkOnly=Key in Book[Group],owners=[]))
+					Entry["owners"].append(Owner)
+		if(Changes):
+			Result["supplements"] = list(Changes.values())
 	if(Questions):
 		Result["questions"] = sorted(Questions)
 	if(Missing):

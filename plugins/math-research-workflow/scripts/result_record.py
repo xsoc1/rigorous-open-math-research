@@ -651,63 +651,70 @@ def links(Refs, Keys, Key):
 	return Refs
 
 
+def parse_record(Record, CheckPath=None):
+	Key = Record["id"]
+	if(not isinstance(Key,str) or not re.fullmatch(r"[\w.-]{1,72}", Key)):
+		raise ValueError("清单有重复或非法编号: "+str(Key))
+	Row = unit(Key, Record["title"])
+	if(Record.get("purpose")):
+		if(isinstance(Record["purpose"],str)):
+			Row["purpose"] = Record["purpose"].strip()
+	Row.update({K:Record[K] for K in ("text","gap","next","kind","needs") if K in Record})
+	# Keep mistaken fields visible to delta checks, without inferring edges or changing signatures.
+	Row.update({K:Record[K] for K in RELATION_HINTS if Record.get(K)})
+	if(not all(isinstance(Row[K], str) for K in ("title","text","gap","next","kind"))
+		or not isinstance(Row["needs"], list) or not all(isinstance(K, str) for K in Row["needs"])):
+		raise ValueError("清单字段不正确: "+Key)
+	for F in Record.get("files", []):
+		Name = F["path"]
+		Role = F["role"]
+		Loc = F.get("locator","")
+		if(Role not in ROLES or not isinstance(Loc,str)):
+			raise ValueError("未知材料类型或位置: "+Key)
+		if(CheckPath):
+			CheckPath(Name)
+		File = artifact(Name, Role, Locator=Loc)
+		if("sha256" in F):
+			state.require_hash(F["sha256"])
+			File["sha256"] = F["sha256"]
+		Row["files"].append(File)
+	if("author_ids" in Record):
+		check(isinstance(Record["author_ids"],list) and all(isinstance(V,str) and V.strip() for V in Record["author_ids"]))
+	Row.update({K:Record[K] for K in ("formal","binding","links","aliasOf","author_ids") if K in Record})
+	if("paper_needs" in Record):
+		Extra = Record["paper_needs"]
+		check(Row.get("formal") and isinstance(Extra,dict) and Extra and not set(Extra).intersection(Row["needs"]))
+		for Digest in Extra.values():
+			state.require_hash(Digest)
+		Row["paper_needs"] = Extra
+	if(Row["kind"]!="withdrawn" and ("route" in Record or "proposed_route" in Record)):
+		# Older readers require route to belong to a theorem. A proposal stays an open note.
+		Field = "proposed_route" if Row["kind"]=="open" else "route"
+		if(Field not in Record or ("route" in Record and "proposed_route" in Record)):
+			raise ValueError(Key+" · open 用 proposed_route, 条件命题用 route, 仅写一处")
+		Row["route"] = Record[Field]
+	if("contribution" in Record and Row["kind"]!="withdrawn"):
+		check(Row["kind"]=="open" and "proposed_route" in Record)
+		Row["contribution"] = Record["contribution"]
+	if("assembly" in Record and Row["kind"]!="withdrawn"):
+		import proof_assembly
+		Row["assembly"] = proof_assembly.contract(Record,Record["assembly"])
+	if("interface" in Record):
+		from claim_changes import interface
+		Row["interface"] = interface(Record)
+	return Row
+
+
 def records(Data, CheckPath=None):
 	if(Data.get("schema") != "mathdesk/claims-v1" or not isinstance(Data.get("claims"),list)):
 		raise ValueError("未知清单格式, 请核对 state/claims.json")
 	Out = []
 	Keys = set()
 	for Record in Data["claims"]:
-		Key = Record["id"]
-		if(not re.fullmatch(r"[\w.-]{1,72}", Key) or Key in Keys):
-			raise ValueError("清单有重复或非法编号: "+str(Key))
-		Keys.add(Key)
-		Row = unit(Key, Record["title"])
-		if(Record.get("purpose")):
-			if(isinstance(Record["purpose"],str)):
-				Row["purpose"] = Record["purpose"].strip()
-		Row.update({K:Record[K] for K in ("text","gap","next","kind","needs") if K in Record})
-		# Keep mistaken fields visible to delta checks, without inferring edges or changing signatures.
-		Row.update({K:Record[K] for K in RELATION_HINTS if Record.get(K)})
-		if(not all(isinstance(Row[K], str) for K in ("title","text","gap","next","kind"))
-			or not isinstance(Row["needs"], list) or not all(isinstance(K, str) for K in Row["needs"])):
-			raise ValueError("清单字段不正确: "+Key)
-		for F in Record.get("files", []):
-			Name = F["path"]
-			Role = F["role"]
-			Loc = F.get("locator","")
-			if(Role not in ROLES or not isinstance(Loc,str)):
-				raise ValueError("未知材料类型或位置: "+Key)
-			if(CheckPath):
-				CheckPath(Name)
-			File = artifact(Name, Role, Locator=Loc)
-			if("sha256" in F):
-				state.require_hash(F["sha256"])
-				File["sha256"] = F["sha256"]
-			Row["files"].append(File)
-		if("author_ids" in Record):
-			check(isinstance(Record["author_ids"],list) and all(isinstance(V,str) and V.strip() for V in Record["author_ids"]))
-		Row.update({K:Record[K] for K in ("formal","binding","links","aliasOf","author_ids") if K in Record})
-		if("paper_needs" in Record):
-			Extra = Record["paper_needs"]
-			check(Row.get("formal") and isinstance(Extra,dict) and Extra and not set(Extra).intersection(Row["needs"]))
-			for Digest in Extra.values():
-				state.require_hash(Digest)
-			Row["paper_needs"] = Extra
-		if(Row["kind"]!="withdrawn" and ("route" in Record or "proposed_route" in Record)):
-			# Older readers require route to belong to a theorem. A proposal stays an open note.
-			Field = "proposed_route" if Row["kind"]=="open" else "route"
-			if(Field not in Record or ("route" in Record and "proposed_route" in Record)):
-				raise ValueError(Key+" · open 用 proposed_route, 条件命题用 route, 仅写一处")
-			Row["route"] = Record[Field]
-		if("contribution" in Record and Row["kind"]!="withdrawn"):
-			check(Row["kind"]=="open" and "proposed_route" in Record)
-			Row["contribution"] = Record["contribution"]
-		if("assembly" in Record and Row["kind"]!="withdrawn"):
-			import proof_assembly
-			Row["assembly"] = proof_assembly.contract(Record,Record["assembly"])
-		if("interface" in Record):
-			from claim_changes import interface
-			Row["interface"] = interface(Record)
+		Row = parse_record(Record,CheckPath)
+		if(Row["id"] in Keys):
+			raise ValueError("清单有重复编号: "+Row["id"])
+		Keys.add(Row["id"])
 		Out.append(Row)
 	for Row in Out:
 		links(Row.get("links",[]),Keys,Row["id"])
@@ -864,17 +871,62 @@ def catalog(Root, Legacy=None, Files=None):
 	return dict(Legacy,claims=modules.claims(Legacy["claims"],Parts))
 
 
+def template(Root, Key):
+	"""Only emit the row. --input chooses the actual ledger, never the author."""
+	if(not re.fullmatch(r"[\w][\w.-]{0,71}",Key)):
+		raise ValueError("请给出有效的成果编号")
+	Folder = (modules.RESULTS if modules.enabled(Root) else "notes/")+Key+"/"
+	return dict(id=Key,kind="result",title="",text="",needs=[],links=[],files=[
+		dict(role="proof",path=Folder+"proof.md",locator="L1"),
+		dict(role="note",path=Folder+"verification.md",locator="核验说明")])
+
+
+def candidate(Root, Key, Source):
+	import sys
+	if(Source=="-"):
+		Raw = sys.stdin.buffer.read(1_000_001)
+	else:
+		with Path(Source).open("rb") as Stream:
+			Raw = Stream.read(1_000_001)
+	if(len(Raw)>1_000_000):
+		raise ValueError("单条登记超过 1 MB")
+	Name = modules.RESULTS+Key+"/claim.json"
+	if(not modules.CLAIM.fullmatch(Name)):
+		raise ValueError("请给出有效的成果编号")
+	Row = modules.entry(Name,Raw)
+	if(Row.get("kind") not in verification_note.DELIVERABLE|{"theorem"} or
+		any(K in Row for K in ("binding","formal","paper_needs","reading_refs","borrowed","aliasOf"))):
+		raise ValueError("--input 只接收未绑定的新成果；请勿附版本或复核记录")
+	if(not all(isinstance(Row.get(K),str) and Row[K].strip() for K in ("title","text"))):
+		raise ValueError(Key+" · 请填写题名与完整陈述")
+	if(not isinstance(Row.get("files"),list) or not Row["files"]):
+		raise ValueError(Key+" · files 请登记证明原件")
+	if("materials" in Row and (not modules.enabled(Root) or
+		any(not isinstance(M,dict) for M in Row["materials"]))):
+		raise ValueError("请先登记成果，再用 link 关联阅读材料")
+	if(not modules.enabled(Root) and "research" in Row):
+		raise ValueError("当前项目用 research 命令维护共享索引")
+	return json.loads(Raw)
+
+
 def main():
 	from reading_materials import local
 	Parser = argparse.ArgumentParser(description=__doc__)
 	Parser.add_argument("project",type=Path)
 	Mode = Parser.add_mutually_exclusive_group(required=True)
+	Mode.add_argument("--template",metavar="ID",help="print one editable result row for this project's layout")
 	Mode.add_argument("--bind",metavar="NEW_ID")
+	Parser.add_argument("--input",metavar="FILE",help="with --bind, register a new result from a single JSON row or - for stdin")
 	Mode.add_argument("--evidence",metavar="ID",help="read current tier and appendix; * for all visible results")
 	Mode.add_argument("--review-input",metavar="ID",help="prepare the statement and original anchors for a fresh reader")
 	Args = Parser.parse_args()
 	Root = Args.project.resolve(strict=True)
 	Target = local(Root,"state/claims.json")
+	if(Args.input is not None and Args.bind is None):
+		Parser.error("--input requires --bind ID")
+	if(Args.template is not None):
+		print(json.dumps(template(Root,Args.template),ensure_ascii=False,indent=2))
+		return
 	if(Args.bind is None):
 		Data = catalog(Root)
 		if(Args.review_input is not None):
@@ -888,15 +940,27 @@ def main():
 			Result = evidence(Root,Data,Args.evidence)
 		print(json.dumps(Result,ensure_ascii=False,indent=2))
 		return
-	with state.writer_lock(local(Root,".research-state/claims.lock")):
+	Incoming = candidate(Root,Args.bind,Args.input) if Args.input is not None else None
+	with state.writer_lock(local(Root,".research-state/claims.lock")), modules.snapshot():
 		Files = modules.files(Root)
 		Name = modules.RESULTS+Args.bind+"/claim.json"
 		Modular = Name in Files and bool(modules.CLAIM.fullmatch(Name))
 		Old = state.read_optional(Target)
 		Legacy = json.loads(Old,object_pairs_hook=modules.unique) if Old else dict(schema="mathdesk/claims-v1",claims=[])
+		if(Incoming is not None):
+			if(any(R["id"].casefold()==Args.bind.casefold() for R in catalog(Root,Legacy,Files)["claims"])):
+				raise ValueError(Args.bind+" · 已有登记，请勿覆盖原件")
+			Modular = bool(Files)
+			if(Modular):
+				# Stage in the request-local snapshot; no incomplete module can reach disk.
+				if(local(Root,Name).exists()):
+					raise ValueError("已存在："+Name)
+				Files[Name] = state.json_bytes(Incoming)
+			else:
+				Legacy["claims"].append(Incoming)
 		Data = catalog(Root,Legacy,Files)
 		if(Modular):
-			Target,Old = local(Root,Name),Files[Name]
+			Target,Old = local(Root,Name),Files[Name] if Incoming is None else None
 		elif(not any(R["id"]==Args.bind for R in Legacy["claims"])):
 			raise ValueError("no editable claim: "+Args.bind)
 		Index = {R["id"]:R for R in Data["claims"]}
@@ -906,7 +970,7 @@ def main():
 		Materials = [] if Modular else Row.pop("materials",[])
 		if(Modular):
 			import reading_materials
-			Draft = json.loads(Old)
+			Draft = json.loads(Files[Name])
 			if("research" in Draft):
 				import research_notes
 				Book = research_notes.load(Root)[1]
@@ -931,9 +995,16 @@ def main():
 		links(Row.get("links",[]),Index,Args.bind)
 		if(not Row.get("files")):
 			raise ValueError(Args.bind+" · files 请登记原件")
+		if(Incoming is not None):
+			from reading_materials import reader_file, reader_path
+			parse_record(Row,lambda N:reader_path(Root,N))
 		verification_note.prepare(Root,Row,local,Discover=True)
 		for I,F in enumerate(Row["files"]):
 			Item = local(Root,F["path"])
+			if(Item==Target):
+				raise ValueError(Args.bind+" · 不能将待写入的登记文件用作原件："+F["path"])
+			if(Incoming is not None and not F["path"].endswith(".lean") and not reader_file(F["path"])):
+				raise ValueError(Args.bind+" · 请用可阅读的成果原件，不要登记指令或机器记录："+F["path"])
 			if(not Item.is_file() or not 0<Item.stat().st_size<=8_000_000):
 				raise ValueError(f"{Args.bind} · files[{I}].path 缺失、为空或过大：{F['path']}")
 			Value = state.file_hash(Item)
@@ -943,6 +1014,9 @@ def main():
 		Body = state.json_bytes(dict(Draft,**Row) if Modular else Legacy)
 		check(len(Body)<=1_000_000)
 		Info = evidence(Root,Data,Args.bind)[Args.bind]
+		if(Incoming is not None and Info.get("code")!="reported"):
+			Reason = (Info.get("issues") or Info.get("appendix",{}).get("missing") or ["请附核验说明 verification.md"])[0]
+			raise ValueError(Args.bind+" · 成果未登记："+Reason)
 		if(Materials!=[]):
 			import reading_materials
 			reading_materials.merge(Root,Materials,Args.bind)
@@ -952,7 +1026,7 @@ def main():
 		print("已登记: "+Args.bind+" · "+Note["status"]+" · Lean: "+Note["compilation"])
 		print(Note["path"]+" · "+Note["scope"])
 	else:
-		print("Bound draft: "+Args.bind)
+		print("Bound draft: "+Args.bind+" · 仅保存稿件版本，未完成成果登记")
 	if(any(R.get("assembly") for R in Index.values())):
 		import proof_assembly
 		for Status in proof_assembly.hints(Root,Index,Args.bind,Generate=True):

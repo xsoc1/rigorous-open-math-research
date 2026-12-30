@@ -6,7 +6,7 @@ import {Markdown} from "./read"
 import {Proposition} from "./links"
 
 type Asset={
-	id:string,search?:string,family:string,title:string,kind:string,mode:"reading"|"verified"|"conditional"|"reported",verification?:Verification,status:string,needs:string[],
+	id:string,premiseSources?:number,search?:string,family:string,title:string,kind:string,mode:"reading"|"verified"|"conditional"|"reported",verification?:Verification,status:string,needs:string[],
 	pin?:string,versions:{id:string,title:string,status:string,changed:boolean}[],parts:string[],parents:string[],uses:string[],
 	blockers:{id:string,reason:string}[],scope?:string,text?:string,purpose?:string,assumptions?:Record<string,string>,
 	borrowed?:{repository:string,commit:string},history?:{id:string,url?:string,commit?:string,path?:string,sameProof?:boolean}[],proof?:{path:string,locator:string}[]
@@ -46,6 +46,7 @@ function Details({api,group,item,jump}:{api:Actions,group:Group,item:Asset,jump:
 		{asset.scope&&asset.scope!==asset.text&&<details><summary>核验范围</summary><Markdown text={asset.scope}/></details>}
 		{Object.entries(asset.assumptions||{}).map(([key,text])=><p key={key}>外引依据：{text}</p>)}
 		{!!asset.needs.length&&<p>直接前提：{names(asset.needs)}</p>}
+		{!!asset.premiseSources&&<p className="flow-caption">本篇无 Lean 源码。前提中已登记 {asset.premiseSources} 份源码。</p>}
 		{!!asset.parts.length&&<p>可引用的分项：{names(asset.parts)}</p>}
 		{!!asset.parents.length&&<p>所属整稿：{names(asset.parents)}</p>}
 		{!!asset.uses.length&&<p>直接引用本项：{names(asset.uses)}</p>}
@@ -59,7 +60,7 @@ function Details({api,group,item,jump}:{api:Actions,group:Group,item:Asset,jump:
 			{asset.verification&&<button className="action" onClick={()=>jump(group.root,asset.verification!.path)}><BookOpen/>核验说明</button>}
 			{asset.mode!=="reading"&&(peer?
 				<button className="primary" onClick={()=>transfer.run({operation:"borrow",claims:[id]},{peer})}><Box/>引入当前项目</button>:
-				(!asset.verification||asset.verification.sources>0)&&<button className="outline" onClick={()=>transfer.run({operation:"sources",claims:[id]})}><FileCode2/>导出同版源码</button>)}
+				(!asset.verification||asset.verification.sources>0||!!asset.premiseSources)&&<button className="outline" onClick={()=>transfer.run({operation:"sources",claims:[id]})}><FileCode2/>{asset.premiseSources?"导出前提源码":"导出同版源码"}</button>)}
 		</div>
 		{transfer.dialog}
 	</div>

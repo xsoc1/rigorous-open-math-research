@@ -1,9 +1,9 @@
 {
   "schema": "mathdesk/distribution-v1",
-  "version": "0.9.11",
+  "version": "0.9.12",
   "compatibility": {
-    "math-research-workflow": "2.41.0",
-    "lean-verify": "2.41.0",
+    "math-research-workflow": "2.42.0",
+    "lean-verify": "2.42.0",
     "manage-math-research-program": "2.5.4",
     "rigorous-open-math-research": "2.1.3"
   }

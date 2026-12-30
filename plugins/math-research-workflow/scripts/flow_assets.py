@@ -279,6 +279,10 @@ class Library:
 					for F in ("text","gap","purpose","next","proposed_route","route"))
 			if(Key):
 				Original = self.raw[Key]
+				if(not Problems and Key in self.reported and not Item["verification"]["sources"]):
+					# Count only registered originals. Imports and pins are resolved on explicit export.
+					Item["premiseSources"] = len({F["path"] for N in Selected["closure"] if N!=Key
+						for F in self.rows[N]["files"] if F["role"]=="lean" and F["path"].endswith(".lean")})
 				Item.update(text=Selected["text"],scope=Selected["check"].get("scope",""),
 					assumptions=Selected.get("formal",{}).get("assumptions",{}),
 					purpose=Original.get("purpose",""),borrowed=Original.get("borrowed"),

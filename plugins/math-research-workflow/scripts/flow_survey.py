@@ -69,16 +69,47 @@ class Survey:
 		Body = self.sources[Rev].get(Page)
 		return Body.get(Title) if isinstance(Body,dict) else Body
 
+	@cached_property
+	def upstream(self):
+		"""Check pinned chapters absent from the author's impact map without checking out a branch."""
+		import research_routes
+		View = self.view
+		if(notes.PAPER not in View.tree):
+			return {}
+		Pages = {notes.PAPER}
+		if(modules.MARKER in View.tree):
+			# The topic behind unchanged prose can gain a claim on the target branch.
+			Pages.update(P for P in View.tree if modules.SECTION.fullmatch(P))
+		self.read(View.base,View.tree,Pages)
+		Corrections = {}
+		for Key,Row in View.before.items():
+			for Link in Row.get("links",[]):
+				if(Link["type"] in ("corrects","refutes")):
+					Corrections.setdefault(Link["id"],[]).append(Key)
+		Watched = {}
+		for Page in sorted(Pages):
+			Main = self.sources[View.base][Page]
+			Blocks = ([(T,notes.chapter_body(B)) for T,B in Main.items()] if Page==notes.PAPER
+				else [notes.split_chapter(Main,Page)])
+			for Title,Body in Blocks:
+				Seen = {Kind+"-"+Key for Kind,Key in notes.chapter_inputs(Body,View.before,View.registry["topics"])}
+				Watched[Page,Title] = claim_inputs(Seen) | research_routes.relation_keys(View.before,Seen,Corrections)
+		return Watched
+
 	def select(self, Keys):
 		View = self.view
 		Selected = set(Keys)
 		Targets = {L["id"] for K in Keys for L in View.rows[K].get("links",[]) if L["type"] in ("corrects","refutes")}
 		Rows = []
+		Ahead = set()
+		if(Targets & View.before.keys()):
+			Ahead = {Section for Section,Used in self.upstream.items() if Targets & Used}
 		for Entry in self.sections:
 			Title = Entry["title"]
 			Page,Inputs = self.impact[Title]
 			Used = claim_inputs(Inputs)
-			Affected = bool(Targets & Used)
+			Affected = bool(Targets & Used) or (Page,Title) in Ahead
+			Ahead.discard((Page,Title))
 			if(not Used & Selected and not Affected):
 				continue
 			Item = dict(title=Title,path=Page)
@@ -91,6 +122,9 @@ class Survey:
 				Item.update(action="review",missing=Missing,reason="本节还引用本批以外的新稿："+", ".join(Missing))
 			elif(Entry["issues"]):
 				Item.update(action="review",reason="；".join(Entry["issues"]))
+		for Page,Title in sorted(Ahead):
+			Rows.append(dict(path=Page,title=Title,action="review",upstream=True,
+				reason="主线有受影响的章节，本地尚未包含。请先同步主线，再核对本节："+Page))
 		Pending = [I for I in Rows if "action" not in I]
 		if(Pending):
 			Pages = {I["path"] for I in Pending}
@@ -114,6 +148,11 @@ class Survey:
 			return
 		View = self.view
 		for Key,Used in self.basis[Title][3].items():
+			Kind,_,Name = Key.partition("-")
+			Group = {"ref":"sources","sym":"symbols","topic":"topics"}.get(Kind)
+			if(Group and Name in View.registry[Group] and Used["item"]!=View.registry[Group][Name]):
+				Item.update(action="review",reason="主线同名依据不同，先同步并核对："+Name)
+				return
 			Path = Used["item"].get("path")
 			if(Path and Path in View.tree):
 				if(Path not in self.reading_matches):

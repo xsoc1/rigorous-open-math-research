@@ -130,6 +130,18 @@ def joint_batches(View, Groups):
 	return Joint,Issues
 
 
+def mark_included(Groups, Joint):
+	"""A batch covers a paper only if it carries all of its selected parts."""
+	Pending = {G["id"]:G for G in Groups if G["state"]=="survey"}
+	if(not Pending):
+		return
+	for Batch in [*Joint,*(G for G in Groups if G["state"]=="candidate")]:
+		Names = set(Batch["claims"])
+		for Key in Pending.keys() & Names:
+			if(Names.issuperset(Pending[Key]["claims"])):
+				Pending.pop(Key)["includedIn"] = Batch["roots"]
+
+
 def plan(View, Repo="", Detailed=None):
 	"""Read the actual review queue; build only metadata, not a second release ledger."""
 	Rows = list(View.rows.values())
@@ -187,6 +199,7 @@ def plan(View, Repo="", Detailed=None):
 	Groups.sort(key=lambda I:(0 if "claims" in I else 2 if I["state"]=="history" else 1,
 		len(I.get("claims",[])),I["title"]))
 	Joint,Issues = joint_batches(View,Groups) if View.base else ([],[])
+	mark_included(Groups,Joint)
 	return dict(base=View.base,mode="modules" if View.modular else "ledger",groups=Groups,joint=Joint,jointIssues=Issues,
 		handoffs=new_handoffs(View),registered=len(Keys),changed=len(Changed)+len(Invalid),ready=len(Joint)+sum(1 for I in Groups if I["state"]=="candidate"),
 		conflicts=Queue["conflicts"],unlisted=Queue["unlisted"],invalid=Queue["invalid"])

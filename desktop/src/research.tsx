@@ -202,6 +202,13 @@ function Register({api,close}:{api:Actions,close:()=>void})
 	const context:Record<string,string>={question:"所属问题",related:"相关结果",generalizes:"推广自",specializes:"特例所属",corrects:"修订",refutes:"反例针对",source:"来源",part:"局部依据"}
 	const [role,setRole]=useState("proof"),[error,fail]=useState(""),[busy,setBusy]=useState(false)
 	const options=data.claims.filter(c=>c.kind!=="handoff"&&!c.origin&&data.mode==="claims")
+	const [kind,chooseKind]=useState("result"),[gap,hasGap]=useState(false)
+	const proof=kind!=="question"&&kind!=="open"
+	const supplied=proof&&files.some(f=>f.role==="note"&&f.locator==="核验说明")
+	const papers=files.filter(f=>f.role==="proof")
+	const folder=papers.length===1&&/(^|\/)proof\.md$/.test(papers[0].path)?papers[0].path.slice(0,-8):null
+	const adjacent=proof&&!supplied&&folder!==null?api.directory?.files.filter(f=>!f.hidden&&!f.external&&f.size>0&&
+		(f.path===folder+"verification.md"||f.path===folder+"核验说明.md")&&!files.some(i=>i.path===f.path)):[]
 	async function save(form:HTMLFormElement)
 	{
 		setBusy(true)
@@ -211,7 +218,14 @@ function Register({api,close}:{api:Actions,close:()=>void})
 			const parts=input||output?{interface:{inputs:input?input.split(/\r?\n\s*\r?\n/).map(t=>t.trim()):[],output}}:{}
 			const id=await call<string>(api.root,"register",{...Object.fromEntries(values.entries()),...parts,files,links,
 				needs:values.getAll("needs"),module:data.modules,base:data.files.find(f=>f.path==="state/claims.json")?.stamp||""})
-			await api.refresh();api.pick(id);close();api.notify("条目与原件版本已登记")
+			const snapshot=await api.refresh()
+			const saved=snapshot?.claims.find(c=>c.id===id)
+			close()
+			if(!saved){api.notify("已保存，请刷新核对登记状态");return}
+			api.pick(id)
+			if(!proof)api.notify("已登记研究问题")
+			else if(saved.check?.code==="reported")api.notify("已登记成果与核验说明")
+			else api.notify(supplied?"已保存研究稿，请核对缺口与登记状态":"已保存研究稿，未登记核验说明")
 		}catch(e){fail(String(e))}
 		finally{setBusy(false)}
 	}
@@ -219,7 +233,7 @@ function Register({api,close}:{api:Actions,close:()=>void})
 		<form onSubmit={e=>{e.preventDefault();save(e.currentTarget)}}>
 			<p className="muted">标题写清对象和结论，条件放入陈述。新版本请用“修订”关联旧命题。</p>
 			<div className="inline">
-			<label>类型<select name="kind">{["result","lemma","question","method","counterexample","open"].map(k=><option value={k} key={k}>{kinds[k]}</option>)}</select></label></div>
+			<label>类型<select name="kind" value={kind} onChange={e=>chooseKind(e.target.value)}>{["result","lemma","question","method","counterexample","open"].map(k=><option value={k} key={k}>{kinds[k]}</option>)}</select></label></div>
 			<label>标题<input required name="title" placeholder="例如：相邻特征值比的下确界为 1 且不取到"/></label>
 			<label>用途<input name="purpose" maxLength={2000} placeholder="这一步解决什么？计算表请说明符号的读法和能推出的结论。"/></label>
 			<label>完整数学陈述<textarea name="text" required placeholder="写全对象、量词、假设和结论。公式用 $…$ 或 $$…$$。"/></label>
@@ -247,9 +261,11 @@ function Register({api,close}:{api:Actions,close:()=>void})
 					setFiles([...files,{path,stamp:f.stamp,role:note?"note":role,locator:note?"核验说明":role==="proof"?"L1":undefined}])
 				}}/></div>
 			{files.map((f,i)=><div key={i} className="inline"><button type="button" className="chip" key={i} onClick={()=>setFiles(files.filter(g=>g!==f))}>{f.locator==="核验说明"?"核验说明":roles[f.role]} · {f.path} ×</button>{f.role==="proof"&&<input aria-label="证明起点" placeholder="如 L12 或 §2" value={f.locator||""} onChange={e=>setFiles(files.map(x=>x===f?{...x,locator:e.target.value}:x))}/>}</div>)}
-			<label>未闭合的缺口（可选）<input name="gap"/></label><label>下一步（可选）<input name="next"/></label>
+			<label>未闭合的缺口（可选）<input name="gap" onChange={e=>hasGap(!!e.target.value.trim())}/></label><label>下一步（可选）<input name="next"/></label>
 			{error&&<p className="alert">{error}</p>}
-			<button className="primary" disabled={busy||!files.length}>{files.some(f=>f.locator==="核验说明")?"登记成果":"登记为研究稿"}</button>
+			{!!adjacent?.length&&<div className="inline">{adjacent.map(f=><button type="button" className="outline" key={f.path}
+				onClick={()=>setFiles([...files,{path:f.path,stamp:f.stamp,role:"note",locator:"核验说明"}])}>附上同目录的 {f.path.slice(folder!.length)}</button>)}</div>}
+			<button className="primary" disabled={busy||!files.length}>{!proof?"登记问题":supplied&&!gap?"登记成果":"仅保存研究稿"}</button>
 		</form>
 	</Modal>
 }

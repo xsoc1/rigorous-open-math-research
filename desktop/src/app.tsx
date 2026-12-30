@@ -118,6 +118,7 @@ function App()
 			if(token!==seq.current)return
 			fail("")
 			if(manual)setNotice("已从本地文件刷新")
+			return snap
 		}catch(e){if(token===seq.current)fail(String(e))}
 		finally{setTick(false)}
 	}

@@ -20,9 +20,10 @@ _VIEW = ContextVar("module_view",default=None)
 @contextmanager
 def snapshot():
 	"""One read-only request, one scan per project. Never cache evidence grades."""
-	Token = _VIEW.set({})
+	Cache = {}
+	Token = _VIEW.set(Cache)
 	try:
-		yield
+		yield Cache
 	finally:
 		_VIEW.reset(Token)
 
@@ -47,7 +48,7 @@ def decode(Raw):
 	return json.loads(Raw,object_pairs_hook=unique)
 
 
-def names(Root, Survey=False):
+def names(Root, Survey=False, *, Skipped=None):
 	from reading_materials import local
 	if(not enabled(Root)):
 		return []
@@ -68,7 +69,10 @@ def names(Root, Survey=False):
 			Path = local(Root,Name)
 		if(Path.is_file()):
 			if(not (SECTION if Survey else CLAIM).fullmatch(Name)):
-				raise ValueError("invalid module name: "+Name)
+				if(Skipped is None):
+					raise ValueError("invalid module name: "+Name)
+				Skipped.append(Name+" · 目录名不是有效编号")
+				continue
 			Out.append(Name)
 	return Out
 
@@ -87,7 +91,7 @@ def tracked(Tree):
 	return sorted(Names)
 
 
-def files(Root):
+def files(Root, *, Skipped=None):
 	from reading_materials import local
 	View = _VIEW.get()
 	if(View is not None and Root in View):
@@ -95,14 +99,32 @@ def files(Root):
 	if(not enabled(Root)):
 		return {}
 	Out = {}
-	for Name in [MARKER,*names(Root)]:
-		P = local(Root,Name)
-		if(P.stat().st_size>1_000_000):
-			raise ValueError("oversized module: "+Name)
-		Out[Name] = P.read_bytes()
-	if(View is not None):
+	for Name in [MARKER,*names(Root,Skipped=Skipped)]:
+		try:
+			P = local(Root,Name)
+			if(P.stat().st_size>1_000_000):
+				raise ValueError("oversized module: "+Name)
+			Out[Name] = P.read_bytes()
+		except (OSError,ValueError) as Error:
+			if(Skipped is None or Name==MARKER):
+				raise
+			Skipped.append(Name+" · "+str(Error))
+	if(View is not None and Skipped is None):
 		View[Root] = Out
 	return Out
+
+
+def entry(Name, Raw):
+	Match = CLAIM.fullmatch(Name)
+	try:
+		Row = decode(Raw)
+	except ValueError as Error:
+		raise ValueError(Name+" · JSON: "+str(Error)) from Error
+	if(isinstance(Row,dict) and "claims" in Row and ("id" not in Row or Row.get("schema")=="mathdesk/claims-v1")):
+		raise ValueError(Name+" · 这里仅放一条命题对象，去掉总清单的 schema 和 claims 外层")
+	if(not Match or not isinstance(Row,dict) or Row.get("id")!=Match[1]):
+		raise ValueError(Name+" · id 必须与目录名完全一致")
+	return Row
 
 
 def unpack(Files):
@@ -119,12 +141,12 @@ def unpack(Files):
 	for Name in sorted(Files):
 		if(Name==MARKER):
 			continue
-		Match = CLAIM.fullmatch(Name)
-		Row = decode(Files[Name])
-		if(not Match or not isinstance(Row,dict) or Row.get("id")!=Match[1] or Match[1].casefold() in Seen):
-			raise ValueError("ambiguous result; use its exact ID as folder name: "+Name)
-		Seen.add(Match[1].casefold())
-		Rows[Match[1]] = Row
+		Row = entry(Name,Files[Name])
+		Key = Row["id"]
+		if(Key.casefold() in Seen):
+			raise ValueError("编号大小写冲突："+Name)
+		Seen.add(Key.casefold())
+		Rows[Key] = Row
 	return Rows,Question
 
 

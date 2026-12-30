@@ -17,7 +17,7 @@ Windows 也可从解压目录使用 `mathdesk.cmd` (需 Python 启动器); 在 L
 - 用 `mathdesk intake --project P --query "关键词"` 读取同一份前沿资料, 核查原文后再引用. 只有获准联网时才用 `--refresh`. 用 `mathdesk snapshot --project P --survey --reviews` 查阅工作台使用的命题、路线和核验信息, `catalogue --project P` 查看完整目录.
 - `mathdesk record --project P --input handoff.json` 记录有意义的进展. 用 `mathdesk delivery --project P --claim ID` 查缺口. `mathdesk result P --evidence ID` 查看依据及范围. 当 `localSources.problems` 非空时, 取回同版源码再复用; `recorded` 只说明原来核过哪一版. 组装候选和作者核验不授予证明等级.
 - 已准备依赖时，用 `mathdesk develop --project P --output LOGS --direct check --file Proof.lean` 试编。输出目录在项目外；不生成保存回执或核验等级。
-- 提交证明时附 [verification.md](plugins/math-research-workflow/skills/math-research-workflow/references/result-record.md#verification-note)，写核验状态、范围和 Lean 编译情况。有 Lean 只提交 `.lean` 源码。用 `mathdesk result P --bind ID` 绑定新稿。作者登记即可提交，复审按需进行。
+- 提交证明时附 [verification.md](plugins/math-research-workflow/skills/math-research-workflow/references/result-record.md#verification-note)，写核验状态、范围和 Lean 编译情况。有 Lean 只提交 `.lean` 源码。先用 `mathdesk result P --template ID` 取单条记录，填好后用 `mathdesk result P --bind ID --input FILE`。也可从标准输入读 `--input -`。已在项目清单中写好未绑定记录时，用 `--bind ID` 即可。作者登记即可提交，复审按需进行。
 
 [完整命令与数据格式](plugins/math-research-workflow/skills/math-research-workflow/references/harness.md) · [独审与封装](plugins/lean-verify/skills/lean-verify/references/v2-submission.md) · [工作流入口](agent/mathdesk/skills/mathdesk/SKILL.md)
 
@@ -27,7 +27,7 @@ Windows 也可从解压目录使用 `mathdesk.cmd` (需 Python 启动器); 在 L
 
 ### 把一篇稿件交付给另一位研究者
 
-用 `mathdesk flow plan --project P --base origin/main` 查看变动。`joint` 列出可以合稿的组合。用 `--claim Left --claim Right` 选择两篇，`flow plan` 的 `selection` 返回本批范围。给 `flow stage` 传入相同选择，生成候选分支，或用 `flow pack` 回传成果包。接收方在本项目运行 `flow receive --project Q --from 成果包.zip`，核实来源和文件后才附加 `--confirm TOKEN`。
+用 `mathdesk flow plan --project P --base origin/main` 查看变动。`joint` 列出可以合稿的组合。`includedIn` 给出已经包含该单篇的可交付入口；`survey[].upstream` 表示须先同步主线的缺失章节。用 `--claim Left --claim Right` 选择两篇，`flow plan` 的 `selection` 返回本批范围。给 `flow stage` 传入相同选择，生成候选分支，或用 `flow pack` 回传成果包。接收方在本项目运行 `flow receive --project Q --from 成果包.zip`，核实来源和文件后才附加 `--confirm TOKEN`。
 
 `mathdesk flow capabilities` 查询 [mathdesk/flow-v1](plugins/math-research-workflow/skills/math-research-workflow/references/result-flow.md). 使用 JSON 请求也须由宿主单独指定本地路径和确认码. 所有本机预检均可离线进行, GitHub 发布和附件链接另需已授权的 `gh`.
 

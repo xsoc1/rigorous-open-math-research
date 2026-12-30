@@ -69,14 +69,24 @@ def prepare(Root, Row, Local, *, Discover=False):
 
 def attach(Root, Row, Local, *, Discover=False):
 	"""Normalize selections before binding. Only the CLI discovers an adjacent note."""
-	if(Row.get("kind") not in DELIVERABLE or "binding" in Row or any(identifies(F) for F in Row["files"])):
+	if(Row.get("kind") not in DELIVERABLE or "binding" in Row):
 		return
-	for File in Row["files"]:
-		if(File["role"]=="note" and PurePosixPath(File["path"]).name in FILENAMES and not File.get("locator")):
+	Files = Row["files"]
+	Proofs = [PurePosixPath(F["path"]) for F in Files if F["role"]=="proof"]
+	Named = {P.parent/N for P in Proofs if P.name=="proof.md" for N in FILENAMES}
+	for I,File in enumerate(Files):
+		Path = PurePosixPath(File["path"])
+		if(Path.name not in FILENAMES or identifies(File)):
+			continue
+		if(File["role"]=="note" and not File.get("locator")):
 			File["locator"] = "核验说明"
-	if(not Discover or any(identifies(F) for F in Row["files"])):
+		elif(Path in Named):
+			if(File["role"]=="note" and File["locator"].strip().casefold() in ("全文","full text","whole file")):
+				File["locator"] = "核验说明"
+			else:
+				raise ValueError(f'{Row["id"]} · files[{I}]：{Path} 请使用 note 角色和“核验说明”定位')
+	if(not Discover or any(identifies(F) for F in Files)):
 		return
-	Proofs = [PurePosixPath(F["path"]) for F in Row["files"] if F["role"]=="proof"]
 	if(len(Proofs)!=1 or Proofs[0].name!="proof.md"):
 		return
 	Names = [(Proofs[0].parent/N).as_posix() for N in FILENAMES]
@@ -86,7 +96,7 @@ def attach(Root, Row, Local, *, Discover=False):
 		Options = sorted(set(Options)-local_only(Root,Options))
 	if(len(Options)>1):
 		raise ValueError("有两份核验说明，请明确选择其中一份")
-	if(Options and not any(F["path"]==Options[0] for F in Row["files"])):
+	if(Options):
 		Row["files"].append(dict(role="note",path=Options[0],locator="核验说明"))
 
 

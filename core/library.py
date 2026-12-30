@@ -9,29 +9,15 @@ import stat
 import math_harness as harness
 import reading_materials as reading
 import result_record as results
-from reading_materials import SKIP, instruction_file, reader_file
+from reading_materials import SKIP, instruction_file, reader_file, readable, reader_path as checked
 
-TEXT = harness.TEXT | {".json", ".bib", ".mmd", ".m", ".py", ".markdown", ".jl", ".r", ".texpart", ".xml", ".rst", ".typ", ".toml", ".yaml", ".yml"}
 SEEDS = ["README.md", "state/RESUME.md", "RESUME.md", "whiteboard.md", "problems/README.md",
 	"research_map.md", "literature/survey.md", "formal/README.md", "docs/PROJECT_UNDERSTANDING.md",
 	"state/claims.json", "state/materials.json", "state/overview.md", "AGENTS.md", "research_hints.md"]
 
 
-def readable(Name):
-	# A few research archives retain a version tag after the Markdown extension.
-	Suffix = os.path.splitext(Name)[1].lower()
-	return Suffix in TEXT or bool(re.fullmatch(r"\.md [a-z0-9_-]{1,32}", Suffix))
-
-
 def technical(Name):
 	return bool(re.search(r"(?i)(?:\.(?:lean|olean|jsonl?|log|toml|lock)$|(?:^|/)(?:lean|lean-proof|formal|reports|research/(?:artifacts|library|work)|state/history)/|(?:^|/)(?:lean-toolchain|AGENTS_SESSION_LOG\.md)$)",Name))
-
-
-def checked(Root, Name):
-	Item = harness.local(Root, Name)
-	if(any(Part.startswith(".") for Part in Name.split("/")) or not readable(Name)):
-		raise ValueError("只读取项目内的非隐藏文本材料")
-	return Item
 
 
 def read(Root, Name, Limit=8_000_000, Expected=None):

@@ -781,6 +781,186 @@ class NoteTest(unittest.TestCase):
 		return subprocess.run([sys.executable,"-I","-B","-X","utf8",str(SOURCE/"cli/mathdesk.py"),"result",str(self.root),
 			"--bind","Root"],capture_output=True,cwd=SOURCE)
 
+	def test_appendix_relocation_and_missing_entries_do_not_rebind_the_proof(self):
+		import research_notes as notes
+		self.assertEqual(self.manuscript("无源码").returncode,0)
+		Original,Issued = self.base/"author.zip",self.base/"merged.zip"
+		self.flow("pack",Output=Original)
+		Claim = self.folder/"claim.json"
+		Row = json.loads(Claim.read_bytes())
+		Entries = {"sources":{"book":dict(title="Book",claims=["Root"],depends=["Root"],status="used",
+			url="https://example.org",locator="Thm 3",impact="bounds",version="v1")},
+			"symbols":{"r":dict(name="r",meaning="radius")}}
+		def pack(File):
+			Claim.write_text(json.dumps(dict(Row,research=Entries)),encoding="utf8")
+			self.assertEqual(self.flow("pack",Output=File)["status"],"saved")
+		pack(Issued)
+		# Old packages cannot delete a reference added at publication.
+		self.assertEqual(self.flow("receive",Source=Original)["status"],"unchanged")
+		def take(File):
+			return self.flow("receive",Root=self.dest,Source=File)
+		self.flow("receive",Root=self.dest,Source=Original,Confirm=take(Original)["token"])
+		Local = self.dest/Claim.relative_to(self.root)
+		Before = Local.read_bytes()
+		Preview = take(Issued)
+		self.assertEqual(Preview["paths"],[notes.INDEX])
+		self.assertEqual(Preview["added"],[])
+		self.assertEqual({i["key"] for i in Preview["supplements"]},{"r","book"})
+		self.assertFalse((self.dest/notes.INDEX).exists())
+		self.flow("receive",Root=self.dest,Source=Issued,Confirm=Preview["token"])
+		self.assertEqual(Local.read_bytes(),Before)
+		self.assertEqual(take(Issued)["status"],"unchanged")
+		Shared = (self.dest/notes.INDEX).read_bytes()
+		RoundTrip = self.base/"back.zip"
+		self.assertEqual(self.flow("pack",Root=self.dest,Output=RoundTrip)["status"],"saved")
+		with ZipFile(RoundTrip) as Bundle:
+			self.assertEqual(json.loads(Bundle.read("manifest.json"))["records"]["Root"]["research"],Entries)
+		self.assertEqual(self.flow("receive",Source=RoundTrip)["status"],"unchanged")
+		# Even a newly arriving claim reuses an identical central entry instead of defining it twice.
+		Local.unlink()
+		Preview = take(Issued)
+		self.assertEqual(Preview["added"],["Root"])
+		self.flow("receive",Root=self.dest,Source=Issued,Confirm=Preview["token"])
+		self.assertEqual(json.loads(Local.read_bytes()),Row)
+		for I,(Item,Field,Value) in enumerate(((Entries["symbols"]["r"],"meaning","diameter"),
+			(Entries["sources"]["book"],"version","v2"),(Entries["sources"]["book"],"depends",[]))):
+			Was = Item[Field]
+			Item[Field] = Value
+			Other = self.base/("conflict%d.zip"%I)
+			pack(Other)
+			self.assertEqual(take(Other)["status"],"blocked")
+			self.assertEqual((self.dest/notes.INDEX).read_bytes(),Shared)
+			Item[Field] = Was
+
+	def test_matching_definition_without_its_article_link_and_bound_index(self):
+		import research_notes as notes
+		self.assertEqual(self.manuscript("无源码").returncode,0)
+		Symbols = dict(symbols=dict(x=dict(name="x",meaning="real")))
+		Original,Issued = self.base/"before.zip",self.base/"after.zip"
+		self.flow("pack",Output=Original)
+		Source = self.folder/"claim.json"
+		Source.write_bytes(json.dumps(dict(json.loads(Source.read_bytes()),research=Symbols)).encode())
+		self.flow("pack",Output=Issued)
+		def receive(File,**Options):
+			return self.flow("receive",Root=self.dest,Source=File,**Options)
+		receive(Original,Confirm=receive(Original)["token"])
+		notes.apply(self.dest,Symbols)
+		Preview = receive(Issued)
+		self.assertEqual(Preview["status"],"preview")
+		self.assertTrue(Preview["supplements"][0]["linkOnly"])
+		self.assertEqual(Preview["supplements"][0]["owners"],["Root"])
+		Index = self.dest/notes.INDEX
+		Before = Index.read_bytes()
+		# An unrelated proof has since pinned the central index itself.
+		Other = self.dest/"research/results/Other/claim.json"
+		Other.parent.mkdir()
+		Archive = dict(id="Other",kind="result",title="Index",text="The cited file.",
+			files=[dict(path=notes.INDEX,role="data",sha256=records.state.file_hash(Index))])
+		records.bind(Archive,{})
+		Other.write_bytes(json.dumps(Archive).encode())
+		Held = receive(Issued,Confirm=Preview["token"])
+		self.assertEqual(Held["status"],"blocked")
+		self.assertIn("Other",Held["error"])
+		self.assertEqual(Index.read_bytes(),Before)
+		Other.unlink()
+		self.assertEqual(receive(Issued,Confirm=Preview["token"])["status"],"applied")
+		self.assertEqual(receive(Issued)["status"],"unchanged")
+		Current = self.dest/Source.relative_to(self.root)
+		Data = json.loads(Current.read_bytes())
+		Forwarded = self.base/"forward.zip"
+		self.assertEqual(self.flow("pack",Root=self.dest,Output=Forwarded)["status"],"saved")
+		with ZipFile(Forwarded) as Z:
+			self.assertEqual(json.loads(Z.read("manifest.json"))["records"]["Root"]["research"],Symbols)
+		# Same content ID is not sufficient if a different premise version is restored.
+		Bound = Data["binding"]
+		Bound["parents"] = {"Prior":"a"*64}
+		import flow_catalogue
+		with self.assertRaisesRegex(ValueError,"前提版本"):
+			flow_catalogue.include_supplements(self.dest,{"Root":Data})
+
+	def test_shared_symbol_survives_joint_export_and_new_rows_cannot_change_other_sources(self):
+		self.assertEqual(self.manuscript("无源码").returncode,0)
+		import flow_catalogue
+		import research_notes as notes
+		Row = json.loads((self.folder/"claim.json").read_bytes())
+		Symbol = {"symbols":{"x":dict(name="x",meaning="real")}}
+		Target = dict(schema="mathdesk/claims-v1",claims=[])
+		Other = dict(Row,id="Other")
+		del Other["binding"]
+		records.bind(Other,{})
+		(self.dest/"research/modules.json").unlink()
+		for R in (Row,Other):
+			Writes = {}
+			flow_catalogue.prepare(self.dest,{R["id"]:dict(R,research=Symbol)},Target,Writes,{})
+			for Name,Data in Writes.items():
+				File = self.dest/Name
+				File.parent.mkdir(parents=True,exist_ok=True)
+				File.write_bytes(Data)
+		for F in Row["files"]:
+			shutil.copyfile(self.root/F["path"],self.dest/F["path"])
+		Packet = self.base/"joint.zip"
+		Sent = flow.execute(self.dest,dict(schema=flow.SCHEMA,operation="pack",claims=["Root","Other"]),Output=Packet)
+		self.assertEqual(Sent["status"],"saved",Sent)
+		self.assertEqual(self.flow("receive",Root=self.dest,Source=Packet)["status"],"unchanged")
+		New = dict(Row,id="New",research={"sources":{"paper":dict(title="Paper",status="disputed",
+			url="https://example.org",impact="recheck",claims=["Other"],depends=["Other"])}})
+		del New["binding"]
+		records.bind(New,{})
+		Current = (self.dest/notes.INDEX).read_bytes()
+		with self.assertRaisesRegex(ValueError,"本批以外"):
+			exchange.proposal(flow.view(self.dest),{"Root":Row,"New":New},{})
+		self.assertEqual((self.dest/notes.INDEX).read_bytes(),Current)
+
+	def test_single_input_checks_note_and_sources_before_creating_either_layout(self):
+		for Project,Modular in ((self.root,True),(self.dest,False)):
+			if(not Modular):
+				(Project/"research/modules.json").unlink()
+			Args = [sys.executable,"-I","-B","-X","utf8",str(SOURCE/"cli/mathdesk.py"),"result",str(Project)]
+			Row = json.loads(subprocess.check_output(Args+["--template","Root"]))
+			self.assertEqual(Row["id"],"Root")
+			self.assertNotIn("claims",Row)
+			Folder = Project/("research/results/Root" if Modular else "notes/Root")
+			Target = Folder/"claim.json" if Modular else Project/"state/claims.json"
+			Folder.mkdir(parents=True,exist_ok=True)
+			self.assertEqual(Project/Row["files"][0]["path"],Folder/"proof.md")
+			Row.update(title="nonnegative",text="x*x ≥ 0")
+			(Folder/"proof.md").write_text("Square")
+			(Folder/"verification.md").write_text("Verification status: self\nScope: algebra\nLean build: passed\n")
+			(Folder/"Square.lean").write_text("-- source")
+			Row["files"][1]["locator"] = "全文"
+			Hidden = Project/".private/proof.md"
+			Hidden.parent.mkdir()
+			Hidden.write_bytes(b"hidden")
+			def submit(Item):
+				return subprocess.run(Args+["--bind","Root","--input","-"],capture_output=True,input=json.dumps(Item).encode())
+			def reject(Item,Hint):
+				Run = submit(Item)
+				self.assertNotEqual(Run.returncode,0)
+				self.assertIn(Hint,(Run.stdout+Run.stderr).decode())
+				self.assertFalse(Target.exists())
+			reject(dict(schema="mathdesk/claims-v1",claims=[Row]),"claims")
+			reject(dict(Row,files=[dict(Row["files"][0],path=".private/proof.md"),Row["files"][1]]),"非隐藏")
+			(Project/"AGENTS.md").write_bytes(b"guidance")
+			reject(dict(Row,files=[dict(Row["files"][0],path="AGENTS.md"),Row["files"][1]]),"指令")
+			reject(Row,".lean")
+			Row["files"].append(dict(path=(Folder/"Square.lean").relative_to(Project).as_posix(),role="source"))
+			reject(Row,"lean")
+			Row["files"][-1]["role"] = "lean"
+			Ok = submit(Row)
+			self.assertEqual(Ok.returncode,0,Ok.stderr)
+			self.assertIn("已登记",Ok.stdout.decode())
+			Saved = Target.read_bytes()
+			Bound = json.loads(Saved) if Modular else json.loads(Saved)["claims"][0]
+			self.assertEqual(Bound["files"][1]["locator"],"核验说明")
+			self.assertNotEqual(submit(Row).returncode,0)
+			self.assertEqual(Target.read_bytes(),Saved)
+			if(not Modular):
+				Alias = dict(Row,id="Self",files=[*Row["files"],dict(path="state/claims.json",role="data")])
+				Run = subprocess.run(Args+["--bind","Self","--input","-"],capture_output=True,input=json.dumps(Alias).encode())
+				self.assertNotEqual(Run.returncode,0)
+				self.assertIn("登记文件",(Run.stdout+Run.stderr).decode())
+				self.assertEqual(Target.read_bytes(),Saved)
+
 	def test_preflight_leaves_bad_metadata_editable_and_defaults_single_proof(self):
 		File = self.folder/"claim.json"
 		self.assertEqual(self.manuscript("无源码").returncode,0)
@@ -1020,6 +1200,7 @@ class NoteTest(unittest.TestCase):
 		self.assertEqual(Ready["ready"],2)  # Other remains independent.
 		self.assertEqual(Batch["roots"],["Left","Right"])
 		self.assertEqual(Batch["claims"],["Left","Right","Root"])
+		self.assertTrue(all(G["includedIn"]==Batch["roots"] for G in Ready["groups"] if G["state"]=="survey"))
 		Preview = flow.execute(self.root,dict(Plan,claims=Batch["roots"]))["selection"]
 		self.assertEqual(Preview["details"]["claims"],Batch["claims"])
 		Stage = flow.execute(self.root,dict(Plan,operation="stage",claims=Batch["roots"],branch="test/both"))
@@ -1041,6 +1222,136 @@ class NoteTest(unittest.TestCase):
 		self.assertEqual(next(G for G in Partial["groups"] if G["id"]=="Other")["state"],"survey")
 		(Top.parent/"Right/proof.md").write_bytes(b"different")
 		self.assertFalse(flow.execute(self.root,Plan)["joint"])
+
+	def test_a_ready_corollary_covers_standalone_work_and_offers_its_premise_sources(self):
+		import research_notes as notes
+		Page = self.root/notes.PAPER
+		Page.parent.mkdir()
+		Page.write_bytes(b"# Survey\n## Together\nOld text.\n")
+		notes.apply(self.root,dict(sync="*"))
+		self.git("add","docs","state")
+		self.git("commit","-qm","before")
+		self.assertEqual(self.manuscript("编译通过",True).returncode,0)
+		self.folder = self.folder.parent/"Use"
+		self.folder.mkdir()
+		Proof = self.folder/"proof.md"
+		Proof.write_bytes(b"Consequence")
+		Note = self.folder/"verification.md"
+		Note.write_bytes(b"Verification status: self\nScope: this proof\nLean build: none\n")
+		Row = dict(id="Use",title="Use",kind="result",text="Consequence",needs=["Root"],
+			files=[dict(role="proof",path=Proof.relative_to(self.root).as_posix())])
+		(self.folder/"claim.json").write_bytes(json.dumps(Row).encode())
+		subprocess.run([sys.executable,"-I","-B","-X","utf8",str(SOURCE/"cli/mathdesk.py"),
+			"result",str(self.root),"--bind","Use"],check=True,capture_output=True)
+		Page.write_bytes(b"# Survey\n## Together\n[See](#claim-Use).\n")
+		notes.apply(self.root,dict(sync="*"))
+		def call(Op,**Fields):
+			return flow.execute(self.root,dict(schema=flow.SCHEMA,operation=Op,claims=["Use"],**Fields))
+		Plan = call("plan",base="HEAD")
+		self.assertEqual(Plan["ready"],1)
+		self.assertEqual(next(G for G in Plan["groups"] if G["id"]=="Root")["includedIn"],["Use"])
+		[Asset] = call("assets")["items"]
+		self.assertEqual(Asset["verification"]["sources"],0)
+		self.assertEqual(Asset["premiseSources"],1)
+		self.assertEqual(call("sources")["paths"],["Proof.lean"])
+
+	def test_preflight_includes_pinned_split_and_central_chapters_missing_locally(self):
+		import research_notes as notes
+		Page = self.root/notes.PAPER
+		Page.parent.mkdir()
+		Page.write_bytes(b"# Survey\nFirst.\n")
+		Target = self.folder.parent/"Goal/claim.json"
+		Target.parent.mkdir()
+		Target.write_bytes(json.dumps(dict(id="Goal",title="Question",text="Positive?",kind="question",files=[])).encode())
+		def commit():
+			notes.apply(self.root,dict(sync="*"))
+			self.git("add","state","docs","research")
+			self.git("commit","-qm","survey")
+			return self.git("rev-parse","HEAD")
+		Old = commit()
+		Page.write_bytes(b"# Survey\nFirst.\n## Added\n[Q](#claim-Goal)\n")
+		New = self.root/"research/survey/new.md"
+		New.parent.mkdir()
+		New.write_bytes(b"## Split\n[Q](#claim-Goal)\n")
+		(New.parent/"other.md").write_bytes(b"## Other\nNot affected.\n")
+		Base = commit()
+		self.git("switch","-q","--detach",Old)
+		self.assertEqual(self.manuscript("无源码").returncode,0)
+		Target = self.folder/"claim.json"
+		Row = dict(json.loads(Target.read_bytes()),kind="counterexample",links=[dict(type="refutes",id="Goal")])
+		del Row["binding"]
+		records.bind(Row,{})
+		Target.write_bytes(json.dumps(Row).encode())
+		Plan = self.flow("plan",Fields=dict(base=Base))
+		self.assertEqual(Plan["ready"],0)
+		self.assertEqual([i["title"] for i in Plan["groups"][0]["survey"] if i["upstream"]],["Added","Split"])
+		Stage = dict(base=Base,branch="test/pinned")
+		self.assertIn("主线",self.flow("stage",Fields=Stage)["error"])
+		self.git("restore","--source="+Base,"--worktree","--","docs","research/survey","state")
+		notes.apply(self.root,dict(sync=["Added","Split"]))
+		self.assertEqual(self.flow("plan",Fields=dict(base=Base))["ready"],1)
+		self.assertEqual(self.flow("stage",Fields=Stage)["status"],"preview")
+
+	def setup_topic(self,TitleOnly):
+		import research_notes as notes
+		Page = self.root/notes.PAPER
+		Page.parent.mkdir()
+		Title = "Heading [topic](#topic-T)"
+		if(TitleOnly):
+			Page.write_bytes(("# Survey\nFirst\n## "+Title+"\n[Q](#claim-Goal)\n").encode())
+		else:
+			Page.write_bytes(b"# Survey\nIntro\n")
+			Split = self.root/"research/survey/topic.md"
+			Split.parent.mkdir()
+			Split.write_bytes(b"## See\n[topic](#topic-T)\n")
+		(self.root/"source.md").write_text("evidence")
+		for Key in ("Other","Goal"):
+			File = self.folder.parent/Key/"claim.json"
+			File.parent.mkdir()
+			File.write_bytes(json.dumps(dict(id=Key,kind="question",title=Key,text="why?",files=[])).encode())
+		def commit(Keys):
+			notes.apply(self.root,dict(topics={"T":dict(title="Topic",path="source.md",claims=Keys)},sync="*"))
+			self.git("add","docs","research","state","source.md")
+			self.git("commit","-qm","update topics")
+			return self.git("rev-parse","HEAD")
+		Old = commit(["Other"])
+		if(not TitleOnly):
+			Page.write_bytes(b"# Survey\nIntro\n## Heading [Q](#claim-Goal)\nNo link in body\n")
+		Base = commit(["Other","Goal"])
+		self.git("switch","-q","--detach",Old)
+		self.assertEqual(self.manuscript("无源码").returncode,0)
+		Item = self.folder/"claim.json"
+		Ref = dict(json.loads(Item.read_bytes()),kind="counterexample",links=[dict(type="refutes",id="Goal")])
+		del Ref["binding"]
+		records.bind(Ref,{})
+		Item.write_bytes(json.dumps(Ref).encode())
+		if(TitleOnly):
+			Page.write_bytes(("# Survey\nFirst\n## "+Title+"\nRevised.\n").encode())
+			notes.apply(self.root,dict(sync=[Title]))
+		return Base
+
+	def test_chapter_heading_is_not_collected_as_a_topic_link(self):
+		Base = self.setup_topic(True)
+		self.assertEqual(self.flow("plan",Fields=dict(base=Base))["ready"],1)
+		Preview = self.flow("stage",Fields=dict(base=Base,branch="test/title"))
+		self.assertEqual(Preview["status"],"preview",Preview)
+
+	def test_new_topic_members_change_an_unchanged_upstream_chapter(self):
+		Base = self.setup_topic(False)
+		Plan = self.flow("plan",Fields=dict(base=Base))
+		self.assertEqual(Plan["ready"],0)
+		[Page] = Plan["groups"][0]["survey"]
+		self.assertEqual((Page["title"],Page["action"]),("See","review"))
+		self.assertIn("T",Page["reason"])
+
+	def test_covered_batches_must_include_the_complete_paper_scope(self):
+		Paper = dict(id="P",state="survey",claims=["P","Part"])
+		Use = dict(id="Use",state="candidate",claims=["P","Use"],roots=["Use"])
+		release.mark_included([Paper,Use],[])
+		self.assertNotIn("includedIn",Paper)
+		Use["claims"].append("Part")
+		release.mark_included([Paper,Use],[])
+		self.assertEqual(Paper["includedIn"],["Use"])
 
 	def test_two_refutations_share_a_watched_target_and_pin_its_statement(self):
 		import research_notes as notes

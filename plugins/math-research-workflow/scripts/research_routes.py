@@ -2,9 +2,10 @@
 from graphlib import CycleError, TopologicalSorter
 
 
-def bind(Rows):
+def bind(Rows, Index=None):
 	"""Expand IDs from the same local or PR snapshot; never accept a supplied grade."""
-	Index = {R["id"]:R for R in Rows}
+	if(Index is None):
+		Index = {R["id"]:R for R in Rows}
 	Graph = {}
 	for Row in Rows:
 		if(Row["kind"]=="counterexample"):
@@ -100,7 +101,7 @@ def outline(Rows, Affected=()):
 	return Out
 
 
-def relation_inputs(Rows, Seen, Corrections, Affected, *, Watched=None):
+def relation_keys(Rows, Seen, Corrections):
 	"""The text at the far end of a map edge matters even when the ID is unchanged."""
 	Names = set()
 	for Name in Seen:
@@ -114,14 +115,19 @@ def relation_inputs(Rows, Seen, Corrections, Affected, *, Watched=None):
 		if(R.get("kind")=="counterexample"):
 			Names.update(L["id"] for L in R.get("links",[]) if L["type"]=="refutes")
 		Names.update(Corrections.get(Key,[]))
-	if(not Names):
-		return None
 	Pending = list(Names)
 	while(Pending):
 		for Key in Corrections.get(Pending.pop(),[]):
 			if(Key not in Names):
 				Names.add(Key)
 				Pending.append(Key)
+	return Names
+
+
+def relation_inputs(Rows, Seen, Corrections, Affected, *, Watched=None):
+	Names = relation_keys(Rows,Seen,Corrections)
+	if(not Names):
+		return None
 	if(Watched is not None):
 		Watched.update(Names)
 	import research_state as state

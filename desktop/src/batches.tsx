@@ -7,7 +7,7 @@ import {Feedback} from "./feedback"
 import {Proposition} from "./links"
 import {Markdown} from "./read"
 
-type Group={survey?:ChapterEdit[],verification?:Verification,id:string,title:string,state:string,claims?:string[],required?:string[],declarations:number,parts?:string[],
+type Group={includedIn?:string[],articles?:number,survey?:ChapterEdit[],verification?:Verification,id:string,title:string,state:string,claims?:string[],required?:string[],declarations:number,parts?:string[],
 	external?:string[],reason?:string,blocked?:string[],local?:number,listed?:number,missing?:string[],successor?:string,
 	migrations?:Record<string,string>,return?:ReviewNote,owner?:string[]}
 type Joint={roots:string[],claims:string[],required:string[],survey:ChapterEdit[],articles:number,external:string[]}
@@ -174,18 +174,21 @@ export function Batches({api}:{api:Actions}){
 	},[api.root,api.data,base])
 	const groups=plan?.groups.filter(r=>!filter.trim()||(r.title+" "+r.id).toLowerCase().includes(filter.trim().toLowerCase()))||[]
 	const visible=new Set(groups.map(r=>r.id))
+	const roots=new Set(groups.flatMap(g=>g.includedIn||[]))
 	const joint=(plan?.joint||[]).filter(b=>b.claims.some(k=>visible.has(k)))
-	const included=new Set(joint.flatMap(b=>b.claims))
-	const sections=groups.filter(r=>r.state==="survey"&&!included.has(r.id))
-	const singles=groups.filter(r=>r.state==="survey"&&included.has(r.id))
-	const completed=groups.filter(r=>r.claims&&r.state!=="survey"),pending=groups.filter(r=>!r.claims&&r.state!=="history"),history=groups.filter(r=>r.state==="history")
+	const completed=plan?.groups.filter(r=>r.claims&&r.state!=="survey"&&(visible.has(r.id)||roots.has(r.id)))||[]
+	const sections=groups.filter(r=>r.state==="survey"&&!r.includedIn)
+	const singles=groups.filter(r=>r.state==="survey"&&r.includedIn)
+	const pending=groups.filter(r=>!r.claims&&r.state!=="history"),history=groups.filter(r=>r.state==="history")
+	const batches=joint.length+completed.length
+	const singleCount=batches===1?(joint[0]||completed[0])?.articles:undefined
 	const branch=base??(config?"origin/"+config.base:"")
 	const clear=(s:string)=>{setBase(s);setEdit(s);setChooser(false);select("");compare(false)}
 	function list(items:Group[]){
 		return items.map(row=><div key={row.id} className={"flow-row"+(chosen===row.id?" selected":"")}>
 			<div className="flow-summary">
 				<div><Proposition id={row.id}>{row.title}</Proposition>
-					<small>{row.state==="survey"?"成果已登记 · "+row.survey?.filter(i=>i.reason).length+" 节综述待处理":row.verification?["作者登记",row.verification.status,"Lean · "+row.verification.compilation].join(" · "):
+					<small>{row.state==="survey"?(row.includedIn?"单独提交时需核对 ":"已登记 · 需核对 ")+row.survey?.filter(i=>i.reason).length+" 节综述":row.verification?[row.articles&&row.articles>1?"本篇":"作者登记",row.verification.status,"Lean："+row.verification.compilation].join(" · "):
 						row.claims?[row.claims.length+" 项登记",row.declarations+" 条声明",row.external?.length?"含外引公理":"已有独审记录"].join(" · "):
 						[row.local!==undefined?"Lean 已核对 "+row.local+"/"+row.listed:row.listed?row.listed+" 条目标":"",
 							row.return&&(row.state==="revise"||row.state==="supply")?(row.return.verdict==="INCOMPLETE"?"待补材料":"退修")+(row.return.count?" "+row.return.count+" 处":""):row.reason,
@@ -193,10 +196,6 @@ export function Batches({api}:{api:Actions}){
 				<button className={row.claims?"outline":"action"} aria-expanded={row.id===chosen} onClick={()=>select(chosen===row.id?"":row.id)}>
 					{row.id===chosen?"收起":row.state==="survey"?"查看章节":row.claims?"查看交付":"查看详情"}<ChevronDown/></button>
 			</div>
-			{row.state==="survey"&&completed.filter(g=>g.claims?.includes(row.id)).slice(0,1).map(g=>
-				<button key={g.id} className="link flow-joint" onClick={()=>{select(g.id);requestAnimationFrame(()=>document.querySelector(".flow-row.selected")?.scrollIntoView({block:"start"}))}}>
-					已包含在可提交的批次中 · 查看《{g.title}》
-				</button>)}
 			{row.id===chosen&&<Inspect api={api} row={row} config={config} base={branch}/>}
 		</div>)
 	}
@@ -224,12 +223,12 @@ export function Batches({api}:{api:Actions}){
 			{!groups.length&&!!plan.groups.length&&<p>没有找到这份稿件。</p>}
 			{plan.jointIssues?.filter(e=>e.roots.some(k=>visible.has(k))).map(e=>
 				<p key={e.roots.join(":")} className="alert">合稿待核对 · <Names api={api} ids={e.roots}/>：{e.reason}</p>)}
-			{!!joint.length&&<>
-				<h3><CheckCircle2/>可一起提交</h3>
+			{!!batches&&<>
+				<h3><CheckCircle2/>{branch?"可提交":"可分享"} <small>{branch?batches+" 批"+(singleCount?" · "+singleCount+" 篇":""):batches+" 项"}</small></h3>
 				{joint.map(b=><JointBatch key={b.roots.join(":")} api={api} batch={b} config={config} base={branch}/>)}
-				{!!singles.length&&<details className="flow-history"><summary>逐篇查看与分享 · {singles.length}</summary>{list(singles)}</details>}
+				{list(completed)}
+				{!!singles.length&&<details className="flow-history"><summary>批次内稿件 · 逐篇查看与分享（{singles.length}）</summary>{list(singles)}</details>}
 			</>}
-			{!!completed.length&&<><h3><CheckCircle2/>{branch?"可提交":"可分享"} <small>{completed.length}</small></h3>{list(completed)}</>}
 			{!!sections.length&&<><h3>先核对综述 <small>{sections.length}</small></h3>{list(sections)}</>}
 			{!!pending.length&&<><h3>待补齐 <small>{pending.length}</small></h3><p className="flow-caption">随稿附核验说明，写清核验状态、范围和 Lean 编译情况。未编译也可以提交。</p>{list(pending)}</>}
 			{!!history.length&&<details className="flow-history"><summary>历史稿件 · {history.length}</summary>{list(history)}</details>}

@@ -1,5 +1,9 @@
 # Release history
 
+## 2.42.0 · MathDesk 0.9.12 (2026-12-30)
+
+Paired with the workflow that exposes registered premise sources for text-only results. The exporter still checks the exact source files. This paired release does not change Lean acceptance.
+
 ## 2.41.0 · MathDesk 0.9.11 (2026-12-29)
 
 Paired with the workflow source exporter. It reports original toolchains separately; compile the source files in the chosen target environment. Verification and save requirements are unchanged.

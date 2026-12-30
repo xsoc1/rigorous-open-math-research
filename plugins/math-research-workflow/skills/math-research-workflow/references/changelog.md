@@ -1,5 +1,9 @@
 # Release history
 
+## 2.42.0 · MathDesk 0.9.12 (2026-12-30)
+
+Validate new results before writing. Reconcile shared and per-result reading entries, check upstream chapters at planning time and distinguish a standalone review from a ready batch.
+
 ## 2.41.0 · MathDesk 0.9.11 (2026-12-29)
 
 Use joint delivery selections without changing premises. Preview affected sections on receipt, keep explicit handoff focus, and check dependency and refutation fields before transfer.

@@ -1,5 +1,8 @@
 """Read and write the established central ledgers, without enabling modules."""
+from copy import deepcopy
+
 import project_modules as modules
+import public_delivery
 import reading_materials as reading
 import research_notes as notes
 import research_state as state
@@ -40,24 +43,89 @@ def attach(Root, Rows):
 			R.setdefault("materials",[]).append({K:V for K,V in M.items() if K!="claims"})
 
 
-def prepare(Root, New, Central, Writes, Old):
+def include_supplements(Root, Records):
+	"""A received appendix may live in the shared index without touching a signed claim."""
+	Book = notes.load(Root)[1]
+	Links = Book.get("supplements",{})
+	Selected = Records.keys() & Links.keys()
+	if(Selected):
+		public_delivery.require_shared(Root,[notes.INDEX])
+	for Key in Selected:
+		Row = Records[Key]
+		Link = Links[Key]
+		ensure(Link["binding"]==Row["binding"],Key+" · 附录所指的原件或前提版本不同")
+		for Group,Names in Link["refs"].items():
+			ensure(Group in modules.GROUPS and isinstance(Names,list),"请核对附录索引："+Key)
+			Entries = Row.setdefault("research",{}).setdefault(Group,{})
+			for Name in Names:
+				ensure(Name in Book[Group],Key+" · 附录缺少："+Name)
+				Entries[Name] = deepcopy(Book[Group][Name])
+
+
+def reconcile(Root, Records, New, Writes, Old, Modular, Scope, Known):
+	"""Compare effective definitions. Sharing a key never grants permission to replace it."""
+	Owned = {}
+	Old[notes.INDEX],Book = notes.load(Root,Owned)
+	Shared = False
+	for Key,Row in Records.items():
+		if("research" not in Row):
+			continue
+		# Each original may refer to the same key. Within a project it has only one definition.
+		Incoming = {G:{} for G in modules.GROUPS}
+		modules.registry(Incoming,({Key:Row},None))
+		notes.require_shared(Root,Incoming)
+		Local,Refs = {},{}
+		for Group,Entries in Incoming.items():
+			for Name,Item in Entries.items():
+				if(Name in Book[Group]):
+					ensure(Book[Group][Name]==Item,Key+" · "+Group+"."+Name+" 的定义或引用范围不同，请先核对同名条目")
+					if((Modular and Key in New) or (Key not in New and Name not in Known[Key].get("research",{}).get(Group,{}))):
+						Refs.setdefault(Group,[]).append(Name)
+					continue
+				ensure(set(Item.get("depends",[]))<=Scope,"新增依据涉及本批以外的命题，请单独核对："+Name)
+				Book[Group][Name] = Item
+				if(Modular and Key in New):
+					Local.setdefault(Group,{})[Name] = Item
+					Owned[Group].add(Name)
+				else:
+					Shared = True
+					if(Key not in New):
+						Refs.setdefault(Group,[]).append(Name)
+		if(Modular and Key in New):
+			New[Key] = dict(Row)
+			if(Local):
+				New[Key]["research"] = Local
+			else:
+				New[Key].pop("research")
+		if(Refs):
+			# A definition may already exist without a citation from this particular claim.
+			Link = Book.setdefault("supplements",{}).setdefault(Key,dict(binding=Row["binding"],refs={}))
+			ensure(Link["binding"]==Row["binding"],Key+" · 附录所指的原件或前提版本不同")
+			for Group,Names in Refs.items():
+				OldNames = Link["refs"].get(Group,[])
+				if(set(Names)-set(OldNames)):
+					Link["refs"][Group] = sorted(set(OldNames) | set(Names))
+					Shared = True
+	if(Shared):
+		public_delivery.require_shared(Root,[notes.INDEX])
+		Book["revision"] += 1
+		Writes[notes.INDEX] = notes.shared_index(Book,Owned)
+		ensure(len(Writes[notes.INDEX])<=8_000_000,"阅读索引过大："+notes.INDEX)
+	return Book
+
+
+def prepare(Root, New, Central, Writes, Old, *, Records=None, Modular=False, Scope=None, Known=None):
 	"""Compute conflict-checked writes. The caller commits indices last under the claims lock."""
-	Raw,Book = notes.load(Root)
-	Old[notes.INDEX] = Raw
+	Book = reconcile(Root,Records if Records is not None else New,New,Writes,Old,Modular,
+		New.keys() if Scope is None else Scope,Known or {})
 	Old[MATERIALS] = state.read_optional(local(Root,MATERIALS))
 	Existing = reading.manifest_rows(Root,MATERIALS,8_000_000,reading.SCHEMA,"items")
-	# Merge identical reading links but never overwrite a source or symbol.
-	Parts = (New,None)
-	Merged = modules.materials([dict(M) for M in Existing],Parts)
-	Owned = modules.registry(Book,Parts)
-	if(any(Owned.values())):
-		Book["revision"] += 1
-		Writes[notes.INDEX] = state.json_bytes(Book)
+	Merged = modules.materials([dict(M) for M in Existing],(New,None))
+	if(Modular):
+		return Book
 	if(Merged!=Existing):
 		Writes[MATERIALS] = state.json_bytes(reading.manifest(Merged))
-	for Name in (MATERIALS,notes.INDEX):
-		if(Name in Writes):
-			ensure(len(Writes[Name])<=8_000_000,"阅读索引过大："+Name)
+		ensure(len(Writes[MATERIALS])<=8_000_000,"阅读索引过大："+MATERIALS)
 	if(New):
 		Central["claims"].extend(central_item(R) for R in New.values())
 		Writes[CLAIMS] = state.json_bytes(Central)

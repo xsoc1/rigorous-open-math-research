@@ -50,6 +50,10 @@
 .flow-files>div{font-size:13px}
 .flow-changes>details,.flow-record,.flow-files,.flow-fact,.flow-call,.flow-pins{border-top:1px solid var(--rule);padding:13px 0}
 .flow-result{overflow-wrap:anywhere}
+.flow-appendix{padding:10px 0;line-height:1.55}
+.flow-appendix+.flow-appendix{border-top:1px solid var(--rule)}
+.flow-appendix small{display:block;color:var(--muted);font-size:14px;margin-top:4px}
+.flow-appendix .md p{margin:4px 0;font-size:15px;line-height:1.65}
 .flow-result .flow-ok,.flow-fact strong{color:#236b57}
 .flow-empty{flex-wrap:wrap;padding:22px 0;border-top:1px solid var(--rule);color:var(--muted)}
 .flow-empty svg{color:#30715e}
@@ -94,7 +98,6 @@ pre.review-excerpt{white-space:pre-wrap;padding:12px 0;background:var(--paper);c
 .chapter-edits .link{text-align:left;padding:0;white-space:normal}
 .chapter-edits p{margin:4px 0;color:var(--ink);line-height:1.6}
 .chapter-edits details summary{font-size:14px;color:var(--muted)}
-.flow-joint{display:block;text-align:left;padding:0 0 14px;white-space:normal}
 .flow-row{scroll-margin-top:18px}
 .chapter-edits details{border:0;padding:0;margin:4px 0}
 .chapter-diff .md{font-size:inherit;line-height:1.65}

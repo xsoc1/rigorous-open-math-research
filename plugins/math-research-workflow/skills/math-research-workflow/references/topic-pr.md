@@ -29,7 +29,7 @@ research/survey/
     20-pair.sync.json  读过本节后由工具生成的版本依据
 ```
 
-`claim.json` 与旧清单的一条记录同形. 路径从项目根开始, 先保存原件再绑定. 例如以下是一份尚未完成复核的研究稿:
+用 `mathdesk result P --template Pair` 取单条样例，填好后从清单以外的 UTF-8 文件运行 `mathdesk result P --bind Pair --input FILE`。也可以先写 `claim.json` 再用 `--bind Pair`。二者任选其一。单篇与旧清单中的一条记录同形，不含外层的 `schema` 和 `claims`。先保存原件，路径从项目根开始。例如：
 
 ```json
 {

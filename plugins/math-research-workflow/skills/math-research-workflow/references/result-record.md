@@ -1,8 +1,16 @@
 # One result, one reading record
 
-Link useful material [as you work](#reading-links). Append a result to
-`state/claims.json` when its statement and original are ready. No
-per-turn report, agent server, or duplicate proof document. A short title
+Link useful material [as you work](#reading-links). Start with one row:
+
+~~~sh
+mathdesk result P --template even-square
+# Save the filled row as UTF-8 JSON outside the project index.
+mathdesk result P --bind even-square --input row.json
+~~~
+
+The template is a single object in both layouts. With `research/modules.json`, registration writes `research/results/even-square/claim.json`. Otherwise it appends to `state/claims.json`. Edit the proof and verification paths to match your files. Use `--input -` for standard input. A rejected row creates no claim. Never wrap it in `schema` or `claims`.
+
+A short title
 should let a reader predict what is true. Prefer “光滑对称单阱也能使 λ₃/λ₂ 大于 9/4”
 to “反例 3” or “单阱问题”. Aim for 15–30 Chinese characters where natural.
 Keep decisive qualifiers; put full quantifiers and definitions in `text`.
@@ -17,17 +25,19 @@ note is not a premise, proof or part of the Lean seal. Keep the entire
 mathematical assertion in `text`. Code, successful compilation and a
 reviewed theorem covering the claim are three different states.
 
+Example for a modular project:
+
 ```json
 {
-  "schema": "mathdesk/claims-v1",
-  "claims": [{
-    "id": "even-square",
-    "kind": "lemma",
-    "title": "偶整数的平方必为四的倍数",
-    "text": "对任意整数 $n$, 若 $2 \\mid n$, 则 $4 \\mid n^2$.",
-    "needs": [],
-    "files": [{"role":"proof","path":"notes/parity.md","locator":"L7"}]
-  }]
+  "id": "even-square",
+  "kind": "lemma",
+  "title": "偶整数的平方必为四的倍数",
+  "text": "对任意整数 $n$, 若 $2 \\mid n$, 则 $4 \\mid n^2$.",
+  "needs": [],
+  "files": [
+    {"role":"proof","path":"research/results/even-square/proof.md","locator":"L7"},
+    {"role":"note","path":"research/results/even-square/verification.md","locator":"核验说明"}
+  ]
 }
 ```
 
@@ -44,7 +54,7 @@ on its own record. Reverse links come from the current catalogue. A proposed
 route uses `proposed_route` on an `open` note instead of a proved result. The [CLI](harness.md#map)
 can add missing links during the usual handoff.
 
-Register in MathDesk, or after writing a new row run from the plugin root:
+If the unbound record is already **in** the project, omit `--input`. From the workflow plugin root run:
 
 ```text
 python scripts/result_record.py PROJECT --bind even-square
@@ -53,7 +63,7 @@ python scripts/result_record.py PROJECT --bind even-square
 Use `lemma`, `result`, `counterexample` or `method` for a proof. On an unbound row, `--bind`
 normalizes `theorem` to `result`. Only a sole `research/results/ID/proof.md` defaults to
 `L1`. Give an explicit locator for an excerpt. Use `links[].type`, not `rel`, and key
-`research.sources` by source ID. Correct any field error before binding.
+`research.sources` by source ID. Correct any field error before binding. A CLI-only “Bound draft” with no note is not a submitted result. For new deliverables, prefer `--input` so a missing note stops the write. Use `link` for separate reading material.
 
 This binds the new record, anchor, files and direct premise versions.
 Keep the old version and issue a fresh ID linked by `corrects` when

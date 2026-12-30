@@ -48,6 +48,22 @@ def local(Root, Name):
 	return Item
 
 
+READER_TEXT = {".md",".tex",".lean",".txt",".csv",".tsv",".json",".bib",".mmd",".m",".py",
+	".markdown",".jl",".r",".texpart",".xml",".rst",".typ",".toml",".yaml",".yml"}
+
+
+def readable(Name):
+	Suffix = Path(Name).suffix.lower()
+	return Suffix in READER_TEXT or bool(re.fullmatch(r"\.md [a-z0-9_-]{1,32}",Suffix))
+
+
+def reader_path(Root, Name):
+	Item = local(Root,Name)
+	if(any(Part.startswith(".") for Part in Name.split("/")) or not readable(Name)):
+		raise ValueError("只读取项目内的非隐藏文本材料："+Name)
+	return Item
+
+
 def require_text(Value, Key, Size=2000):
 	if(not isinstance(Value, str) or not Value.strip() or len(Value) > Size or "\0" in Value):
 		raise ValueError(f"expected nonempty {Key}, up to {Size} characters")

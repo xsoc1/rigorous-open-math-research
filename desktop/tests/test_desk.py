@@ -332,6 +332,56 @@ class DeskTests(unittest.TestCase):
 		self.assertEqual(len(set(H["path"] for H in Hits)),52)
 		self.assertTrue(all(H["line"]==2 and H["offset"]==64000 for H in Hits[1:]))
 
+	def test_reader_isolates_a_bad_module_but_never_relaxes_writes(self):
+		Folder = self.Root/"research/results"
+		for Key in ("Good","New","Child"):
+			Item = Folder/Key
+			Item.mkdir(parents=True)
+			(Item/"proof.md").write_text(Key,encoding="utf8")
+			(Item/"claim.json").write_text(json.dumps(dict(id=Key,kind="lemma",title=Key,text="x = x",
+				files=[dict(path=f"research/results/{Key}/proof.md",role="proof")],
+				needs=["New"] if Key=="Child" else [])))
+		(self.Root/"research/modules.json").write_text('{"schema":"mathdesk/modules-v1"}')
+		Broken = Folder/"New/claim.json"
+		Old = Broken.read_bytes()
+		for Raw in (b'{"schema":"mathdesk/claims-v1","claims":[]}',b'{',b'{"id":"New"}',b'{"id":"Other"}'):
+			Broken.write_bytes(Raw)
+			D = self.run_op("snapshot",summary=True,survey=True)
+			self.assertIn("New/claim.json",D["warnings"][0])
+			Rows = {r["id"]:r for r in D["claims"]}
+			self.assertEqual(set(Rows),{"Good","Child"})
+			self.assertEqual(Rows["Child"]["check"]["code"],"stale")
+			self.assertIn("@Good",[r["path"] for r in self.run_op("search",query="Good")["results"]])
+			with self.assertRaises((ValueError,KeyError)):
+				desk.claims.explicit(self.Root)
+			self.assertEqual(Broken.read_bytes(),Raw)
+		Broken.write_bytes(Old)
+		self.assertEqual(len(self.run_op("snapshot")["claims"]),3)
+
+	def test_recovery_keeps_source_holds_and_unrelated_entries_in_a_mixed_project(self):
+		self.start()
+		Files = []
+		for Name,Role,Body in (("proof.md","proof","Proof"),("verification.md","note",
+			"Verification status: author\nScope: test\nLean build: none")):
+			Item = self.Root/Name
+			Item.write_text(Body)
+			Files.append(dict(role=Role,path=Name,stamp=str(Item.stat().st_mtime_ns),locator="L1" if Role=="proof" else "全文"))
+		self.run_op("register",id="Good",title="title",text="x=x",kind="lemma",needs=[],files=Files,module=True,base="",
+			links=[dict(type="question",id="Q1")])
+		Broken = self.Root/"research/results/Bad/claim.json"
+		Broken.parent.mkdir()
+		Broken.write_text("{")
+		Central = self.Root/"state/claims.json"
+		Central.write_text(json.dumps(dict(schema="mathdesk/claims-v1",claims=[
+			dict(id="Older",title="related",kind="note",files=[],links=[dict(id="Bad",type="related")])])))
+		self.assertIn("Good",[x["id"] for x in self.run_op("snapshot")["claims"]])
+		Ref = dict(status="disputed",claims=["Good"],depends=["Good"],title="book",impact="recheck",url="https://example.org")
+		Broken.write_bytes(json.dumps(dict(id="Bad",research=dict(sources={"book":Ref}))).encode())
+		Data = self.run_op("snapshot",summary=True)
+		Row = next(x for x in Data["claims"] if x["id"]=="Good")
+		self.assertEqual(Row["check"]["code"],"stale",Row)
+		self.assertIn("争议",str(Row["issues"]))
+
 	def test_register_note_and_source(self):
 		self.start()
 		Files = []
