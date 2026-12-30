@@ -8,83 +8,119 @@ import project_modules as modules
 import public_delivery as public
 from reading_materials import local
 import research_check as checks
+import manuscript_checks
 import research_notes as notes
 import research_state as state
 
 
-def select(View, Keys):
-	if(not View.base):
-		return []
+def select(View, Keys, *, Portable=False):
 	if(not hasattr(View,"survey")):
 		View.survey = Survey(View)
-	return View.survey.select(Keys)
+	return [] if Portable else View.survey.select(Keys)
 
 
 GROUP = {"ref":"sources","sym":"symbols","topic":"topics"}
 
 
-def appendix_plan(View, Keys, Survey):
-	"""Preserve explicit ownership. Only a reviewed body, never a heading, implies a citation."""
+def appendix_plan(View, Keys, Survey, *, Portable=False):
+	"""Resolve the same explicit citations and reviewed notation for a ZIP or a PR."""
 	Selected = set(Keys)
-	Known = defaultdict(set)
+	Book = View.survey.data
+	Declared = View.survey.declared
+	Known = View.survey.known
 	Found = {}
-	if(not Survey):
-		return []
+	def mention(Kind, Key):
+		Token = Kind+"-"+Key
+		Group = GROUP[Kind]
+		Item = Book[Group][Key]
+		return Found.setdefault(Token,dict(key=Token,group=Group,id=Key,label=Item.get("name") or Item["title"],
+			options=set(),near=set(),individual=set(),direct=set()))
+	# A citation with named consumers needs no nearby paragraph to travel.
 	for ID in Keys:
-		for Data in (View.raw[ID].get("research",{}),View.survey.data.get("supplements",{}).get(ID,{}).get("refs",{})):
-			for G,Items in Data.items():
-				for K in Items:
-					Known[G,K].add(ID)
-	for Section in Survey:
-		if(Section["action"] not in ("add","edit","sync")):
+		for Kind,Key in Declared.get(ID,()):
+			mention(Kind,Key)
+		for Kind,Key in View.survey.direct(ID):
+			if(Key not in Book[GROUP[Kind]]):
+				ensure(not Portable,ID+" · 缺少阅读定义："+Kind+"-"+Key)
+				continue
+			mention(Kind,Key)["direct"].add(ID)
+	if(Portable):
+		Titles = [S["title"] for S in View.survey.sections if not S["issues"]]
+	else:
+		Titles = [S["title"] for S in Survey if S["action"] in ("add","edit","sync")]
+	for Title in Titles:
+		Body = View.survey.basis[Title][0]
+		Prose = manuscript_checks.prose(Body)
+		Links = notes.LINK.findall(Prose)
+		Used = {K for T,K in Links if T=="claim"}
+		if(Portable and not Used & Selected):
 			continue
-		Body = View.survey.basis[Section["title"]][0]
-		Links = notes.LINK.findall(Body)
-		Used = {K for T,K in Links if T=="claim" and K in Selected}
-		Blocks = [(P,notes.LINK.findall(P)) for P in re.split(r"\n\s*\n",Body)]
+		Notation = manuscript_checks.prose(Body,KeepMath=True) if len(Used)>1 else Body
+		Blocks = [(Notation[M.start():M.end()],notes.LINK.findall(M[0])) for M in
+			re.finditer(r"[^\n]+(?:\n(?![ \t]*\n)[^\n]+)*",Prose)]
 		InSection = defaultdict(set)
 		for _,Here in Blocks:
-			Near = {K for T,K in Here if T=="claim" and K in Selected}
+			Near = {K for T,K in Here if T=="claim"}
 			for Kind,Key in Here:
 				if(Kind=="claim"):
 					continue
-				Group = GROUP[Kind]
-				Token = Kind+"-"+Key
-				Item = View.survey.data[Group][Key]
-				Part = Found.setdefault(Token,dict(key=Token,group=Group,id=Key,label=Item.get("name") or Item["title"],
-					options=set(),near=set()))
-				Part["options"].update(Used)
-				InSection[Token].update(Near)
-				if(Kind=="sym" and len(Used)>1 and Item["name"].startswith("$")):
-					# The same notation may also be used literally beside another claim.
-					for Text,Refs in Blocks:
-						if(Item["name"] in Text):
-							InSection[Token].update(K for T,K in Refs if T=="claim" and K in Selected)
-		# A close match in one section must not erase another section's use.
+				Part = mention(Kind,Key)
+				Part["options"].update(Used & Selected)
+				Owners = InSection[Part["key"]]
+				Owners.update(Near)
+				if(Kind=="sym" and len(Used)>1):
+					Name = Book["symbols"][Key]["name"]
+					if(Name.startswith("$")):
+						for Text,Refs in Blocks:
+							if(Name in Text):
+								Owners.update(K for T,K in Refs if T=="claim")
 		for Token,Owners in InSection.items():
-			Found[Token]["near"].update(Owners or Used)
+			Found[Token]["near"].update((Owners or Used) & Selected)
+			if(len(Used)==1):
+				Found[Token]["individual"].update(Used & Selected)
 	Plan = []
 	for Part in Found.values():
-		Item = View.survey.data[Part["group"]][Part["id"]]
-		Declared = set(Item.get("claims",[]))
-		Stated = Declared & Selected
-		Missing = Declared - Selected - View.before.keys()
-		Existing = Known[Part["group"],Part["id"]]
+		Group,Key = Part["group"],Part["id"]
+		Item = Book[Group][Key]
+		Stated = set(Item.get("claims",[]))
+		Existing = Known.get((Group,Key),set())
 		Near,Options = Part.pop("near"),Part.pop("options")
-		if(Declared and not Stated and not Missing):
-			if(Part["id"] not in View.registry[Part["group"]] and not Existing):
+		Individual = Part.pop("individual")
+		Direct = Part.pop("direct")
+		if(Direct):
+			ensure(not Stated or Direct<=Stated,"请核对原稿直接引用的附录归属："+Part["key"])
+			Options.update(Direct)
+		if(Stated):
+			Owners = Options = (Stated & Selected)-Existing
+			Missing = Stated-Selected-View.before.keys()
+			if(not Portable and Missing):
+				Part["missing"] = sorted(Missing)
+				Owners = set()
+			elif(not Portable and not Owners and Key not in View.registry[Group] and not Existing & Selected):
 				Part.update(sync=True,explicit=True,owners=[],options=[])
 				Plan.append(Part)
-			continue
-		Owners = (Stated or Near or Options or Selected)-Existing
-		Options = (Stated or Options or Selected)-Existing
-		if(Part["group"]=="symbols" and len(Options)>1):
+				continue
+		elif(Existing):
+			# An existing owner is evidence, not a reason to assign the remaining siblings.
+			Options -= Existing
+			# A separate section devoted to a single claim still documents its use.
+			Owners = (Individual|Direct)-Existing
+			if(Options and Near-Existing and (Portable or Existing & Selected or Key in View.registry[Group]) and not (Direct-Existing)):
+				Part.update(optional=True,known=sorted(Existing))
+			elif(not Owners and not Portable and not Existing & Selected and Key not in View.registry[Group]):
+				Part["missing"] = sorted(Existing)
+		else:
+			Owners = Near|Direct
+			if(not Portable and not Owners and Key not in View.registry[Group]):
+				Part.update(sync=True,explicit=True,owners=[],options=[])
+				Plan.append(Part)
+				continue
+		if(Direct-Existing):
+			Part["required"] = sorted(Direct-Existing)
+		if(Group=="symbols" and len(Options)>1):
 			Part["meaning"] = Item["meaning"]
-		if(Missing):
-			Part["missing"] = sorted(Missing)
-			Owners = set()
-		if(Owners or Missing):
-			Part.update(owners=sorted(Owners),options=sorted(Options),explicit=bool(Declared))
+		if(Owners or Part.get("missing") or Part.get("optional")):
+			Part.update(owners=sorted(Owners),options=sorted(Options),explicit=bool(Stated))
 			Plan.append(Part)
 	return Plan
 
@@ -101,15 +137,39 @@ class Survey:
 		self.impact = {}
 		self.basis = {}
 		self.reading_matches = {}
+		self.direct_links = {}
+		self.data = notes.load(View.root)[1]
+		self.known = defaultdict(set)
+		for ID,Row in View.raw.items():
+			for Data in (Row.get("research",{}),self.data.get("supplements",{}).get(ID,{}).get("refs",{})):
+				for G,Items in Data.items():
+					for K in Items:
+						self.known[G,K].add(ID)
+		self.declared = defaultdict(list)
+		for Kind,Group in GROUP.items():
+			for Key,Item in self.data[Group].items():
+				for Owner in Item.get("claims",[]):
+					self.declared[Owner].append((Kind,Key))
 		if(not local(View.root,notes.PAPER).is_file()):
 			return
-		self.data = notes.load(View.root)[1]
 		Book = notes.survey(View.root,self.data,notes.claims(View.root),Impact=self.impact,Blocks=self.sources[None],Basis=self.basis)
 		if(not Book):
 			return
 		self.sections = Book["sections"]
 		self.protected = {F["path"].casefold() for Rows in (View.before,View.rows)
 			for Row in Rows.values() for F in Row["files"]}
+
+	def direct(self, Key):
+		"""A literal link in the submitted paper is stronger evidence than proximity."""
+		for F in self.view.raw[Key].get("files",[]):
+			Name = F["path"]
+			if(not Name.endswith(".md") or F["role"] not in ("proof","note")):
+				continue
+			if(Name not in self.direct_links):
+				Raw = notes.read(self.view.root,Name) or b""
+				Links = notes.LINK.findall(manuscript_checks.prose(Raw.decode("utf-8-sig"))) if b"](#" in Raw else []
+				self.direct_links[Name] = [(Kind,K) for Kind,K in Links if Kind in GROUP]
+			yield from self.direct_links[Name]
 
 	@cached_property
 	def ancestor(self):

@@ -1,5 +1,9 @@
 # MathDesk
 
+## 0.9.14
+
+Check cited question pages, retain references across individual and joint transfers, and inspect private drafts before registering a Markdown form.
+
 ## 0.9.13
 
 Check route statements and reading links before delivery. Place shared notation with the correct papers, create a verification note from one build choice and trace source dependencies.

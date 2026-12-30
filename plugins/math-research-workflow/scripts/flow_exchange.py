@@ -47,9 +47,12 @@ def context_pin(Row, Refuted):
 
 
 class RouteDifference(ValueError):
-	def __init__(self, Row, Key, Role, Incoming, Current):
-		super().__init__(f"{Row['id']} · 路线{Role} {Key} 与本地陈述不同，请先核对两版原文")
+	def __init__(self, Row, Key, Role, Incoming, Current, *, Page=False):
+		Why = "题面原文与来件版本不同，请核对后重新预览" if Page else "与本地陈述不同，请先核对两版原文"
+		super().__init__(f"{Row['id']} · 路线{Role} {Key} "+Why)
 		self.comparison = dict(id=Key,role=Role,incoming=Incoming,current=Current)
+		if(Page):
+			self.comparison["page"] = True
 
 
 def compare_statement(View, Row, Key, Role, Text):
@@ -61,10 +64,68 @@ def compare_statement(View, Row, Key, Role, Text):
 
 def route_summary(Entries, Index):
 	Roles = {}
+	Pinned = set()
+	Unverified = set()
 	for Row in Entries.values():
-		for Key,Role in routes.references(Row).items():
-			Roles.setdefault(Key,set()).add(Role)
-	return [dict(id=K,title=Index[K]["title"],text=Index[K]["text"],roles=sorted(Roles[K])) for K in sorted(Roles)]
+		Pinned.update(Row.get("route_pages",{}))
+		if(Row.get("route_local")):
+			Unverified.update(Row["route_pages"])
+		for Key,Role in routes.page_references(Row).items():
+			if(Role!="所属问题" or Key in Row.get("route_pages",{})):
+				Roles.setdefault(Key,set()).add(Role)
+	Items = []
+	for K in sorted(Roles):
+		Item = dict(id=K,title=Index[K]["title"],text=Index[K]["text"],roles=sorted(Roles[K]))
+		if(routes.question_files(Index[K])):
+			Item["pageStatus"] = "pinned" if K in Pinned and K not in Unverified else "registration"
+		Items.append(Item)
+	return Items
+
+
+def page_difference(View, Row, K, Role, Local):
+	"""If HEAD has the exact sender version, show both pages without shipping private notes."""
+	from research_check import original_pages
+	Files = routes.question_files(Local)
+	Original = {}
+	if((View.root/".git").exists()):
+		try:
+			Blobs = original_pages(View.root,[F["path"] for F in Files],"HEAD")
+			if(routes.page_version(View.root,Local,Blobs=Blobs)==Row["route_pages"].get(K)):
+				Original = Blobs
+		except (KeyError,OSError,ValueError):
+			# The sender's version need not exist in this checkout.
+			Original = {}
+	def excerpt(Version):
+		Pages = []
+		for F in Files:
+			Name = F["path"]
+			if(not reading.reader_file(Name) or not reading.readable(Name)):
+				Pages.append("请核对非文本题面原件。")
+				continue
+			Raw = Version[Name] if Version else review.read(reading.reader_path(View.root,Name),MAX_FILE)
+			Pages.append(routes.page_text(F,Raw) or "请核对原件编码。")
+		return "\n\n".join(Pages)[:32000]
+	Error = RouteDifference(Row,K,Role,excerpt(Original) if Original else Local["text"],excerpt(None),Page=True)
+	Error.comparison["original"] = bool(Original)
+	return Error
+
+
+def compare_pages(View, Row):
+	"""Use only the recipient's registered paths, never a filename supplied in a package."""
+	for K,Role in routes.page_references(Row).items():
+		Local = View.raw.get(K)
+		if(not Local or not routes.question_files(Local)):
+			continue
+		if(K not in View.intake_pages):
+			View.intake_pages[K] = routes.page_version(View.root,Local)
+		if("route_pages" not in Row or Row["route_pages"].get(K)==View.intake_pages[K]):
+			continue
+		raise page_difference(View,Row,K,Role,Local)
+	if("route_pages" not in Row):
+		Pages = {K:View.intake_pages[K] for K in routes.page_references(Row) if K in View.intake_pages}
+		if(Pages):
+			# A legacy package did not attest to these bytes. Pin only the recipient's baseline.
+			Row.update(route_pages=Pages,route_local=True)
 
 
 def pack(Group):
@@ -171,6 +232,7 @@ def proposal(View, Records, Files, *, Inherited=(), Sender=""):
 	Central = review.parse(Old[CLAIMS]) if Old[CLAIMS] is not None else dict(schema="mathdesk/claims-v1",claims=[])
 	Modules = modules.files(Root).copy()
 	Additions = []
+	View.intake_pages = {}
 	for Key,Row in Records.items():
 		ensure(isinstance(Key,str) and re.fullmatch(r"[\w][\w.-]{0,71}",Key) and Key==Row["id"],"非法命题编号")
 		records.require_relations(Row)
@@ -179,26 +241,42 @@ def proposal(View, Records, Files, *, Inherited=(), Sender=""):
 			(Row.get("author_ids") or any(verification_note.identifies(F) for F in Row["files"])),
 			"只可接入带核验说明的成果或已有署名的复核记录")
 		ensure(not any(K!=Key and K.casefold()==Key.casefold() for K in View.raw),"编号大小写冲突："+Key)
+		if(routes.page_references(Row)):
+			compare_pages(View,Row)
 		if(Key in View.raw):
 			Prior = View.raw[Key].get("borrowed")
+			Chain = list(sources_for(View.raw[Key]))
+			Incoming = list(sources_for(Row))
+			# A local ZIP has no repository field. Require a unique registered
+			# source whose own ancestry is exactly the one in the package.
+			Matches = [S for S in View.local_sources.get(Key,[]) if S in Chain and Chain[Chain.index(S)+1:]==Incoming]
+			Origin = Sender or (Matches[0] if len(Matches)==1 else None)
 			if(Prior and Row.get("borrowed")):
-				ensure(Prior["repository"]==Row["borrowed"]["repository"],"同名引入项来自不同项目："+Key)
-			Origin = Sender or Row.get("borrowed",{}).get("repository") or View.local_sources.get(Key)
+				Suffix = Chain[Chain.index(Origin)+1:] if Origin in Chain else []
+				ensure(Incoming==Chain or (Origin in Chain and Incoming in (Suffix,[Origin,*Suffix])),
+					"同名引入项来自不同项目："+Key)
 			ensure(same_registration(View.raw[Key],Row,Origin,View.raw),"现有同名登记与来件不同，请另立修订版："+Key)
-			Refresh = bool(Row.get("route_context") and "route_context" not in View.raw[Key])
-			Reason = View.reason(Key,RefreshRoute=Refresh)
+			# Matching a reading link must not migrate every existing premise in a
+			# legacy project. Only a reduction can require an in-place scope repair.
+			Missing = {N:Row[N] for N in ("route_context","route_pages")
+				if "route" in Row and N in Row and N not in View.raw[Key]}
+			if("route_pages" in Missing and Row.get("route_local")):
+				Missing["route_local"] = True
+			if(Prior and Missing):
+				ensure(Origin in sources_for(View.raw[Key]),"请由原项目补充题面版本："+Key)
+			Reason = View.reason(Key,RefreshRoute="route_context" in Missing)
 			ensure(not Reason,Key+" · "+Reason)
-			if(Refresh):
+			if(Missing):
 				Name = modules.RESULTS+Key+"/claim.json"
 				if(Name in Modules):
 					Old[Name] = Modules[Name]
 					Original = dict(modules.entry(Name,Old[Name]))
-					Original["route_context"] = Row["route_context"]
+					Original.update(Missing)
 					Writes[Name] = Modules[Name] = state.json_bytes(Original)
 					ensure(len(Writes[Name])<=1_000_000,"登记过大："+Key)
 				else:
 					Original = next(R for R in Central["claims"] if R["id"]==Key)
-					Original["route_context"] = Row["route_context"]
+					Original.update(Missing)
 					Writes[CLAIMS] = state.json_bytes(Central)
 					ensure(len(Writes[CLAIMS])<=1_000_000,"旧清单过大，请先分拆项目")
 			continue
@@ -206,7 +284,8 @@ def proposal(View, Records, Files, *, Inherited=(), Sender=""):
 		Additions.append(Key)
 	New = {K:Records[K] for K in Additions}
 	Used = dependencies(View,Records,Inherited)
-	Book = flow_catalogue.prepare(Root,New,Central,Writes,Old,Records=Records,Modular=View.modular,Scope=Used,Known=View.raw)
+	Book = flow_catalogue.prepare(Root,New,Central,Writes,Old,Records=Records,Modular=View.modular,Scope=Used,
+		Known=View.raw,BorrowScope=View.borrow_scope)
 	if(View.modular):
 		for Key,Row in New.items():
 			Name = modules.RESULTS+Key+"/claim.json"
@@ -226,6 +305,8 @@ def proposal(View, Records, Files, *, Inherited=(), Sender=""):
 	for K in Records:
 		Row = Records[K]
 		routes.check_pins(Row,Index)
+		if("route_pages" in Row):
+			ensure(Row["route_pages"]==routes.page_versions(Root,Row,Index),K+" · 路线所引题面不同")
 		for Group,Entries in Row.get("research",{}).items():
 			for Metadata in Entries.values():
 				notes.validate(Root,Group,Metadata,set(Index),CheckFiles=False)
@@ -312,6 +393,13 @@ def check_inventory(P, Blobs):
 	ensure(Required==Have.keys(),"包中夹带了无关登记")
 	Expected = {L["id"] for R in Have.values() for L in R.get("links",[]) if L["id"] not in Have}
 	for R in Have.values():
+		for Items in R.get("research",{}).values():
+			for Name,Item in Items.items():
+				if("claims" in Item):
+					ensure(R["id"] in Item["claims"],"附录的登记归属不符："+Name)
+					Others = set(Item["claims"])-Have.keys()
+					ensure(Others<=P["context"].keys(),"附录未固定其他关联命题，请从原项目重新打包："+Name)
+					Expected.update(Others)
 		for Key,Role in routes.references(R).items():
 			if(Key not in Have):
 				ensure(Key in P["context"],f"{R['id']} · 旧包未固定路线{Role} {Key}，请在原项目核对后重新打包")
@@ -383,6 +471,11 @@ def resolve_context(View, Manifest):
 	SameRepo = bool(Peer and Peer.casefold()==source_repo(View.root).casefold())
 	Refuted = refuted(Manifest["records"])
 	for Row in Manifest["records"].values():
+		for Items in Row.get("research",{}).values():
+			for Name,Item in Items.items():
+				if("claims" in Item):
+					Others = set(Item["claims"])-Manifest["records"].keys()
+					ensure(Others<=View.raw.keys(),"缺少附录关联的同版命题："+Name)
 		for Key,Role in routes.references(Row).items():
 			if(Key in Manifest["records"]):
 				compare_statement(View,Row,Key,Role,Manifest["records"][Key]["text"])
@@ -494,7 +587,7 @@ def published_part(View, Key, RootId, Title, Parents, As=None):
 	Id = As or RootId
 	Row = dict(id=Id,kind="lemma",title=Title.strip(),text=Fact["statement"],needs=Parents,
 		author_ids=Parent["author_ids"],formal=Spec,files=Files,links=[dict(type="part",id=Key)])
-	records.bind(Row,View.raw)
+	records.bind(Row,View.raw,View.root)
 	return {Id:Row},{}
 
 
@@ -588,7 +681,7 @@ def registration(View, Pathname, Key, As=None):
 		Row["research"][Group] = Relocated
 	Row.pop("materials",None)
 	records.attach_paper_needs(Row,Packet)
-	records.bind(Row,View.raw)
+	records.bind(Row,View.raw,View.root)
 	Proof = next(F["path"] for F in Files if F["role"]=="proof")
 	import posixpath
 	def link(Name):
@@ -606,10 +699,12 @@ def commit_additions(View, Writes, Old, *, Inherited=()):
 	if(not Writes):
 		return
 	with state.writer_lock(local(Root,".research-state/claims.lock")):
+		for K,Version in View.intake_pages.items():
+			ensure(routes.page_version(Root,View.raw[K])==Version,"题面已变化，请重新预览："+K)
 		for Name,Before in Old.items():
 			ensure(state.read_optional(local(Root,Name))==Before,"项目登记在预览后发生了变化："+Name)
 		with modules.snapshot():
-			ensure(modules.enabled(Root)==View.modular and modules.unpack(modules.files(Root))[0]==View.modules,
+			ensure(modules.enabled(Root)==View.modular and modules.unpack(modules.files(Root))==(View.modules,View.question),
 				"项目在预览后有新登记，请重新检查")
 		Names = sorted(Writes,key=lambda N:(N in Old,N.endswith("/claim.json"),N==CLAIMS,N))
 		# Use fresh files for new originals and compare-and-replace for existing ledgers,
@@ -617,6 +712,9 @@ def commit_additions(View, Writes, Old, *, Inherited=()):
 		with state.registration((local(Root,N),Writes[N],Old.get(N)) for N in Names):
 			with modules.snapshot():
 				Data = records.catalog(Root)
+				Index = {R["id"]:R for R in records.records(Data)}
+				for K,Version in View.intake_pages.items():
+					ensure(routes.page_version(Root,Index[K])==Version,"落盘时题面已变化，请重新预览："+K)
 				Added = sorted({R["id"] for R in Data["claims"]}-View.raw.keys())
 				if(Added):
 					Rows = records.checked_rows(Root,Data,Added)
@@ -639,6 +737,7 @@ def borrow(Upstream, Keys, Destination):
 	"""Pin original facts, not a proof of their applicability in a different project."""
 	Group = Collection(Upstream,Keys,WithParts=False)
 	Repo = source_id(Upstream)
+	Supplements = notes.load(Destination.root)[1].get("supplements",{})
 	for K,R in Group.records.items():
 		for Key,Role in routes.references(R).items():
 			compare_statement(Destination,R,Key,Role,Upstream.raw[Key]["text"])
@@ -649,16 +748,40 @@ def borrow(Upstream, Keys, Destination):
 			else:
 				ensure(L["type"] in ("question","corrects","related","generalizes","specializes","source","part"),
 					"跨项目复用不能丢失必要关系："+L["id"])
-				History.append(dict(L,version=records.signature(Upstream.raw[L["id"]])))
+				Saved = dict(L,version=records.signature(Upstream.raw[L["id"]]))
+				if(L["type"]=="question" and L["id"] in R.get("route_pages",{})):
+					Saved["page"] = R["route_pages"][L["id"]]
+				History.append(Saved)
 		if("links" in R):
 			R["links"] = Keep
+		# An archived reading link is not a live reference in the new project.
+		if("route_pages" in R):
+			R["route_pages"] = {N:V for N,V in R["route_pages"].items() if N in routes.page_references(R)}
+			if(not R["route_pages"]):
+				R.pop("route_pages")
+				R.pop("route_local",None)
 		# A topic in the source is never a topic in the recipient by coincidental name.
-		for Entries in R.get("research",{}).values():
-			for Item in Entries.values():
-				ensure(set(Item.get("depends",[]))<=Group.records.keys(),"必须一并核对所引用的前提")
-				if("claims" in Item):
-					Item["claims"] = [N for N in Item["claims"] if N in Group.records]
 		Pin = dict(repository=Repo,commit=Group.commit,id=K,version=version(R),parents=R["binding"]["parents"],context=History)
+		for Category,Entries in R.get("research",{}).items():
+			for Name,Item in Entries.items():
+				ensure(set(Item.get("depends",[]))<=Group.records.keys(),"必须一并核对所引用的前提")
+				if(len(Item.get("claims",[]))>1):
+					# Only this live borrow can extend a previously projected reading
+					# list. An incoming ZIP cannot authorize changes to a local scope.
+					Token = Category+"."+Name
+					Scope = fingerprint([Item,[records.signature(Upstream.raw[N]) for N in Item["claims"]]])
+					Pin.setdefault("reading",{})[Token] = Scope
+					Known = set()
+					for N in Item["claims"]:
+						Other = Destination.raw.get(N)
+						if(same_version(Other,Upstream.raw[N]) and Repo in sources_for(Other)):
+							Prior = sources_for(Other)[Repo]
+							Extra = Supplements.get(N,{})
+							if(Prior.get("reading",{}).get(Token)==Scope or
+								(Extra.get("binding")==Other["binding"] and Extra.get("reading",{}).get(Token)==[Repo,Scope])):
+								Known.add(N)
+					Destination.borrow_scope[Category,Name] = Known
+					Item["claims"] = [N for N in Item["claims"] if N in Group.records or N in Known]
 		if("borrowed" in R):
 			Pin["upstream"] = R["borrowed"]
 		R["borrowed"] = Pin
@@ -756,8 +879,9 @@ def preview(View, Operation, Entries, Writes, Added, Source):
 					Entry["owners"].append(Owner)
 		if(Changes):
 			Result["supplements"] = list(Changes.values())
-	if(any(routes.references(R) for R in Entries.values())):
-		Updated = [K for K,R in Entries.items() if K not in Added and "route_context" in R and "route_context" not in View.raw.get(K,{})]
+	if(any(routes.references(R) or R.get("route_pages") for R in Entries.values())):
+		Updated = [K for K,R in Entries.items() if K not in Added and "route" in R and
+			any(N in R and N not in View.raw.get(K,{}) for N in ("route_context","route_pages"))]
 		if(Updated):
 			Result["pinnedRoutes"] = Updated
 		Result["routeContext"] = route_summary(Entries,{**View.raw,**Entries})
@@ -765,5 +889,5 @@ def preview(View, Operation, Entries, Writes, Added, Source):
 		Result["questions"] = sorted(Questions)
 	if(Missing):
 		Result["missingReferences"] = [dict(path=N,target=T) for N,T in sorted(Missing)]
-	Result["token"] = token(dict(operation=Operation,destination=str(View.root),summary=Result,records=Entries),Writes)
+	Result["token"] = token(dict(operation=Operation,destination=str(View.root),summary=Result,records=Entries,pages=View.intake_pages),Writes)
 	return Result

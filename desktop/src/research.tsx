@@ -195,11 +195,15 @@ export function MapView({api}:{api:Actions})
 
 function Register({api,close}:{api:Actions,close:()=>void})
 {
+	type Draft={id:string,draft?:string,advice:{path:string,line:number,reason:string}[]}
+	const [preview,showPreview]=useState<Draft>()
+	const [draftId,rememberId]=useState<string>()
 	const [data]=useState(api.data)
 	const [files,setFiles]=useState<{path:string,role:string,stamp:string,locator?:string}[]>([])
 	const [links,setLinks]=useState<{type:string,id:string}[]>([])
 	const [relation,relate]=useState("question")
-	const context:Record<string,string>={question:"所属问题",related:"相关结果",generalizes:"推广自",specializes:"特例所属",corrects:"修订",refutes:"反例针对",source:"来源",part:"局部依据"}
+	const context:Record<string,string>={question:"所属问题",condition:"待证条件",related:"相关结果",generalizes:"推广自",specializes:"特例所属",corrects:"修订",refutes:"反例针对",source:"来源",part:"局部依据"}
+	const conditions=links.filter(l=>l.type==="condition").map(l=>l.id)
 	const [role,setRole]=useState("proof"),[error,fail]=useState(""),[busy,setBusy]=useState(false)
 	const options=data.claims.filter(c=>c.kind!=="handoff"&&!c.origin&&data.mode==="claims")
 	const [kind,chooseKind]=useState("result"),[gap,hasGap]=useState(false)
@@ -213,8 +217,9 @@ function Register({api,close}:{api:Actions,close:()=>void})
 		(f.path===folder+"verification.md"||f.path===folder+"核验说明.md")&&!files.some(i=>i.path===f.path)):[]
 	const canWrite=proof&&folder!==null&&!attached&&!adjacent?.length
 	const supplied=attached||canWrite&&writing
-	async function save(form:HTMLFormElement)
+	async function save(form:HTMLFormElement,draft=false)
 	{
+		fail("")
 		setBusy(true)
 		const values=new FormData(form)
 		try{
@@ -223,8 +228,17 @@ function Register({api,close}:{api:Actions,close:()=>void})
 			const write_note=canWrite&&writing?{status:values.get("status"),scope:values.get("scope"),
 				build:hasLean?values.get("build"):"none",details:values.get("details")}:undefined
 			for(const field of ["status","scope","build","details"])values.delete(field)
-			const id=await call<string>(api.root,"register",{...Object.fromEntries(values.entries()),...parts,files,links,write_note,
-				needs:values.getAll("needs"),module:data.modules,base:data.files.find(f=>f.path==="state/claims.json")?.stamp||""})
+			const request={...Object.fromEntries(values.entries()),...parts,files,links:links.filter(l=>l.type!=="condition"),conditions,write_note,
+				id:draftId,needs:values.getAll("needs"),module:data.modules,base:data.files.find(f=>f.path==="state/claims.json")?.stamp||""}
+			if(draft||proof&&!preview){
+				const checked=await call<Draft>(api.root,"register",{...request,draft,preview:!draft})
+				if(draft||checked.advice.length){
+					rememberId(checked.id)
+					showPreview(checked)
+					return
+				}
+			}
+			const id=await call<string>(api.root,"register",request)
 			const snapshot=await api.refresh()
 			const saved=snapshot?.claims.find(c=>c.id===id)
 			close()
@@ -237,7 +251,7 @@ function Register({api,close}:{api:Actions,close:()=>void})
 		finally{setBusy(false)}
 	}
 	return <Modal title="登记条目" close={close} wide>
-		<form onSubmit={e=>{e.preventDefault();save(e.currentTarget)}}>
+		<form onChange={()=>showPreview(undefined)} onSubmit={e=>{e.preventDefault();save(e.currentTarget)}}>
 			<p className="muted">标题写清对象和结论，条件放入陈述。新版本请用“修订”关联旧命题。</p>
 			<div className="inline">
 			<label>类型<select name="kind" value={kind} onChange={e=>chooseKind(e.target.value)}>{["result","lemma","question","method","counterexample","open"].map(k=><option value={k} key={k}>{kinds[k]}</option>)}</select></label></div>
@@ -251,11 +265,12 @@ function Register({api,close}:{api:Actions,close:()=>void})
 			</details>
 			{options.length>0&&<><strong>直接使用的前提</strong><div className="scope">{options.map(o=><label key={o.id} title={o.id}><input name="needs" value={o.id} type="checkbox"/>{data.reading[o.id].title}</label>)}</div></>}
 			{options.length>0&&<><div className="inline"><label>上下文<select value={relation} onChange={e=>relate(e.target.value)}>
-				{Object.entries(context).map(([k,v])=><option key={k} value={k}>{v}</option>)}</select></label>
+				{Object.entries(context).filter(([k])=>k!=="condition"||["result","lemma","method"].includes(kind)).map(([k,v])=><option key={k} value={k}>{v}</option>)}</select></label>
 				<label className="spacer">关联条目<select value="" onChange={e=>setLinks([...links,{type:relation,id:e.target.value}])}>
 				<option value="" disabled>选择关联（不作前提）</option>
 				{options.filter(o=>!links.some(l=>l.id===o.id&&l.type===relation)).map(o=><option key={o.id} value={o.id}>{data.reading[o.id].title}</option>)}</select></label></div>
-				{links.map((l,i)=><button type="button" className="chip" key={i} onClick={()=>setLinks(links.filter(x=>x!==l))}>{context[l.type]} · {data.reading[l.id].title} ×</button>)}</>}
+				{links.map((l,i)=><button type="button" className="chip" key={i} onClick={()=>{showPreview(undefined);setLinks(links.filter(x=>x!==l))}}>{context[l.type]} · {data.reading[l.id].title} ×</button>)}</>}
+			{!!conditions.length&&<label>下一步检验<input name="test" required maxLength={1000} placeholder="怎样检验这些条件？请同时选择一个所属问题。"/></label>}
 			{proof&&<small>附上 proof.md 和已有核验说明，或在下方新建说明。Lean 只附源码，按实际情况登记。</small>}
 			<div className="inline"><label>材料类型<select value={role} onChange={e=>setRole(e.target.value)}>{Object.entries({...roles,verification:"核验说明"}).filter(([k])=>["proof","source","verification","lean","note","data"].includes(k)).map(([k,v])=><option key={k} value={k}>{v}</option>)}</select></label>
 			<FileChoice api={api} label="绑定当前版本" placeholder="选择原件，可多次添加"
@@ -265,6 +280,8 @@ function Register({api,close}:{api:Actions,close:()=>void})
 				choose={path=>{
 					const f=api.directory!.files.find(x=>x.path===path)!
 					const note=role==="verification"||(role==="note"&&/(^|\/)(verification|核验说明)\.md$/.test(path))
+					showPreview(undefined)
+					if(role==="proof")rememberId(undefined)
 					setFiles([...files,{path,stamp:f.stamp,role:note?"note":role,locator:note?"核验说明":role==="proof"?"L1":undefined}])
 				}}/></div>
 			{files.map((f,i)=><div key={i} className="inline"><button type="button" className="chip" key={i} onClick={()=>setFiles(files.filter(g=>g!==f))}>{f.locator==="核验说明"?"核验说明":roles[f.role]} · {f.path} ×</button>{f.role==="proof"&&<input aria-label="证明起点" placeholder="如 L12 或 §2" value={f.locator||""} onChange={e=>setFiles(files.map(x=>x===f?{...x,locator:e.target.value}:x))}/>}</div>)}
@@ -286,7 +303,20 @@ function Register({api,close}:{api:Actions,close:()=>void})
 					<small>将写入 {folder}verification.md</small>
 				</>}
 			</div>}
-			<button className="primary" disabled={busy||!files.length}>{!proof?"登记问题":supplied&&!gap?"登记成果":"仅保存研究稿"}</button>
+			{preview&&<div role="status" className="write-note">
+				{preview.draft&&<><strong>已保留本地草稿，可以继续修改。</strong>
+					<button type="button" className="link" onClick={async()=>{
+						try{await navigator.clipboard.writeText(api.root+"/"+preview.draft);api.notify("已复制本版草稿路径")}
+						catch{fail("本版草稿："+preview.draft)}
+					}}>复制草稿路径</button></>}
+				{preview.advice.map((a,i)=><p key={i}>{a.path} · 第 {a.line} 行：{a.reason}</p>)}
+				{!!preview.advice.length&&<small>请先核对排版。若确实需要这种写法，可以继续登记。</small>}
+			</div>}
+			<div className="inline">
+				<button className="primary" disabled={busy||!files.length}>{!proof?"登记问题":preview?.advice.length?"确认并登记":supplied&&!gap?"登记成果":"登记研究稿"}</button>
+				{proof&&<button className="outline" type="button" disabled={busy||!files.length} onClick={e=>{const f=e.currentTarget.form;if(f?.reportValidity())save(f,true)}}>检查并保留草稿</button>}
+			</div>
+			{proof&&<small>草稿只存本机。登记后固定本版，后续改动另作修订。</small>}
 		</form>
 	</Modal>
 }

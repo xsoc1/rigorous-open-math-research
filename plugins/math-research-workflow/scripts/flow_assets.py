@@ -102,7 +102,7 @@ def workspace_holds(View, Cache):
 					Matches[I["id"]].append(Repo)
 		except (ValueError,KeyError,AttributeError,OSError,TypeError):
 			Blocked.update({K:"无法核对来源项目的登记" for K,P in Pins.items() if Repo in P})
-	View.local_sources = {K:Names[0] for K,Names in Matches.items() if len(Names)==1 and K not in Blocked}
+	View.local_sources = {K:Names for K,Names in Matches.items() if K not in Blocked}
 	return Blocked
 
 
@@ -115,6 +115,8 @@ class Library:
 	"""Resolve through the installed reader once per explicit request, including old catalogues."""
 	def __init__(self, Root, Base="", Cache=None, *, CheckPins=True):
 		self.root = Root
+		self.intake_pages = {}
+		self.borrow_scope = {}
 		self.base = revision(Root,Base)
 		self.before,self.registry = checks.original(Root,self.base) if self.base else ({},{G:{} for G in modules.GROUPS})
 		Data = results.catalog(Root)
@@ -122,7 +124,7 @@ class Library:
 		# The merged display omits module-owned citations and reading files. Export their actual owner.
 		import flow_catalogue
 		flow_catalogue.attach(Root,self.raw)
-		self.modules = modules.unpack(modules.files(Root))[0]
+		self.modules,self.question = modules.unpack(modules.files(Root))
 		self.raw.update(self.modules)
 		self.rows = {R["id"]:R for R in results.checked_rows(Root,Data,"*")}
 		Rows = list(self.rows.values())
@@ -166,6 +168,7 @@ class Library:
 				if(Entry):
 					Meta,Name = Entry.split(b"\t",1)
 					self.tree[Name.decode()] = Meta.decode().split()
+			self.route_changes.update(checks.question_changes(Root,self.rows,self.before,self.base,Tree=self.tree))
 
 	def matches(self, Name, File):
 		Mode,Kind,Oid = self.tree[Name]

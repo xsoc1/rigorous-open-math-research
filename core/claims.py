@@ -132,6 +132,12 @@ def register(Root, Request):
 			raise ValueError("只能选择已登记的前提")
 		Row["needs"] = Needs
 		Row["links"] = links(Request.get("links",[]),Keys,Key)
+		if(Request.get("conditions")):
+			Goals = [L["id"] for L in Row["links"] if L["type"]=="question"]
+			if(len(Goals)!=1 or Row["kind"] not in ("result","lemma","method")):
+				raise ValueError("条件命题请选择一个所属问题")
+			Row["route"] = results.template(Root,Key,Goals[0],Request["conditions"],Needs)["route"]
+			Row["route"]["test"] = harness.require_text(Request.get("test",""),"下一步检验",1000)
 		for Ref in Request["files"]:
 			Name, Role = Ref["path"],Ref["role"]
 			Item = library.checked(Root,Name)
@@ -144,9 +150,16 @@ def register(Root, Request):
 			Row["files"].append(dict(path=Name,role=Role,locator=str(Ref.get("locator","")),sha256=research_state.file_hash(Item)))
 		if(not Row["files"]):
 			raise ValueError("至少绑定一份原件")
+		if(Request.get("draft") or Request.get("preview")):
+			import result_form
+			if(Request.get("write_note") is not None):
+				Row["write_note"] = Request["write_note"]
+			return result_form.checkpoint(Root,Row,Save=Request.get("draft") is True,Discover=False)
 		with verification_note.author_note(Root,Row,Request.get("write_note")):
 			verification_note.prepare(Root,Row,library.checked)
-			results.bind(Row,{R["id"]:R for R in All["claims"]})
+			results.bind(Row,{R["id"]:R for R in All["claims"]},Root)
+			if("route" in Row):
+				results.records(dict(All,claims=[*All["claims"],Row]))
 			Data["claims"].append(Row)
 			Body = research_state.json_bytes(Row if Modular else Data)
 			if(len(Body)>1_000_000):
@@ -308,6 +321,7 @@ def collect(Root, Files, Report, Warnings, Catalogue=False, Recovery=None):
 	Lookup = {R["id"]:R for R in Rows}
 	if(not Catalogue):
 		results.resolve(Root,Rows,library.checked)
+		Warnings.extend(R["route_issue"] for R in Rows if R.get("route_issue"))
 	# Previous standalone formal entries remain on disk. Never hide a referenced prerequisite.
 	Used = {K for R in Rows for K in R["needs"]+[L["id"] for L in R.get("links",[])]}
 	Used.update(R["id"] for R in Rows if R.get("links"))

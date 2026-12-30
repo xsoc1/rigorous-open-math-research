@@ -12,6 +12,26 @@ The template is a single object in both layouts. With `research/modules.json`, r
 
 Add `--question Q1` to `--template even-square` for an existing question. The command fills `"links":[{"type":"question","id":"Q1"}]` without adding a premise.
 
+<a id="markdown"></a>
+## Write a result without JSON escaping
+
+Start from a saved `proof.md` in the result folder. For a reduction, select the question, open conditions and proved inputs separately. Each `--condition` and `--need` may be repeated. Omit them for an unconditional result.
+
+~~~sh
+mathdesk result P --template Bound --markdown --question Q1 --condition Limit --need Estimate
+mathdesk result P --draft Bound --input form.md
+mathdesk result P --bind Bound --input form.md
+~~~
+
+Save the first command's output as UTF-8 `form.md` outside the project index. Keep the generated ID and check the title and source paths. Write ordinary Markdown and LaTeX, e.g. `$x\ge 0$`. The Chinese labels have these meanings:
+
+- `@@陈述`: full statement. `@@检验`: one test of the proposed reduction, only if you gave conditions.
+- `核验状态` and `Lean 编译`: choose the actual review and build outcomes. `@@范围`: one line saying what was checked. Add `@@依据` for citations and details. When attaching an existing note, do not request a second one.
+- `Lean 源码`: one line per source, project-relative path with an optional `| Namespace.lemma`. A single file in the adjacent `verification/` directory is offered for confirmation. List every intended file; never treat “compiled” as “passed”.
+- `@@综述`: optional body of one new section in a modular project with a living survey. The title, claim link, section path and sync record are generated. Use the normal `research` command for edits to existing sections.
+
+`--draft` preserves a private revision and its selected originals under `.research-state/result-drafts/`, not a claim or a review. Fix any warnings in the working files and repeat. The returned `draft` path can also be used as `--input` to bind the inspected revision if its originals are unchanged. After binding, issue a new ID linked by `corrects` for substantive revisions.
+
 A short title
 should let a reader predict what is true. Prefer “光滑对称单阱也能使 λ₃/λ₂ 大于 9/4”
 to “反例 3” or “单阱问题”. Aim for 15–30 Chinese characters where natural.

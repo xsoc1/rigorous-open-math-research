@@ -181,9 +181,11 @@ def route_issues(View, Keys):
 	for Key in Keys:
 		if(View.rows[Key].get("route_issue")):
 			yield Key,Key,View.rows[Key]["route_issue"]
-		for Other,Role in routes.references(View.raw[Key]).items():
+		for Other,Role in routes.page_references(View.raw[Key]).items():
 			if(Other in Selected):
 				continue
+			if(Role=="所属问题" and Other not in View.before):
+				continue  # A purely historical link may be archived instead of retained.
 			if(Other not in View.before):
 				What = "请先将问题原文同步到主线，不要列作证明前提" if View.rows[Other]["kind"] in ("question","open") else "请先同步该条目或把它加入同批交付"
 				yield Key,Other,f"{Key} · 主线缺少路线{Role} {Other}，{What}"
@@ -207,6 +209,7 @@ class ReferenceIndex:
 	def __init__(self, View):
 		self.view = View
 		self.links = {}
+		self.advice = {}
 		self.matches = {}
 		self.owners = defaultdict(set)
 		for K,Row in View.raw.items():
@@ -215,7 +218,7 @@ class ReferenceIndex:
 			for F in Row.get("files",[]):
 				self.owners[F["path"]].add(K)
 
-	def documents(self, Keys, Survey, Appendix):
+	def documents(self, Keys, Survey, Appendix, Advice):
 		"""Only selected originals and chapter edits, not unrelated sections or local notes."""
 		View = self.view
 		Names,Pages,Definitions = set(),set(),set()
@@ -227,6 +230,7 @@ class ReferenceIndex:
 			Row = View.raw[K]
 			Names.update(F["path"] for F in Row.get("files",[]))
 			Reading.update(F["path"] for F in Row.get("materials",[]))
+			Reading.update(self.book.get("supplements",{}).get(K,{}).get("materials",[]))
 			for Data in (Row.get("research",{}),self.book.get("supplements",{}).get(K,{}).get("refs",{})):
 				Definitions.update((G,Key) for G,Items in Data.items() for Key in Items)
 			if(View.modular):
@@ -240,7 +244,9 @@ class ReferenceIndex:
 			if(Name.endswith(".md")):
 				if(Name not in self.links):
 					Text = review.read(local(View.root,Name),MAX_FILE).decode("utf-8-sig")
-					self.links[Name] = list(checks.document_links(Text,Name))
+					self.advice[Name] = []
+					self.links[Name] = list(checks.document_links(Text,Name,self.advice[Name]))
+				Advice.extend(dict(path=Name,line=N,reason=M) for N,M in self.advice[Name])
 				Docs.append((Name,self.links[Name]))
 		for Entry in Survey:
 			if(Entry["action"] not in ("add","edit","sync")):
@@ -257,8 +263,11 @@ class ReferenceIndex:
 								break
 							Start += Earlier.count("\n")
 					# A chapter heading names the section, not a dependency of its body.
-					self.links[Name,Title] = [(Start+I,D,T) for I,D,T in checks.document_links(Block,Name)
+					Warnings = []
+					self.links[Name,Title] = [(Start+I,D,T) for I,D,T in checks.document_links(Block,Name,Warnings)
 						if not (I==1 and isinstance(T,tuple) and T[0]!="claim" and T[1] in View.registry[flow_survey.GROUP[T[0]]])]
+					self.advice[Name,Title] = [(Start+I,T) for I,T in Warnings]
+				Advice.extend(dict(path=Name,line=N,reason=M) for N,M in self.advice[Name,Title])
 				Docs.append((Name,self.links[Name,Title]))
 		return Docs,Names|Pages|Reading,Definitions,Reading
 
@@ -274,14 +283,14 @@ class ReferenceIndex:
 				return dict(Place,kind="joint",include=Other,reason="本批缺少引用的原件："+Place["target"])
 		return dict(Place,kind="missing",reason="请先同步引用的条目或文件："+Place["target"])
 
-	def issues(self, Keys, Survey, Appendix):
+	def issues(self, Keys, Survey, Appendix, Advice):
 		View = self.view
 		for Key,Other,Reason in route_issues(View,Keys):
 			Issue = dict(kind="context",id=Key,target=Other,reason=Reason)
 			if(Key!=Other and Other not in View.before and View.raw[Other]["kind"] in review.review_evidence.DELIVERABLE):
 				Issue["include"] = Other
 			yield Issue
-		Docs,Available,Definitions,Reading = self.documents(Keys,Survey,Appendix)
+		Docs,Available,Definitions,Reading = self.documents(Keys,Survey,Appendix,Advice)
 		Edits = {S["path"] for S in Survey if S["action"]=="edit"}
 		for Key in Keys:
 			for Link in View.raw[Key].get("links",[]):
@@ -294,10 +303,16 @@ class ReferenceIndex:
 		for A in Appendix:
 			if(A.get("sync")):
 				yield dict(kind="sync",target=A["key"],reason="这条附录属于主线上的其他稿件，请先同步定义："+A["key"])
+			for ID in A.get("missing",[]):
+				if(ID not in View.before):
+					yield self.problem(dict(target=A["key"]+" → "+ID),{ID})
 		for Group,Key in sorted(Definitions):
 			Item = self.book[Group][Key]
 			for ID in sorted(set(Item.get("claims",[]))-View.before.keys()-set(Keys)):
 				yield self.problem(dict(target=Group+"."+Key+" → "+ID),{ID})
+			for ID in (set(Item.get("claims",[])) & View.before.keys())-set(Keys):
+				if(ID not in View.rows or records.signature(View.rows[ID])!=records.signature(View.before[ID])):
+					yield dict(kind="sync",target=Group+"."+Key,reason="附录关联对象与主线陈述不同："+ID)
 		for Name,Links in Docs:
 			for I,Dest,Target in Links:
 				Place = dict(path=Name,line=I,target=Dest)
@@ -341,10 +356,10 @@ class ReferenceIndex:
 					yield self.problem(Place,self.owners.get(Target,set()))
 
 
-def reference_issues(View, Keys, Survey, Appendix):
+def reference_issues(View, Keys, Survey, Appendix, Advice=None):
 	if(not hasattr(View,"reference_index")):
 		View.reference_index = ReferenceIndex(View)
-	return list(View.reference_index.issues(Keys,Survey,Appendix))
+	return list(View.reference_index.issues(Keys,Survey,Appendix,Advice if Advice is not None else []))
 
 
 class Collection:
@@ -409,10 +424,6 @@ class Collection:
 		return "https://github.com/"+self.repository+("/blob/" if Name else "/tree/")+self.commit+("/"+quote(Name) if Name else "")
 
 	def reading_edges(self, Key, Record):
-		if("route" in Record):
-			# A legacy route can be pinned on the outbound copy without rebinding its proof.
-			Record["route_context"] = routes.pins(Record,self.view.rows)
-			self.context.update(K for K in Record["route_context"] if K not in self.records)
 		Keep = []
 		for Link in Record.get("links",[]):
 			Other = Link["id"]
@@ -437,10 +448,38 @@ class Collection:
 			Keep.append(Link)
 		if("links" in Record):
 			Record["links"] = Keep
+		if("route_pages" in Record):
+			Record["route_pages"] = {K:V for K,V in Record["route_pages"].items() if K in routes.page_references(Record)}
+			if(not Record["route_pages"]):
+				Record.pop("route_pages")
+				Record.pop("route_local",None)
+		if(routes.page_references(Record)):
+			routes.freeze(self.root,Record,self.view.rows)
+			self.context.update(K for K in Record.get("route_context",{}) if K not in self.records)
+
+	def check_legacy_pages(self):
+		"""A bare pack or borrow has no PR base. Do not repin a changed working copy."""
+		Legacy = {K:R for K,R in self.records.items() if "route_pages" not in R and routes.page_references(R)}
+		if(not Legacy or self.publish):
+			return set()
+		Old = checks.original(self.root,self.commit)[0] if self.commit else {}
+		for _,Reason in checks.question_changes(self.root,self.view.rows,Old,self.commit,Keys=Legacy):
+			raise ValueError(Reason)
+		Local = set()
+		for K,R in Legacy.items():
+			for Q,Role in routes.page_references(R).items():
+				if(Q not in Old):
+					Local.add(K)
+				elif(routes.endpoint_version(Old[Q],Old)!=routes.endpoint_version(self.view.rows[Q],self.view.rows)):
+					raise ValueError(f"{K} · {Role} {Q} 与提交的陈述或前提不同，请核对题面")
+		return Local
 
 	def originals(self):
+		Local = self.check_legacy_pages()
 		for K,R in self.records.items():
 			self.reading_edges(K,R)
+			if(K in Local and R.get("route_pages")):
+				R["route_local"] = True
 			for F in R.get("files",[]):
 				ensure(F.get("sha256"),K+" 的原件未绑定："+F["path"])
 				self.add(F["path"],F["role"],F["sha256"])
@@ -701,30 +740,35 @@ class Collection:
 				# An evidence-bound document cannot be rewritten to fix a link.
 				self.hints.append(dict(type="reference",path=Name,target=Pathname))
 
-	def chapters_for_release(self):
+	def attach_appendix(self):
 		View = self.view
-		self.survey = flow_survey.select(View,self.selected)
-		Problems = flow_survey.blockers(self.survey)
-		ensure(not Problems,"请先处理综述："+Problems)
 		Have = set(self.records)|View.before.keys()
 		Choices = self.owners.copy()
-		Appendix = flow_survey.appendix_plan(View,self.selected,self.survey)
-		for Issue in reference_issues(View,self.selected,self.survey,Appendix):
-			Loc = f" ({Issue['path']}:{Issue['line']})" if "path" in Issue else ""
-			raise ValueError(Issue["reason"]+Loc)
+		Appendix = flow_survey.appendix_plan(View,self.selected,self.survey,Portable=not self.publish)
+		if(self.publish):
+			for Issue in reference_issues(View,self.selected,self.survey,Appendix):
+				Loc = f" ({Issue['path']}:{Issue['line']})" if "path" in Issue else ""
+				raise ValueError(Issue["reason"]+Loc)
 		for Part in Appendix:
 			Token,Group,Key = Part["key"],Part["group"],Part["id"]
 			Owners = sorted(Choices.pop(Token,Part["owners"]))
-			ensure(set(Owners)<=set(Part["options"]) and (not Part["explicit"] or Owners==Part["owners"]),
+			ensure((Owners or Part.get("optional")) and set(Part.get("required",[]))<=set(Owners)<=set(Part["options"])
+				and (not Part["explicit"] or Owners==Part["owners"]),
 				"附录关联与所选稿件或作者登记不符："+Token)
+			if(not Owners):
+				continue
 			Item = deepcopy(View.survey.data[Group][Key])
-			ensure(not set(Item.get("depends",[]))-Have,"本节引用依赖未交付的声明："+Key)
+			if(self.publish):
+				ensure(not set(Item.get("depends",[]))-Have,"本节引用依赖未交付的声明："+Key)
+			if(not View.survey.known.get((Group,Key))):
+				public.require_shared(self.root,[notes.INDEX])
 			for Owner in Owners:
-				self.records[Owner].setdefault("research",{}).setdefault(Group,{})[Key] = Item
-			if(Item.get("path")):
-				self.add(Item["path"],"reference")
+				self.records[Owner].setdefault("research",{}).setdefault(Group,{})[Key] = deepcopy(Item)
 			self.hints.append(dict(type="citation",id=Key,claim=Owners[0],group=Group,label=Part["label"],owners=Owners))
 		ensure(not Choices,"请重新核对附录关联："+", ".join(Choices))
+
+	def chapters_for_release(self):
+		View = self.view
 		for Section in self.survey:
 			Page,Title = Section["path"],Section["title"]
 			if(Section["action"]=="deferred"):
@@ -744,7 +788,17 @@ class Collection:
 
 	def collect(self):
 		import flow_catalogue
-		flow_catalogue.include_supplements(self.root,self.records)
+		self.survey = flow_survey.select(self.view,self.selected,Portable=not self.publish)
+		Problems = flow_survey.blockers(self.survey)
+		ensure(not Problems,"请先处理综述："+Problems)
+		flow_catalogue.include_supplements(self.root,self.records,self.view.survey.data)
+		self.attach_appendix()
+		for Key,Row in self.records.items():
+			for Items in Row.get("research",{}).values():
+				for Id,Item in Items.items():
+					if("claims" in Item):
+						ensure(Key in Item["claims"],Key+" · 引用范围已改变，请核对附录："+Id)
+						self.context.update(set(Item["claims"])-self.records.keys())
 		self.originals()
 		if(self.publish):
 			self.chapters_for_release()

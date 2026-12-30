@@ -124,7 +124,7 @@ def relation_sources(Index):
 	return Bad
 
 
-def bind(Row, Index):
+def bind(Row, Index, Root=None):
 	require_relations(Row)
 	if("binding" in Row):
 		raise ValueError("已有版本, 请追加新条目并用 corrects 指向原条目")
@@ -147,14 +147,15 @@ def bind(Row, Index):
 			continue
 		Node = Index.get(P,{})
 		require_relations(Node)
+		if(Node.get("kind") in ("question","open","withdrawn","note")):
+			raise ValueError("待证问题或阅读材料不能作证明前提："+P)
 		if(not Node.get("binding") or not Node.get("files") or any(not F.get("sha256") for F in Node["files"])):
 			raise ValueError("先绑定证明前提的原件: "+P)
 		Seen.add(P)
 		Queue.extend(evidence_needs(Node))
-	if("route" in Row):
+	if("route" in Row or any(L["type"]=="question" for L in Row.get("links",[]))):
 		import research_routes
-		research_routes.check_pins(Row,Index)
-		Row["route_context"] = research_routes.pins(Row,Index)
+		research_routes.freeze(Root,Row,Index)
 	Row["binding"] = dict(version=2,parents={P:signature(Index[P]) for P in Parents})
 	Row["binding"]["content"] = signature(Row)
 
@@ -701,6 +702,17 @@ def parse_record(Record, CheckPath=None):
 		if("route" not in Row or not isinstance(Record["route_context"],dict)):
 			raise ValueError(Key+" · 路线引用与条件登记不完整")
 		Row["route_context"] = Record["route_context"]
+	if("route_pages" in Record and Row["kind"]!="withdrawn"):
+		Pages = Record["route_pages"]
+		import research_routes
+		if(not isinstance(Pages,dict) or not Pages or not Pages.keys()<=research_routes.page_references(Row).keys()):
+			raise ValueError(Key+" · 请核对路线题面所指的问题")
+		for Digest in Pages.values():
+			state.require_hash(Digest)
+		Row["route_pages"] = Pages
+	if("route_local" in Record and Row["kind"]!="withdrawn"):
+		check(Record["route_local"] is True and "route_pages" in Row)
+		Row["route_local"] = True
 	if("contribution" in Record and Row["kind"]!="withdrawn"):
 		check(Row["kind"]=="open" and "proposed_route" in Record)
 		Row["contribution"] = Record["contribution"]
@@ -749,6 +761,10 @@ def resolve(Root, Rows, Checked, Catalogue=None):
 	# Retain the checked bytes only for this snapshot, shared by receipt and appendix.
 	Bound = {}
 	Registered = {R["id"]:R for R in Catalogue} if Catalogue is not None else Lookup
+	import research_routes
+	for Row in Rows:
+		if(Issue:=research_routes.page_issue(Root,Row,Registered)):
+			Row["route_issue"] = Issue
 	def file_state(Name,Digest,Default="unbound"):
 		try:
 			if(Name not in Bound):
@@ -883,20 +899,33 @@ def catalog(Root, Legacy=None, Files=None):
 	return dict(Legacy,claims=modules.claims(Legacy["claims"],Parts))
 
 
-def template(Root, Key, Question=None):
+def template(Root, Key, Question=None, Conditions=(), Needs=()):
 	"""Only emit the row. --input chooses the actual ledger, never the author."""
 	if(not re.fullmatch(r"[\w][\w.-]{0,71}",Key)):
 		raise ValueError("请给出有效的成果编号")
 	Folder = (modules.RESULTS if modules.enabled(Root) else "notes/")+Key+"/"
 	Links = []
-	if(Question is not None):
+	if(Question is not None or Conditions or Needs):
 		Index = {R["id"]:R for R in catalog(Root)["claims"]}
+		for Ref in [*Conditions,*Needs]:
+			if(Ref==Key or Ref not in Index):
+				raise ValueError("请使用项目已有条目："+Ref)
+			if(Ref in Needs and Index[Ref].get("kind") not in verification_note.DELIVERABLE):
+				raise ValueError("直接前提应为已登记成果："+Ref)
+		if(len(set([Question,*Conditions,*Needs]))!=1+len(Conditions)+len(Needs)):
+			raise ValueError("所属问题、待证条件与直接前提应分开，不要重复")
+	if(Question is not None):
 		if(Question==Key or Index.get(Question,{}).get("kind") not in {"question","open"}):
 			raise ValueError("--question 请指定该项目已有的问题编号："+Question)
 		Links.append(dict(type="question",id=Question))
-	return dict(id=Key,kind="result",title="",text="",needs=[],links=Links,files=[
+	Row = dict(id=Key,kind="result",title="",text="",needs=list(Needs),links=Links,files=[
 		dict(role="proof",path=Folder+"proof.md",locator="L1"),
 		dict(role="note",path=Folder+"verification.md",locator="核验说明")])
+	if(Conditions):
+		if(not Question):
+			raise ValueError("有待证条件时请用 --question 指定路线目标")
+		Row["route"] = dict(goal=Question,conditions=list(Conditions),test="")
+	return Row
 
 
 def candidate(Root, Key, Source):
@@ -911,9 +940,12 @@ def candidate(Root, Key, Source):
 	Name = modules.RESULTS+Key+"/claim.json"
 	if(not modules.CLAIM.fullmatch(Name)):
 		raise ValueError("请给出有效的成果编号")
+	if(Raw.removeprefix(b"\xef\xbb\xbf").lstrip().startswith(b"# ")):
+		import result_form
+		Raw = state.json_bytes(result_form.parse(Root,Key,Raw.decode("utf-8-sig").lstrip()))
 	Row = modules.entry(Name,Raw)
 	if(Row.get("kind") not in verification_note.DELIVERABLE|{"theorem"} or
-		any(K in Row for K in ("binding","formal","paper_needs","reading_refs","borrowed","aliasOf"))):
+		any(K in Row for K in ("binding","formal","paper_needs","reading_refs","borrowed","aliasOf","route_pages"))):
 		raise ValueError("--input 只接收未绑定的新成果；请勿附版本或复核记录")
 	if(not all(isinstance(Row.get(K),str) and Row[K].strip() for K in ("title","text"))):
 		raise ValueError(Key+" · 请填写题名与完整陈述")
@@ -934,19 +966,35 @@ def main():
 	Mode = Parser.add_mutually_exclusive_group(required=True)
 	Mode.add_argument("--template",metavar="ID",help="print one editable result row for this project's layout")
 	Parser.add_argument("--question",help="include a question link in a new template")
+	Parser.add_argument("--condition",action="append",default=[],help="pending condition ID for this question (repeatable)")
+	Parser.add_argument("--need",action="append",default=[],help="direct proof premise ID (repeatable)")
+	Parser.add_argument("--markdown",action="store_true",help="print an editable Markdown result form")
+	Mode.add_argument("--draft",metavar="ID",help="preflight and keep a private editable revision without binding it")
 	Mode.add_argument("--bind",metavar="NEW_ID")
-	Parser.add_argument("--input",metavar="FILE",help="with --bind, register a new result from a single JSON row or - for stdin")
+	Parser.add_argument("--input",metavar="FILE",help="with --draft or --bind: JSON, Markdown form, or - for stdin")
 	Mode.add_argument("--evidence",metavar="ID",help="read current tier and appendix; * for all visible results")
 	Mode.add_argument("--review-input",metavar="ID",help="prepare the statement and original anchors for a fresh reader")
 	Args = Parser.parse_args()
 	Root = Args.project.resolve(strict=True)
 	Target = local(Root,"state/claims.json")
-	if(Args.input is not None and Args.bind is None):
-		Parser.error("--input requires --bind ID")
-	if(Args.question is not None and Args.template is None):
-		Parser.error("--question requires --template ID")
+	if(Args.input is not None and Args.bind is None and Args.draft is None):
+		Parser.error("--input requires --bind ID or --draft ID")
+	if((Args.question is not None or Args.condition or Args.need or Args.markdown) and Args.template is None):
+		Parser.error("--question, --need, --condition and --markdown require --template ID")
 	if(Args.template is not None):
-		print(json.dumps(template(Root,Args.template,Args.question),ensure_ascii=False,indent=2))
+		Entry = template(Root,Args.template,Args.question,Args.condition,Args.need)
+		if(Args.markdown):
+			import result_form
+			print(result_form.form(Root,Entry),end="")
+		else:
+			print(json.dumps(Entry,ensure_ascii=False,indent=2))
+		return
+	if(Args.draft is not None):
+		import result_form
+		if(not Args.input):
+			Parser.error("--draft requires --input")
+		with state.writer_lock(local(Root,".research-state/claims.lock")), modules.snapshot():
+			print(json.dumps(result_form.checkpoint(Root,candidate(Root,Args.draft,Args.input)),ensure_ascii=False,indent=2))
 		return
 	if(Args.bind is None):
 		Data = catalog(Root)
@@ -963,6 +1011,7 @@ def main():
 		return
 	Incoming = candidate(Root,Args.bind,Args.input) if Args.input is not None else None
 	NoteFields = Incoming.pop("write_note",None) if Incoming is not None else None
+	Survey = Incoming.pop("survey_text",None) if Incoming is not None else None
 	with state.writer_lock(local(Root,".research-state/claims.lock")), modules.snapshot():
 		Files = modules.files(Root)
 		Name = modules.RESULTS+Args.bind+"/claim.json"
@@ -1030,9 +1079,10 @@ def main():
 				if(not Item.is_file() or not 0<Item.stat().st_size<=8_000_000):
 					raise ValueError(f"{Args.bind} · files[{I}].path 缺失、为空或过大：{F['path']}")
 				Value = state.file_hash(Item)
-				check(F.setdefault("sha256",Value)==Value)
+				if(F.setdefault("sha256",Value)!=Value):
+					raise ValueError("预检后原件已变化，请从当前原稿重新核对："+F["path"])
 			attach_review_sources(Root,Row)
-			bind(Row,Index)
+			bind(Row,Index,Root)
 			Body = state.json_bytes(dict(Draft,**Row) if Modular else Legacy)
 			check(len(Body)<=1_000_000)
 			Info = evidence(Root,Data,Args.bind)[Args.bind]
@@ -1043,8 +1093,10 @@ def main():
 			if(Materials):
 				import reading_materials
 				_,Writes = reading_materials.prepare_merge(Root,Materials,Args.bind)
-			with state.registration(Writes):
-				state.atomic_write(Target,Body,state.NEW_FILE if Old is None else Old)
+			with state.registration([*Writes,(Target,Body,Old)]):
+				if(Survey is not None):
+					import result_form
+					result_form.save_chapter(Root,Row,Survey)
 	if(Info.get("code")=="reported"):
 		Note = Info["verification"]
 		print("已登记: "+Args.bind+" · "+Note["status"]+" · Lean: "+Note["compilation"])

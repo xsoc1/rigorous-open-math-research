@@ -6,6 +6,7 @@ import sys
 
 import agent_review as review
 import flow_assets as assets
+import flow_catalogue
 import flow_exchange as exchange
 import flow_impact as impact
 import flow_materials as materials
@@ -23,7 +24,7 @@ FIELDS = {
 	"impact":("base","claims"), "coverage":("claims",), "trace":("declaration",),
 	"register":("claims","as"), "part":("claims","root","title","needs","as"),
 	"borrow":("claims",), "pins":(), "receive":("link",),
-	"sources":("claims",), "pack":("claims",), "share":("claims","repository","branch"),
+	"sources":("claims",), "pack":("claims","owners"), "share":("claims","repository","branch","owners"),
 	"stage":("claims","base","repository","branch","owners"), "publish":("claims","base","repository","branch","owners")
 }
 FILES = {"register","receive","trace"}
@@ -45,8 +46,8 @@ def validate(Request, Source, Output, Confirm):
 		if(K=="owners"):
 			ensure(isinstance(Value,dict) and len(Value)<=768 and all(
 				re.fullmatch(r"(?:sym|topic|ref)-[\w.-]{1,72}",Name) and isinstance(Ids,list)
-				and 0<len(Ids)<=256 and all(isinstance(I,str) for I in Ids) and len(Ids)==len(set(Ids))
-				for Name,Ids in Value.items()),"每条附录须至少关联一篇稿件")
+				and len(Ids)<=256 and all(isinstance(I,str) for I in Ids) and len(Ids)==len(set(Ids))
+				for Name,Ids in Value.items()),"请核对附录标识和关联稿件")
 		elif(K in ("claims","needs")):
 			ensure(isinstance(Value,list) and len(Value)<=256 and all(isinstance(S,str)
 				and re.fullmatch(r"[\w.-]{1,72}",S) for S in Value) and len(set(Value))==len(Value),"命题列表无效或重复")
@@ -109,7 +110,7 @@ def intake(View, Op, Request, Source, Confirm):
 				Request.get("needs",[]),Request.get("as"))
 		else:
 			Records,Blobs = exchange.registration(View,Source,Keys[0],Request.get("as"))
-		Writes,Old,Added = exchange.proposal(View,Records,Blobs)
+		Writes,Old,Added = exchange.proposal(View,Records,Blobs,Sender=Origin.get("repository",""))
 	Preview = exchange.preview(View,Op,Records,Writes,Added,Origin)
 	if(not Writes):
 		return dict(Preview,status="unchanged")
@@ -138,7 +139,7 @@ def outbound(View, Op, Request, Output, Confirm, Connection):
 		Result = release.stage(View,Keys,Repo,Request["branch"],Output,Confirm,Account,Request.get("owners"))
 		Status = "blocked" if not Result["checks"]["ok"] else "published" if "pull" in Result else "staged" if Output else "preview"
 		return dict(Result,status=Status)
-	Group = materials.Collection(View,Keys)
+	Group = materials.Collection(View,Keys,Owners=Request.get("owners"))
 	Raw,Manifest = exchange.pack(Group)
 	Result = dict(Group.describe(),status="preview",repository=Group.repository,commit=Group.commit,
 		versions=Manifest["pins"],bytes=len(Raw))
@@ -214,6 +215,8 @@ def execute(Root, Request, *, Source=None, Output=None, Confirm=None, Cache=None
 		return dict(schema=SCHEMA,operation=Op,status="ok") | Result
 	except exchange.RouteDifference as Error:
 		return dict(schema=SCHEMA,operation=Op,status="blocked",error=str(Error),routeDifference=Error.comparison)
+	except flow_catalogue.AppendixDifference as Error:
+		return dict(schema=SCHEMA,operation=Op,status="blocked",error=str(Error),appendixDifference=Error.comparison)
 	except subprocess.TimeoutExpired:
 		Message = "Git 或 GitHub 未在限时内返回。若正在提交，请先核对远端分支，再按原预览重试。"
 	except (KeyError,TypeError,AttributeError,IndexError,RecursionError,StopIteration) as Error:

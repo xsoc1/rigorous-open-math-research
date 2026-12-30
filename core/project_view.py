@@ -3,6 +3,7 @@
 import re
 
 import claims
+import manuscript_checks
 import library
 import math_harness as harness
 import project_modules as modules
@@ -60,8 +61,6 @@ def research(Root, Data, Full, Cache=None):
 
 def introduction(Root, Files, Rows, Warnings):
 	"""Only explicitly authored sections; never guess a goal from the first result."""
-	Headings = {"研究目标":"goal","研究目的":"goal","research goal":"goal","goal":"goal",
-		"数学背景":"background","研究背景":"background","background":"background","mathematical background":"background"}
 	for Name in ("state/overview.md","README.md"):
 		if(Name not in Files):
 			continue
@@ -70,15 +69,10 @@ def introduction(Root, Files, Rows, Warnings):
 		except (OSError,ValueError) as Error:
 			Warnings.append("总览读取失败: "+str(Error))
 			continue
-		Sections = re.split(r"(?m)^#{1,2}[ \t]+([^\r\n]+)\r?$",Body)
-		Text = {}
-		for Title, Content in zip(Sections[1::2],Sections[2::2]):
-			Key = Headings.get(Title.strip().casefold())
-			if(Key and Content.strip()):
-				Text.setdefault(Key,Content.strip())
+		Preamble,Text = manuscript_checks.overview(Body)
 		if("goal" in Text):
 			# Reader selection belongs to the overview, not to a theorem or its seal.
-			Focus = re.search(r"(?m)^<!-- focus: ([\w.-]{1,72}) -->\s*$", Sections[0])
+			Focus = re.search(r"(?m)^<!-- focus: ([\w.-]{1,72}) -->\s*$", Preamble)
 			if(Focus and any(R["id"]==Focus[1] and R["kind"] not in ("handoff","withdrawn") for R in Rows)):
 				Text["focus"] = Focus[1]
 			return dict(path=Name,**Text)

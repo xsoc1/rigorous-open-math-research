@@ -6,6 +6,7 @@ import re
 from urllib.parse import urlsplit
 
 import public_delivery
+import manuscript_checks
 import project_modules as modules
 import reading_materials as reading
 from reading_materials import local, require_text
@@ -163,7 +164,7 @@ def chapters(Text):
 
 def chapter_inputs(Body, Rows, Topics):
 	"""Text, proof premises and topic members watched by this chapter."""
-	Todo = LINK.findall(Body)
+	Todo = LINK.findall(manuscript_checks.prose(Body))
 	Seen = set()
 	while(Todo):
 		Kind,Key = Todo.pop()
@@ -261,8 +262,8 @@ def survey(Root, Data, Rows, Sync=None, Writes=None, Impact=None, Blocks=None, B
 					Files[Path] = [Info.st_size,str(Info.st_mtime_ns)]
 		# Map inputs already watch the referenced statements. Exporting a legacy
 		# route with its transport pins must not invalidate a reviewed chapter.
-		if(Kind=="claim" and "route_context" in Item):
-			Item = {K:V for K,V in Item.items() if K!="route_context"}
+		if(Kind=="claim" and ("route_context" in Item or "route_pages" in Item)):
+			Item = {K:V for K,V in Item.items() if K not in ("route_context","route_pages","route_local")}
 		Watch[Name] = dict(item=Item,files=Files,corrections=Corrections[Key] if Kind=="claim" else [])
 
 	Result = []
@@ -333,7 +334,8 @@ def survey(Root, Data, Rows, Sync=None, Writes=None, Impact=None, Blocks=None, B
 		if(Impact is not None):
 			Page = Split[Title].removesuffix(".sync.json")+".md" if Title in Split else PAPER
 			Impact[Title] = (Page,Seen | {"claim-"+K for K in Watched})
-		Result.append(dict(title=Title,text=Body,issues=Problems))
+		Result.append(dict(title=Title,text=Body,issues=Problems,
+			path=Split[Title].removesuffix(".sync.json")+".md" if Title in Split else PAPER))
 	if(Sync and set(Sync)-Split.keys()):
 		Used = {K for Section in Base.values() if isinstance(Section,dict)
 			and isinstance(Section.get("inputs"),dict) for K in Section["inputs"]}

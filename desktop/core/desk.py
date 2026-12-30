@@ -68,8 +68,8 @@ def handle(Request, Cache):
 		Reply = flow.execute(Root,Body,Cache=Cache,Confirm=Request.get("confirm"),Connection=Config,
 			Source=Path(Request["source"]) if Request.get("source") else None,
 			Output=Path(Request["output"]) if Request.get("output") else None)
-		if(Reply.get("routeDifference")):
-			# The native error channel carries text only. Keep both statements for comparison.
+		if(Reply.get("routeDifference") or Reply.get("appendixDifference")):
+			# The native error channel carries text only. Preserve the comparison fields.
 			Reply["notice"] = Reply.pop("error")
 		return Reply
 	if(Op=="route-origin"):

@@ -313,7 +313,7 @@ def stage(Root, Info, Index, Files, Name, Author):
 		check(inspect_project(Root,Goal["id"])[0]==Info,"前提或成果编号已变化")
 		Target = reading.local(Root,Prefix+"claim.json" if modules.enabled(Root) else "state/claims.json")
 		Old = state.read_optional(Target)
-		results.bind(Row,Index)
+		results.bind(Row,Index,Root)
 		if(modules.enabled(Root)):
 			check(Old is None and modules.CLAIM.fullmatch(Prefix+"claim.json"),"成果目录已存在或编号无效")
 			Body = Row

@@ -107,13 +107,19 @@ def history_issues(Old, New, Required, Paths):
 		if(not Current):
 			continue
 		Retired = Current["kind"]=="withdrawn"
-		if(not Retired and Original.get("binding") and "route" in Original and "route_context" not in Original and "route" in Current):
+		if(not Retired and Original.get("binding") and "route" in Original):
 			import research_routes as routes
-			for Target,Role in routes.references(Original).items():
-				if(Target in routes.references(Current) and routes.endpoint_version(Old[Target])!=routes.endpoint_version(New[Target])):
-					yield Key,f"原路线{Role} {Target} 的陈述或前提已变化，先保留旧版并另立新条目"
+			if(routes.references(Original)!=routes.references(Current)):
+				yield Key,"原路线所指的目标、条件或实例改变，请保留旧版并另立新条目"
+			elif("route_context" not in Original):
+				for Target,Role in routes.references(Original).items():
+					if(routes.endpoint_version(Old[Target],Old)!=routes.endpoint_version(New[Target],New)):
+						yield Key,f"原路线{Role} {Target} 的陈述或前提已变化，先保留旧版并另立新条目"
 		if(not Retired and "route_context" in Original and Original["route_context"]!=Current.get("route_context")):
 			yield Key,"请保留原路线所指版本，适用范围改变时请另立修订版"
+		if(not Retired and "route_pages" in Original and (Original["route_pages"]!=Current.get("route_pages")
+			or Original.get("route_local")!=Current.get("route_local"))):
+			yield Key,"请保留路线所引的原题面，修订后另立条目"
 		if(not Original.get("binding") and not Retired):
 			continue
 		Compare = dict(Current,kind=Original["kind"]) if Retired else Current

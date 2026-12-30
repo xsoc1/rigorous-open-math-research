@@ -49,7 +49,7 @@ def batch(View, Roots, Repo="", Detailed=False):
 	ensure(Include,"这些版本已在主线中")
 	if(View.base):
 		check_refutations(View,Include)
-	Survey = flow_survey.select(View,Include)
+	Survey = flow_survey.select(View,Include,Portable=not View.base)
 	Problems = flow_survey.blockers(Survey)
 	Entry = dict(roots=Roots,state="candidate" if View.base else "portable",
 		claims=Include,required=sorted(set(All)-set(Include)),details={},
@@ -57,9 +57,13 @@ def batch(View, Roots, Repo="", Detailed=False):
 		external=[K for K in All if paper_axioms(View.rows[K])])
 	if(Survey):
 		Entry["survey"] = Survey
-		Entry["appendix"] = flow_survey.appendix_plan(View,Include,Survey)
+	if(Appendix:=flow_survey.appendix_plan(View,Include,Survey,Portable=not View.base)):
+		Entry["appendix"] = Appendix
 	if(View.base):
-		Refs = reference_issues(View,Include,Survey,Entry.get("appendix",[]))
+		Advice = []
+		Refs = reference_issues(View,Include,Survey,Entry.get("appendix",[]),Advice)
+		if(Advice):
+			Entry["advice"] = Advice
 		if(Refs):
 			Entry.update(state="references",references=Refs,reason=Refs[0]["reason"])
 	if(Problems):

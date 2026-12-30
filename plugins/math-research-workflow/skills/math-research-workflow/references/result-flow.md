@@ -30,11 +30,13 @@ mathdesk flow stage --project P --base origin/main --claim Left --claim Right --
 
 `references` 列出未能带入的引用。`sync` 先核对本地和主线的差异，`joint` 可按 `include` 与另一篇一同交付，`context` 需要同版路线目标、条件或实例。`path` 和 `line` 指向使用处。一条阅读链接不会自动变成证明前提。`ready` 统计候选方案，不是独立论文数；正式预检仍会检查隔离候选。
 
-`appendix` 列出随综述带入的定义和关联。优先使用作者指定的文献范围；多篇共用的记号可以有多个 `owners`。如需调整，在交付面板勾选，或按计划中给出的键向 `flow --input -` 传入下面这样的请求。只允许在相应的 `options` 中选择。生成分支时复用同一请求及该次预览的确认值。
+`appendix` 列出随稿带入的文献、专题与记号。单篇包、合稿均按作者指定的范围和原件引用解析，记号可有多个 `owners`。`known` 是已有归属，`optional` 表示可以不新增，`required` 是原稿直接引用。可在面板勾选，或按 `options` 向 `flow --input -` 提交选择。`stage`、`publish`、`pack` 和 `share` 均识别 `owners`。确认时复用原预览的请求和确认值。
 
 ~~~json
 {"schema":"mathdesk/flow-v1","operation":"stage","base":"origin/main","branch":"codex/pair","claims":["Left","Right"],"owners":{"sym-radius":["Right"]}}
 ~~~
+
+**问题正文也要一致。** 对路线引用的问题，`pageStatus: pinned` 表示已记录题面版本；`registration` 表示只有登记陈述可向原作者追溯。独立题面按登记原件核对；共享 Markdown 中的 `L3-L12` 指明行区间，`L3` 指向标题时包含该节及其子节。旧包接收后保持本地题面基准。原文冲突见 `routeDifference`，同名附录冲突见 `appendixDifference`；先解决差异再重新预览。
 
 ## 从封装到接收
 

@@ -15,10 +15,12 @@ import project_modules as modules
 import public_delivery as delivery
 import reading_materials as reading
 import research_notes as notes
+import research_routes as routes
 import research_state as state
 import result_record as results
 import review_evidence as evidence
 import verification_note
+import manuscript_checks
 
 CLAIMS = "state/claims.json"
 MATERIALS = "state/materials.json"
@@ -81,34 +83,26 @@ def location(Row):
 	return F.get("path",""),F.get("locator","")
 
 
-def document_links(Text, Name):
+def document_links(Text, Name, Advice=None):
 	"""Yield source line, original destination and project-relative file or reading key."""
 	from posixpath import normpath, dirname, join
 	from urllib.parse import unquote, urlsplit
-	Fence = ""
-	for I,Line in enumerate(Text.splitlines(),1):
-		if(Line.startswith(("~~~","```"))):
-			if(not Fence or Fence==Line[:3]):
-				Fence = "" if Fence else Line[:3]
-		if(Fence):
+	for I,Dest in manuscript_checks.destinations(Text,Advice):
+		Anchor = notes.LINK.fullmatch("]("+Dest+")")
+		if(Anchor):
+			yield I,Dest,Anchor.groups()
 			continue
-		for M in re.finditer(r"\]\((?:<([^<>\n]+)>|([^()\s]+))\)",re.sub(r"`[^`]*`","",Line)):
-			Dest = M[1] or M[2]
-			Anchor = notes.LINK.fullmatch(M[0])
-			if(Anchor):
-				yield I,Dest,Anchor.groups()
+		try:
+			Url = urlsplit(Dest)
+			if(not Url.path or Url.scheme or Url.netloc or Url.path.startswith("/")):
 				continue
-			try:
-				Url = urlsplit(Dest)
-				if(not Url.path or Url.scheme or Url.netloc or Url.path.startswith("/")):
-					continue
-				Target = normpath(join(dirname(Name),unquote(Url.path)))
-			except ValueError:
-				Target = None
-			yield I,Dest,Target
+			Target = normpath(join(dirname(Name),unquote(Url.path)))
+		except ValueError:
+			Target = None
+		yield I,Dest,Target
 
 
-def local_links(Root, Names, Identifiers):
+def local_links(Root, Names, Identifiers, Advice=None):
 	for Name in sorted(Names):
 		if(not Name.endswith(".md") or Name.startswith((".github/","research/work/"))):
 			continue
@@ -118,7 +112,8 @@ def local_links(Root, Names, Identifiers):
 		if(P.stat().st_size>8_000_000):
 			yield Name,"L1","文件超过 8 MB，无法核对引用"
 			continue
-		for I,Dest,Ref in document_links(P.read_text(encoding="utf-8-sig"),Name):
+		Warnings = []
+		for I,Dest,Ref in document_links(P.read_text(encoding="utf-8-sig"),Name,Warnings):
 			if(isinstance(Ref,tuple)):
 				if(Ref[1] in Identifiers[Ref[0]]):
 					continue
@@ -129,6 +124,8 @@ def local_links(Root, Names, Identifiers):
 				except (ValueError,OSError):
 					pass
 			yield Name,"L"+str(I),Dest
+		if(Advice is not None):
+			Advice.extend((Name,N,Msg) for N,Msg in Warnings)
 
 
 def claim_path(Root, Key):
@@ -141,6 +138,47 @@ def changed_paths(Root, Rev):
 	Paths = set(filter(None,Names.decode().split("\0")))
 	Paths.update(delivery.git_paths(Root,"ls-files","--others","--exclude-standard","-z"))
 	return Paths
+
+
+def original_pages(Root, Names, Base, Tree=None):
+	if(Tree is None):
+		Tree = {}
+		for Name in Names:
+			reading.local(Root,Name)
+		for Line in git(Root,"--literal-pathspecs","ls-tree","-z",Base,"--",*Names).split(b"\0"):
+			if(Line):
+				Meta,Name = Line.split(b"\t",1)
+				Tree[Name.decode()] = Meta.decode().split()
+	return read_blobs(Root,Tree,[N for N in Names if N in Tree])
+
+
+def question_changes(Root, Rows, Old, Base, *, Paths=None, Tree=None, Keys=None):
+	"""Also protect pre-0.9.14 routes when a PR edits just the question file."""
+	Used = {}
+	for K,R in Rows.items():
+		if(Keys is not None and K not in Keys):
+			continue
+		for Target,Role in routes.page_references(R).items():
+			Files = routes.question_files(Old.get(Target,{}))
+			if(Files and (Paths is None or any(F["path"] in Paths for F in Files))):
+				Used.setdefault(Target,[]).append((K,Role))
+	if(not Used):
+		return
+	Names = sorted({F["path"] for K in Used for F in routes.question_files(Old[K])})
+	Blobs = original_pages(Root,Names,Base,Tree)
+	for Target,Users in Used.items():
+		Files = [F for F in routes.question_files(Old[Target]) if F["path"] in Blobs]
+		if(not Files):
+			continue
+		Original = dict(Old[Target],files=Files)
+		Local = dict(Rows[Target],files=[F for F in routes.question_files(Rows[Target]) if F["path"] in Blobs])
+		try:
+			if(routes.page_version(Root,Original,Blobs=Blobs)==routes.page_version(Root,Local)):
+				continue
+		except (OSError,ValueError):
+			pass
+		for K,Role in Users:
+			yield K,f"{K} · 路线{Role} {Target} 的题面原文与主线不同，请保留原件或另立修订版"
 
 
 def check(Root, Base=None):
@@ -229,13 +267,21 @@ def inspect(Root, Base):
 			if(reading.local(Root,N).is_file()):
 				note("files","目标清单未登记，请核对后绑定为核验材料或保留在本机",Name=N)
 		Identifiers = dict(claim=Keys,ref=Data["sources"],topic=Data["topics"],sym=Data["symbols"])
-		for N,Loc,Link in local_links(Root,Paths,Identifiers):
+		Advice = []
+		for N,Loc,Link in local_links(Root,Paths,Identifiers,Advice):
 			note("links","引用失效: "+Link,Name=N,Loc=Loc)
+		for N,Line,Message in Advice:
+			note("links",Message,Name=N,Loc="L"+str(Line),Warn=True)
 		Misplaced = {}
 		Required,Invalid = delta.submissions(Old,Rows,Paths,Snapshot=not Base,RelationIssues=Misplaced)
 		for K,Reason in delta.history_issues(Old,Rows,Required,Paths):
 			note("impact",Reason,Rows.get(K) or Old[K])
+		if(Base):
+			for K,Reason in question_changes(Root,Rows,Old,Rev,Paths=Paths):
+				note("impact",Reason,Rows[K])
 		for K,R in Rows.items():
+			if(Issue:=routes.page_issue(Root,R,Rows)):
+				note("links",Issue,R)
 			if(R.get("route_issue")):
 				note("links",R["route_issue"],R,Warn=bool(Base and K not in Touched and Old.get(K,{}).get("route_issue")==R["route_issue"]))
 			if(K in Invalid):

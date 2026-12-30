@@ -1,5 +1,9 @@
 # Release history
 
+## 2.44.0 · MathDesk 0.9.14 (2026-12-30)
+
+Share page-aware route checks and appendix ownership across the CLI, desktop and GitHub reader. Preserve draft revisions and prepare results in Markdown.
+
 ## 2.43.0 · MathDesk 0.9.13 (2026-12-30)
 
 Bind route context independently of proof premises. Preflight linked files, choose appendix owners, generate a question link or an author note, and show source paths. Existing notes and proof versions remain readable.

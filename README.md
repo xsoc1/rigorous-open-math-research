@@ -2,7 +2,7 @@
 
 [English](README_EN.md) | [使用与迁移](docs/v2.0-guide.md) | [实施与验证](docs/v2.0-implementation-status.md)
 
-**[下载 MathDesk 0.9.13 · Windows x64 单文件版](https://github.com/xsoc1/rigorous-open-math-research/releases/download/mathdesk-v0.9.13/MathDesk.exe)** · [纯命令行版](https://github.com/xsoc1/rigorous-open-math-research/releases/download/mathdesk-v0.9.13/MathDesk-CLI.zip) · [版本说明](https://github.com/xsoc1/rigorous-open-math-research/releases/tag/mathdesk-v0.9.13) · 仅供个人研究学习使用.
+**[下载 MathDesk 0.9.14 · Windows x64 单文件版](https://github.com/xsoc1/rigorous-open-math-research/releases/download/mathdesk-v0.9.14/MathDesk.exe)** · [纯命令行版](https://github.com/xsoc1/rigorous-open-math-research/releases/download/mathdesk-v0.9.14/MathDesk-CLI.zip) · [版本说明](https://github.com/xsoc1/rigorous-open-math-research/releases/tag/mathdesk-v0.9.14) · 仅供个人研究学习使用.
 
 研究者在工作台上读证明、判断路线和协作. 助手通过同一套内核建仓、调研、记录进展和核验. 关闭窗口或完全退出后, 助手仍能工作; Git 仓库保留可独立读取的原件.
 
@@ -17,7 +17,7 @@
 - **读一篇证明**: 双击 `MathDesk.exe`, 试读“环图的谱隙”, 或点“打开文件夹”选择已有项目. 从 0.8.5 或更早版本迁移, 须先退出托盘并替换一次 EXE. 此后可从左上角“检查更新 → 更新并重启”, 原工作区继续使用. [快速开始](desktop/README.md#开始阅读)
 - **还缺哪一步**: 点“研究地图 → 追踪主问题”, 切换不同问题, 悬停一条路线查看它需要的条件. 用“反例对照”核对原断言与反例. [把一条归约交给合作者](plugins/math-research-workflow/skills/math-research-workflow/references/topic-pr.md#可核验的拆题)
 - **只贡献思路**：在[路线提案](desktop/README.md#路线提案与证明组装)写清目标、思路、条件和检验点。合作者可以接着证明。
-- **提交一篇成果**：用 `mathdesk result . --template ID --question Q1` 生成一条关联问题的记录；不指定问题时可省去 `--question Q1`。把 `verification.md` 放在 `proof.md` 旁，写三项：**核验状态、核验范围、Lean 编译**。例如“作者自查，未外部复核”“已检查边界情形”“无源码”。[登记示例](plugins/math-research-workflow/skills/math-research-workflow/references/topic-pr.md#记录这次核验)。
+- **提交一篇成果**：把证明写入 `proof.md`，用 [Markdown 登记表](plugins/math-research-workflow/skills/math-research-workflow/references/result-record.md#markdown)填写陈述和核验范围。工作台可先“检查并保留草稿”，改好后再登记。`verification.md` 写明核验状态、核验范围和 Lean 编译情况。
 - **没有 Lean 也能提交**。有 Lean 时只附 `.lean` 源码，写明编译与否。未编译、部分通过、编译失败均可如实登记。工作台按作者说明接收，不检查全文覆盖。
 - **查看与复审**：在[交付核对](desktop/README.md#按整稿交付)或 PR 查看这版的核验说明。在“审阅与讨论”按需复审所选命题。记录不会因时间失效；改稿后旧记录仍指向当时的版本。
 - **复用资料**：从“资产检索 → 命题与复用”查看每份源码来自本篇、直接前提还是间接前提，沿路径回到引用它的命题。本篇无源码时也可导出前提的 Lean 源码。用[同版 CLI](plugins/math-research-workflow/skills/math-research-workflow/references/result-flow.md)也可在项目间传递原件。
@@ -26,7 +26,7 @@
 
 **两篇推论共用一节综述时**，在[交付批次](desktop/README.md#按整稿交付)选择合稿，核对每个记号随哪些文章提交。引用的主线文件有变动时，可先定位到引用者和行号。批次列出共同前提，已包含的单篇不再重复列为待办。原件不变时，文献或记号改存位置不需要另发修订版。同一节双方都改过，先看差异再合稿。本机笔记关联仍可查阅，不会随成果包发出。只想试编一份 Lean 源码时，用 [develop check](plugins/lean-verify/skills/lean-verify/references/v2-development.md#quick-compiler-feedback)。
 
-**接收一条路线**：目标、条件和实例按原陈述核对。同编号但量词不同，先比较版本；缺少新条件时，先同步问题原文。开放条件不会被登记成已证前提。
+**接收一条路线**：同一编号下，题面若把“任意正整数”改成“一阶”，适用范围就变了。打开“接收成果”对照两版原文，先同步正确版本。旧包只附陈述时会标明核对范围。路线中的待证条件不会成为证明前提。
 
 ## 从一个问题开始
 

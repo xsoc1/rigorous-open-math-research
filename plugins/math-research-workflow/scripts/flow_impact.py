@@ -180,6 +180,17 @@ def compare_pins(View, Upstream, Repository, *, CheckLocal=True):
 		Scope = View.route_changes.get(K) or Upstream.route_changes.get(K)
 		if(New and not Scope):
 			Scope = New.get("route_issue") or routes.difference(K,View.rows,Upstream.rows)
+			if(not Scope):
+				Here = routes.page_versions(View.root,R,View.raw)
+				There = routes.page_versions(Upstream.root,New,Upstream.rows)
+				for Link in Pin.get("context",[]):
+					if(Link["type"]=="question"):
+						Target = Link["id"]
+						if(Target not in Upstream.raw or records.signature(Upstream.raw[Target])!=Link["version"]
+							or "page" in Link and Link["page"]!=There.get(Target)):
+							Scope = K+" · 来源问题已改变："+Target
+				if(any(There.get(Q)!=V for Q,V in Here.items())):
+					Scope = K+" · 来源与本地的路线题面原文不同，请核对所引范围"
 		if(CheckLocal and not Scope):
 			Scope = View.rows[K].get("route_issue")
 		if(Scope):

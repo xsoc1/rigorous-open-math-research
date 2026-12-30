@@ -1,5 +1,9 @@
 # Release history
 
+## 2.44.0 · MathDesk 0.9.14 (2026-12-30)
+
+Paired with the new draft and source registration form. Compiler checks and existing evidence retain their original scope.
+
 ## 2.43.0 · MathDesk 0.9.13 (2026-12-30)
 
 Paired with the workflow that explains source provenance. The verifier and the evidence standard are unchanged.

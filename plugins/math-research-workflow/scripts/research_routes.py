@@ -1,5 +1,8 @@
 """Editorial routes point at statements. They never add premises or close goals."""
 from graphlib import CycleError, TopologicalSorter
+import re
+
+import research_state as state
 
 
 def references(Row):
@@ -14,17 +17,118 @@ def references(Row):
 	return Refs
 
 
+def question_files(Row):
+	"""A question can have a reading page without having a proof binding."""
+	if(Row.get("kind") not in ("question","open")):
+		return []
+	Notes = [F for F in Row.get("files",[]) if F["role"]=="note"]
+	return [F for F in Notes if F["path"].split("/")[-1]=="question.md"] or Notes
+
+
+def page_references(Row):
+	"""A retained question link has a reading version, not a proof edge or a route."""
+	Questions = {L["id"]:"所属问题" for L in Row.get("links",[]) if L.get("type")=="question"}
+	return {**Questions,**references(Row)}
+
+
+def page_text(File, Raw):
+	"""For a shared manuscript, Lx points to its section; Lx-Ly is an exact range."""
+	if(not File["path"].lower().endswith((".md",".txt",".tex",".markdown",".texpart"))):
+		return None
+	try:
+		Text = Raw.decode("utf-8-sig").replace("\r\n","\n")
+	except UnicodeDecodeError:
+		return None
+	Place = File.get("locator","")
+	if(not Place and File["path"]=="state/overview.md"):
+		import manuscript_checks
+		_,Sections = manuscript_checks.overview(Text)
+		if("goal" in Sections):
+			return Sections["goal"]
+	Span = re.fullmatch(r"L([1-9]\d*)(?:[-–]L?([1-9]\d*))?",Place)
+	if(Span):
+		Lines = Text.splitlines(keepends=True)
+		Start = int(Span[1])-1
+		End = int(Span[2]) if Span[2] else len(Lines)
+		if(not 0<=Start<End<=len(Lines)):
+			raise ValueError("题面行号超出原文："+File["path"]+" · "+Place)
+		if(not Span[2] and File["path"].lower().endswith((".md",".markdown"))):
+			Heading = re.match(r"^ {0,3}(#{1,6})\s",Lines[Start])
+			Depth = len(Heading[1]) if Heading else 6
+			Next = re.compile(r"^ {0,3}#{1,"+str(Depth)+r"}\s")
+			End = next((N for N in range(Start+1,End) if Next.match(Lines[N])),End)
+		Text = "".join(Lines[Start:End])
+	if(not Text.strip()):
+		raise ValueError("题面为空："+File["path"])
+	return Text
+
+
+def page_version(Root, Row, *, Blobs=None):
+	"""Bind the local question bytes, never export the reading page itself."""
+	from reading_materials import local
+	Parts = []
+	for F in question_files(Row):
+		Name = F["path"]
+		if(Blobs is not None):
+			Raw = Blobs[Name]
+		else:
+			Pathname = local(Root,Name)
+			if(not Pathname.is_file() or not 0<Pathname.stat().st_size<=8_000_000):
+				raise ValueError("题面缺失或超过 8 MB："+Name)
+			Raw = Pathname.read_bytes()
+		Body = page_text(F,Raw)
+		Digest = state.digest(Raw) if Body is None or F.get("sha256") else None
+		if(F.get("sha256") and Digest!=F["sha256"]):
+			raise ValueError("已绑定的题面原件有变化："+Name)
+		Parts.append([Name,F.get("locator",""),Body if Body is not None else dict(binary=Digest)])
+	# A reading link can point to a question without a formal proof binding.
+	# Changing just its registered statement must also invalidate the page pin.
+	return state.digest(state.json_bytes([endpoint_version(Row),Parts])) if Parts else None
+
+
+def page_versions(Root, Row, Index):
+	return {K:V for K in page_references(Row) if (V:=page_version(Root,Index[K]))}
+
+
+def freeze(Root, Row, Index):
+	"""Add page versions outside the legacy statement pin and proof signature."""
+	if("route" in Row):
+		check_pins(Row,Index)
+		Row["route_context"] = pins(Row,Index)
+	if(Root is not None):
+		Pages = page_versions(Root,Row,Index)
+		if("route_pages" in Row and Row["route_pages"]!=Pages):
+			raise ValueError(Row["id"]+" · 路线题面原文已变化，请核对对应问题")
+		if(Pages and "route_pages" not in Row):
+			Row["route_pages"] = Pages
+			if(Row.get("borrowed")):
+				Row["route_local"] = True
+
+
+def page_issue(Root, Row, Index):
+	if("route_pages" not in Row):
+		return ""
+	try:
+		for K,Role in page_references(Row).items():
+			if(K not in Index or Row["route_pages"].get(K)!=page_version(Root,Index[K])):
+				return f"{Row['id']} · 路线{Role} {K} 的题面原文已变化，请核对原文和登记陈述"
+	except (OSError,ValueError) as Error:
+		return f"{Row['id']} · 路线{Role} {K} 的题面无法核对：{Error}"
+	return ""
+
+
 def endpoint_version(Row, Index=None):
 	import result_record as results
-	import research_state as state
 	Content = results.signature(Row)
+	if(Row.get("binding") and Row["binding"].get("content")!=Content):
+		raise ValueError(Row["id"]+" · 路线条目的陈述与原绑定版本不同")
 	Parents = Row.get("binding",{}).get("parents",{})
-	if(Index is not None and Row.get("needs")):
+	if(Index is not None and (Row.get("needs") or Parents)):
 		# A stated prerequisite is not necessarily a bound proof. Compare its
 		# actual meaning too; a missing binding does not imply an empty list.
-		if(any(K not in Index for K in Row["needs"])):
+		if(any(K not in Index for K in Row.get("needs",[]))):
 			raise ValueError(Row["id"]+" · 请先补齐路线条目所引的原件")
-		Current = {K:results.signature(Index[K]) for K in Row["needs"]}
+		Current = {K:results.signature(Index[K]) for K in Row.get("needs",[])}
 		if(Row.get("binding") and Current!=Parents):
 			raise ValueError(Row["id"]+" · 路线条目的直接前提已变化")
 		Parents = Current
@@ -344,7 +448,7 @@ def connect(Root, Update, Materials=None):
 			if(not any(R["id"]==Key and "route" in R for R in Checked)):
 				raise ValueError("cannot attach a route to a withdrawn goal")
 			if(Changed and Field=="route"):
-				Raw["route_context"] = pins(Raw,ById)
+				freeze(Root,Raw,ById)
 		Target = reading.local(Root,Name)
 		Report = dict(mapped=Key,map_changed=Changed)
 		if(Materials):

@@ -17,7 +17,7 @@ Windows 也可从解压目录使用 `mathdesk.cmd` (需 Python 启动器); 在 L
 - 用 `mathdesk intake --project P --query "关键词"` 读取同一份前沿资料, 核查原文后再引用. 只有获准联网时才用 `--refresh`. 用 `mathdesk snapshot --project P --survey --reviews` 查阅工作台使用的命题、路线和核验信息, `catalogue --project P` 查看完整目录.
 - `mathdesk record --project P --input handoff.json` 记录有意义的进展. 用 `mathdesk delivery --project P --claim ID` 查缺口. `mathdesk result P --evidence ID` 查看依据及范围. 当 `localSources.problems` 非空时, 取回同版源码再复用; `recorded` 只说明原来核过哪一版. 组装候选和作者核验不授予证明等级.
 - 已准备依赖时，用 `mathdesk develop --project P --output LOGS --direct check --file Proof.lean` 试编。输出目录在项目外；不生成保存回执或核验等级。
-- 提交证明时附 [verification.md](plugins/math-research-workflow/skills/math-research-workflow/references/result-record.md#verification-note)，写核验状态、范围和 Lean 编译情况。有 Lean 只提交 `.lean` 源码。先用 `mathdesk result P --template ID` 取单条记录，关联已有问题可加 `--question Q1`。填好后用 `mathdesk result P --bind ID --input FILE`。也可从标准输入读 `--input -`。已在项目清单中写好未绑定记录时，用 `--bind ID` 即可。作者登记即可提交，复审按需进行。
+- 写完 `proof.md` 后，用 `mathdesk result P --template ID --markdown` 生成[登记表](plugins/math-research-workflow/skills/math-research-workflow/references/result-record.md#markdown)。`--draft ID --input FILE` 预检并保存本地稿；`--bind ID --input FILE` 才登记。两者都接受原 JSON 或 `--input -`。直接填写过的清单仍可用 `--bind ID`。核验说明写状态、范围和 Lean 编译结果；有 Lean 只交源码，复审按需进行。
 
 [完整命令与数据格式](plugins/math-research-workflow/skills/math-research-workflow/references/harness.md) · [独审与封装](plugins/lean-verify/skills/lean-verify/references/v2-submission.md) · [工作流入口](agent/mathdesk/skills/mathdesk/SKILL.md)
 

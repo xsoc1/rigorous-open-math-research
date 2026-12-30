@@ -39,14 +39,9 @@ def require_kind(Row, *, Historical=False, Previous=None):
 		raise ValueError(f"{Row['id']} · kind={Kind!r}：带证明的成果请用 result、lemma、counterexample 或 method")
 
 
-@contextmanager
-def author_note(Root, Row, Fields):
-	"""Only an explicit author request creates a new adjacent note. Never replace a manuscript."""
-	if(Fields is None):
-		yield
-		return
+def compose(Root, Row, Fields):
+	"""Validate the proposed note without writing it or replacing a manuscript."""
 	from reading_materials import reader_path
-	import research_state as state
 	if(not isinstance(Fields,dict) or Fields.keys()-{"status","scope","build","details"} or
 		not all(isinstance(Fields.get(K),str) and Fields[K].strip() and len(Fields[K].splitlines())==1 for K in ("status","scope","build"))
 		or not isinstance(Fields.get("details",""),str)):
@@ -73,7 +68,17 @@ def author_note(Root, Row, Fields):
 	elif(len(Notes)!=1 or Notes[0]["path"]!=Name):
 		raise ValueError("请只在 proof.md 旁新建 verification.md")
 	read(Files,lambda F: Raw)
-	next(F for F in Files if identifies(F)).setdefault("sha256",state.digest(Raw))
+	return Path,Raw
+
+
+@contextmanager
+def author_note(Root, Row, Fields):
+	if(Fields is None):
+		yield
+		return
+	import research_state as state
+	Path,Raw = compose(Root,Row,Fields)
+	next(F for F in Row["files"] if identifies(F)).setdefault("sha256",state.digest(Raw))
 	with state.registration([(Path,Raw,None)]):
 		yield
 
@@ -173,8 +178,10 @@ def read(Files, Read):
 	Missing = [K for K,V in REQUIRED.items() if V not in Fields]
 	if(Missing):
 		raise ValueError("核验说明缺少："+"、".join(Missing))
-	BuildLabel = re.split(r"[;,，；：（(。]",Fields["compile"],maxsplit=1)[0].strip().casefold()
-	Build = next((K for K,V in BUILDS.items() if BuildLabel in V),None)
+	Labels = [S.strip().rstrip(".!?！？").casefold() for S in re.split(r"[;,，；：:（）()。、/]",Fields["compile"])]
+	Build = next((K for K,V in BUILDS.items() if Labels[0] in V),None)
+	if(Build and any(K!=Build and any(S in V for S in Labels[1:]) for K,V in BUILDS.items())):
+		raise ValueError("核验说明出现多个编译状态，请只写本版结果；过程和环境请另起一段。")
 	if(not Build):
 		raise ValueError("Lean 编译请写：无源码、未编译、已编译、编译通过、部分通过或编译失败。只选一项，环境与说明另起一段。")
 	if(any(F["path"].casefold().endswith(".lean") and F["role"]!="lean" for F in Files)):

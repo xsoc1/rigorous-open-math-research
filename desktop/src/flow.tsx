@@ -66,10 +66,11 @@ export function ChapterEdits({api,items,open}:{api:Actions,items:ChapterEdit[],o
 
 type RecordInfo={verification?:Verification,id:string,title:string,text:string,needs:string[],previous:string[],refutes?:string[],edits:{line?:number,original?:string,revised?:string,before?:string,after?:string}[],reports:number,axioms:string[],paperAxioms:string[],sameDraftProof?:boolean}
 type LakeInfo = {status:"configured",command:string,added:string[],targets:string[]}|{status:"manual",reason:string}
-type RouteDifference={id:string,role:string,current:string,incoming:string}
+type RouteDifference={id:string,role:string,current:string,incoming:string,page?:boolean,original?:boolean}
 type Detail = Envelope & {
 	routeDifference?:RouteDifference,
-	pinnedRoutes?:string[],routeContext?:{id:string,title:string,text:string,roles:string[]}[],sourceDetails?:SourceDetail[],supportFiles?:string[],
+	appendixDifference?:{owner:string,key:string,changes:{label:string,current:string,incoming:string}[]},
+	pinnedRoutes?:string[],routeContext?:{id:string,title:string,text:string,roles:string[],pageStatus?:"pinned"|"registration"}[],sourceDetails?:SourceDetail[],supportFiles?:string[],
 	token?:string,paths?:string[],diff?:{path:string,add:string,remove:string}[],records?:RecordInfo[],claims?:string[],
 	account?:{account:string,private:boolean},repository?:string,branch?:string,body?:string,base?:string,
 	source?:{repository?:string,commit?:string,package?:string},sections?:string[],downstream?:string[],
@@ -89,20 +90,31 @@ function RouteConflict({api,diff}:{api:Actions,diff:RouteDifference}){
 	const left=diff.current.split(/\n\s*\n/),right=diff.incoming.split(/\n\s*\n/)
 	let pos=0
 	while(pos<left.length&&left[pos]===right[pos])pos++
-	const excerpt=pos<Math.max(left.length,right.length)&&Math.max(left.length,right.length)>1
+	const excerpt=(!diff.page||diff.original)&&pos<Math.max(left.length,right.length)&&Math.max(left.length,right.length)>1
 	return <>
-		<p className="alert" role="alert">路线{diff.role}《{title(api,diff.id)}》的两版陈述不同，暂未接入。</p>
+		<p className="alert" role="alert">路线{diff.role}《{title(api,diff.id)}》的{diff.page?"题面原文与来件版本不符":"两版陈述不同"}，暂未接入。</p>
 		<div className="route-compare">
-			<div><strong>本地</strong><Markdown text={!full&&excerpt?left[pos]||"此处无正文":diff.current}/></div>
-			<div><strong>来件</strong><Markdown text={!full&&excerpt?right[pos]||"此处无正文":diff.incoming}/></div>
+			<div><strong>{diff.page?"本地题面":"本地"}</strong><Markdown text={!full&&excerpt?left[pos]||"此处无正文":diff.current}/></div>
+			<div><strong>{diff.original?"与来件一致的原文":diff.page?"双方登记的陈述":"来件"}</strong><Markdown text={!full&&excerpt?right[pos]||"此处无正文":diff.incoming}/></div>
 		</div>
 		{excerpt&&<button className="link" onClick={()=>setFull(!full)}>{full?"只看首处差异":"对照两版全文"}</button>}
-		<p>请先同步同版陈述。若适用范围确实不同，请为新命题另立编号。</p>
+		<p>{diff.page?"请先同步题面原文，再重新预览。":"请先同步同版陈述。"}若适用范围确实不同，请为新命题另立编号。</p>
 	</>
 }
 
 function Scope({api,info:d}:{api:Actions,info:Detail}){
 	if(d.routeDifference)return <RouteConflict api={api} diff={d.routeDifference}/>
+	if(d.appendixDifference){
+		const diff=d.appendixDifference
+		return <>
+			<p className="alert" role="alert">《{title(api,diff.owner)}》的附录条目 {diff.key} 与本地版本不同，暂未接入。</p>
+			{diff.changes.map(c=><div key={c.label} className="route-compare">
+				<div><strong>本地 · {c.label}</strong><Markdown text={c.current}/></div>
+				<div><strong>来件 · {c.label}</strong><Markdown text={c.incoming}/></div>
+			</div>)}
+			<p>请核对定义与关联范围。若两条含义不同，请为来件另取标识后重新打包。</p>
+		</>
+	}
 	const url=d.attachment?.url||d.pull?.url
 	const unresolved=d.selection?.changes.filter(x=>["deferred","reference"].includes(x.type))
 	const attached=d.selection?.changes.filter(x=>x.type==="citation"&&x.owners)
@@ -134,7 +146,9 @@ function Scope({api,info:d}:{api:Actions,info:Detail}){
 		{!!d.pinnedRoutes?.length&&<p>为同版旧稿补记路线版本：{d.pinnedRoutes.map(k=>title(api,k)).join("、")}</p>}
 		{!!d.routeContext?.length&&<details className="flow-record">
 			<summary>{d.operation==="pack"||d.operation==="share"?"随包附上的路线陈述":"已核对路线陈述"} · {d.routeContext.length} 项</summary>
-			{d.routeContext.map(i=><section key={i.id}><strong>{i.roles.join("、")} · {i.title}</strong><Markdown text={i.text}/></section>)}
+			{d.routeContext.map(i=><section key={i.id}><strong>{i.roles.join("、")} · {i.title}</strong>
+				{i.pageStatus&&<small>{i.pageStatus==="pinned"?"题面版本已记录":"仅核对登记，旧版未附原作者的题面版本"}</small>}
+				<Markdown text={i.text}/></section>)}
 		</details>}
 		{!!attached?.length&&<details className="flow-record"><summary>随稿附录 · {attached.length} 项</summary>
 			{attached.map((a,i)=><section key={i}><Markdown text={a.label||""}/><small>关联：{a.owners!.map(k=>title(api,k)).join("、")}</small></section>)}

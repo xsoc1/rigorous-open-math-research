@@ -7,12 +7,12 @@ import {Feedback} from "./feedback"
 import {Proposition} from "./links"
 import {Markdown} from "./read"
 
-type Appendix={key:string,label:string,meaning?:string,owners:string[],options:string[],explicit:boolean}
+type Appendix={key:string,label:string,meaning?:string,owners:string[],options:string[],explicit:boolean,optional?:boolean,known?:string[],required?:string[]}
 type Reference={path?:string,line?:number,target:string,reason:string,kind:string,include?:string}
-type Group={references?:Reference[],appendix?:Appendix[],includedIn?:string[],articles?:number,survey?:ChapterEdit[],verification?:Verification,id:string,title:string,state:string,claims?:string[],required?:string[],declarations:number,parts?:string[],
+type Group={advice?:Reference[],references?:Reference[],appendix?:Appendix[],includedIn?:string[],articles?:number,survey?:ChapterEdit[],verification?:Verification,id:string,title:string,state:string,claims?:string[],required?:string[],declarations:number,parts?:string[],
 	external?:string[],reason?:string,blocked?:string[],local?:number,listed?:number,missing?:string[],successor?:string,
 	migrations?:Record<string,string>,return?:ReviewNote,owner?:string[]}
-type Joint={appendix?:Appendix[],roots:string[],claims:string[],required:string[],survey?:ChapterEdit[],articles:number,external:string[]}
+type Joint={advice?:Reference[],appendix?:Appendix[],roots:string[],claims:string[],required:string[],survey?:ChapterEdit[],articles:number,external:string[]}
 type Plan={base:string,joint?:Joint[],jointIssues?:{roots:string[],reason:string}[],handoffs?:{count?:number,topic?:string,actor?:string,warning?:string},groups:Group[],changed:number,registered:number,unlisted:string[],invalid:string[],conflicts:string[]}
 type Fact={root:string,id?:string,statement:string,declaration:string,needs:string[],premisesChecked?:boolean,status:string,occupied:boolean,locators:Record<string,string>}
 type Coverage={returnNote?:ReviewNote,entries:Fact[],offers:Fact[],main:string,blockers:string[],editorial:string[]}
@@ -77,27 +77,33 @@ function References({api,row}:{api:Actions,row:Group}){
 	</div>
 }
 
+function Advice({api,items}:{api:Actions,items?:Reference[]}){
+	return <>{items?.map((r,i)=><p className="flow-caption" key={i}>
+		<button className="link" onClick={()=>r.path&&api.open(r.path)}>{r.path} · 第 {r.line} 行</button>　{r.reason}
+	</p>)}</>
+}
 function Branch({api,claims,hold,config,base,appendix=[]}:{api:Actions,claims:string[],hold?:string,config?:Config,base:string,appendix?:Appendix[]}){
 	const transfer=useTransfer(api)
 	const [branch,edit]=useState("codex/"+(claims.length>1?"joint-":"result-")+claims[0].replace(/[^a-zA-Z0-9._-]/g,"-").toLowerCase())
 	const [chosen,setOwners]=useState<Record<string,string[]>>({})
-	const options=appendix.filter(a=>!a.explicit&&a.options.length>1)
-	const complete=options.every(a=>(chosen[a.key]||a.owners).length>0)
+	const options=appendix.filter(a=>!a.explicit&&(a.optional||a.options.length>1))
+	const complete=options.every(a=>a.optional||(chosen[a.key]||a.owners).length>0)
 	const placement=Object.keys(chosen).length?{owners:chosen}:{}
 	const canStage=base&&!hold
 	const send=(operation:"publish"|"share")=>transfer.run({operation,claims,repository:config?.repo,branch:operation==="share"?branch.trim()+"-package":branch.trim(),
-		...(operation==="publish"?{base,...placement}:{})},{config})
+		...placement,...(operation==="publish"?{base}:{})},{config})
 	return <div className="flow-branch">
-		{canStage&&options.length>0&&<details className="appendix-owners" open>
+		{!hold&&options.length>0&&<details className="appendix-owners" open>
 			<summary>附录随哪些稿件提交？</summary>
 			{options.map(a=>{
 				const picked=chosen[a.key]||a.owners
 				return <div key={a.key}>
 					<Markdown text={a.meaning?a.label+" · "+a.meaning:a.label}/>
-					{a.options.map(k=><label key={k}><input type="checkbox" checked={picked.includes(k)}
+					{a.optional&&<small>已关联：{a.known?.map(k=>title(api,k)).join("、")}。不勾选则不新增关联。</small>}
+					{a.options.map(k=><label key={k}><input type="checkbox" disabled={a.required?.includes(k)} checked={picked.includes(k)}
 						onChange={e=>setOwners({...chosen,[a.key]:e.target.checked?[...picked,k]:picked.filter(i=>i!==k)})}/>
 						{title(api,k)}</label>)}
-					{!picked.length&&<small role="alert">请至少选择一篇稿件。</small>}
+					{!a.optional&&!picked.length&&<small role="alert">请至少选择一篇稿件。</small>}
 				</div>
 			})}
 		</details>}
@@ -105,8 +111,8 @@ function Branch({api,claims,hold,config,base,appendix=[]}:{api:Actions,claims:st
 		<div className="inline">
 			{config&&canStage&&<button className="primary" disabled={transfer.busy||!branch.trim()||!complete} onClick={()=>send("publish")}><GitPullRequest/>准备草稿 PR</button>}
 			{canStage&&<button className={config?"outline":"primary"} disabled={transfer.busy||!branch.trim()||!complete} onClick={()=>transfer.run({operation:"stage",claims,base,branch:branch.trim(),...placement})}><GitBranch/>预检本地分支</button>}
-			<button className="outline" disabled={transfer.busy} onClick={()=>transfer.run({operation:"pack",claims})}><FileArchive/>导出成果包</button>
-			{config&&<button className="outline" disabled={transfer.busy||!branch.trim()} onClick={()=>send("share")}><Send/>生成回传链接</button>}
+			<button className="outline" disabled={transfer.busy||!complete} onClick={()=>transfer.run({operation:"pack",claims,...placement})}><FileArchive/>导出成果包</button>
+			{config&&<button className="outline" disabled={transfer.busy||!branch.trim()||!complete} onClick={()=>send("share")}><Send/>生成回传链接</button>}
 			{!config&&api.data.git&&<button className="link" onClick={()=>api.go("board")}>连接 GitHub</button>}
 		</div>
 		<small>{hold?"先核对"+hold+"，再准备 PR。仍可单独分享成果包。":base?"预检在独立目录进行，不修改研究分支。":"接收方从相同原稿接入。若要准备 PR，请先指定主线。"}{config?" 推送前还需确认。":""}</small>
@@ -120,6 +126,7 @@ function Inspect({api,row,config,base}:{api:Actions,row:Group,config?:Config,bas
 	const stand=api.data.claims.find(r=>r.id===row.id)
 	return <div className="flow-inspect">
 		<References api={api} row={row}/>
+		<Advice api={api} items={row.advice}/>
 		{stand?.text&&<Markdown text={stand.text}/>}
 		{row.verification&&<><Markdown text={row.verification.scope}/>
 			<button className="link" onClick={()=>api.open(row.verification!.path)}>查看核验说明</button></>}
@@ -180,6 +187,7 @@ function JointBatch({api,batch,config,base}:{api:Actions,batch:Joint,config?:Con
 			</details>}
 			{!!batch.external.length&&<p>有外引公理：<Names api={api} ids={batch.external}/></p>}
 			{!!batch.survey?.length&&<ChapterEdits api={api} items={batch.survey} open={api.open}/>}
+			<Advice api={api} items={batch.advice}/>
 			<Branch api={api} claims={batch.roots} appendix={batch.appendix} config={config} base={base}/>
 		</div>}
 	</div>

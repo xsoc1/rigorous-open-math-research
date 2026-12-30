@@ -7,6 +7,7 @@ from urllib.parse import quote, unquote, urlsplit
 
 from reading_materials import local, reader_file
 import research_state as state
+import manuscript_checks
 
 PAGE = "docs/survey-github.md"
 PREVIEW = ".research-state/survey-github.md"
@@ -199,11 +200,23 @@ def render(Root, Book, Rows, Topics, Link):
 				raise ValueError("choose a readable proof or note for "+Key)
 		return "]("+Dest+")"
 
+	def relative(Match):
+		Prefix = Body[Match.start(1):Match.end(1)]
+		Target = Body[Match.start(2):Match.end(2)]
+		Dest = urlsplit(Target.strip("<>"))
+		if(Dest.scheme or Dest.netloc or not Dest.path):
+			return Prefix+Target
+		File = posixpath.normpath(posixpath.join(posixpath.dirname(S["path"]),unquote(Dest.path)))
+		return Prefix+Dest._replace(path=url(File)).geturl()
+
 	for I,S in enumerate(Sections):
 		if(I):
 			Parts.append("## "+S["title"])
 		if(S["text"]):
-			Parts.append(Link.sub(target,S["text"]))
+			Body = S["text"]
+			if(S.get("path","").startswith("research/survey/")):
+				Body = manuscript_checks.replace_links(Body,manuscript_checks.DESTINATION,relative)
+			Parts.append(manuscript_checks.replace_links(Body,Link,target))
 	if(Questions):
 		Parts.append("## "+("相关问题" if Chinese else "Questions"))
 		for Key,Q in Questions.items():
@@ -236,12 +249,12 @@ def render(Root, Book, Rows, Topics, Link):
 	Text = "\n\n".join(Parts)+"\n"
 	# Also cover ordinary relative links and images written directly in the paper.
 	# In a displayed formula f:\mathbb R is a map, not a Windows drive.
-	Prose = re.sub(r"\$\$.*?\$\$|\$[^$\n]*\$", "", Text, flags=re.S)
+	Prose = manuscript_checks.prose(Text,KeepCode=True)
 	if(re.search(r"(?i)file:/|\.research-state/|(?<![\w/])/(?:Users|home|mnt)/",Text)
 		or re.search(r"(?i)(?<!\w)[a-z]:[\\/]",Prose)):
 		raise ValueError("replace machine paths with a public source or reading note")
-	for Dest in re.findall(r"\]\(\s*([^\n)]*)\)|^\s*\[[^\]\n]+\]:\s*(\S+)",Text,re.M):
-		Path = urlsplit((Dest[0] or Dest[1]).strip("<>"))
+	for _,Dest in manuscript_checks.destinations(Text):
+		Path = urlsplit(Dest)
 		if(Path.scheme or Path.netloc):
 			if(Path.scheme not in ("https","http") or not Path.hostname or Path.username or Path.password):
 				raise ValueError("use public http(s) source links without credentials")

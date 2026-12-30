@@ -417,6 +417,24 @@ class DeskTests(unittest.TestCase):
 		self.assertEqual(Row["check"]["tier"],"unreviewed")
 		self.assertIn("Step one only.",File.read_text(encoding="utf8"))
 
+	def test_private_checkpoint_does_not_publish_or_overwrite_a_note(self):
+		self.start()
+		P = self.Root/"proof.md"
+		P.write_bytes(b"# Proof\n$x  \n")
+		Proof = dict(path="proof.md",role="proof",stamp=str(P.stat().st_mtime_ns),locator="L1")
+		Args = dict(id="A",kind="result",title="Claim",text="For all x",needs=[],files=[Proof],base="",
+			write_note=dict(status="self",scope="paper",build="none"))
+		Preview = self.run_op("register",preview=True,**Args)
+		self.assertEqual({i["line"] for i in Preview["advice"]},{2})
+		self.assertNotIn("draft",Preview)
+		Saved = self.run_op("register",draft=True,**Args)
+		self.assertTrue((self.Root/Saved["draft"]).is_file())
+		self.assertFalse((self.Root/"verification.md").exists())
+		self.assertFalse((self.Root/"state/claims.json").exists())
+		Args["text"] = "For positive x"
+		self.assertEqual(self.run_op("register",**Args),"A")
+		self.assertEqual(json.loads((self.Root/Saved["draft"]).read_bytes())["text"],"For all x")
+
 	def test_register_note_and_source(self):
 		self.start()
 		Files = []

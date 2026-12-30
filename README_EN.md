@@ -2,7 +2,7 @@
 
 [中文](README.md) | [Use and migration](docs/v2.0-guide.md) | [Implementation and validation](docs/v2.0-implementation-status.md)
 
-**[Download MathDesk 0.9.13 · Windows x64](https://github.com/xsoc1/rigorous-open-math-research/releases/download/mathdesk-v0.9.13/MathDesk.exe)** · [Headless CLI](https://github.com/xsoc1/rigorous-open-math-research/releases/download/mathdesk-v0.9.13/MathDesk-CLI.zip) · [Release notes](https://github.com/xsoc1/rigorous-open-math-research/releases/tag/mathdesk-v0.9.13) · For personal research and study.
+**[Download MathDesk 0.9.14 · Windows x64](https://github.com/xsoc1/rigorous-open-math-research/releases/download/mathdesk-v0.9.14/MathDesk.exe)** · [Headless CLI](https://github.com/xsoc1/rigorous-open-math-research/releases/download/mathdesk-v0.9.14/MathDesk-CLI.zip) · [Release notes](https://github.com/xsoc1/rigorous-open-math-research/releases/tag/mathdesk-v0.9.14) · For personal research and study.
 
 Researchers read proofs, choose routes and review contributions. External agents use the same project files and evidence checks without starting the desktop, installing separate skills or connecting an MCP server.
 
@@ -17,7 +17,7 @@ On Windows use `MathDesk.exe --cli` instead of the Python entry. Omit `--compact
 - **Read a proof.** Run `MathDesk.exe` and try the cycle graph example, or open a project folder. Coming from 0.8.5 or earlier? Quit from the system tray and replace the EXE once. Later releases install through **更新并重启** (Update and restart) without resetting your workspace. [Quick start (Chinese)](desktop/README.md#开始阅读)
 - **Find the next gap.** In 研究地图 → 追踪主问题, switch between goals and hover over a route to see its conditions. Compare a counterexample with the exact statement it challenges in 反例对照. [Share a reduction](plugins/math-research-workflow/skills/math-research-workflow/references/topic-pr.md#可核验的拆题)
 - **Propose an idea.** Under [研究贡献 → 路线提案](desktop/README.md#路线提案与证明组装), describe a goal, approach, conditions and first test. Others can take it further.
-- **Submit a result.** Start with `mathdesk result . --template ID`. Add `--question Q1` to link an existing question. Put `verification.md` beside `proof.md`. Include **Verification status**, **Scope** and **Lean build**. [Example and allowed build labels](plugins/math-research-workflow/skills/math-research-workflow/references/result-record.md#verification-note).
+- **Submit a result.** Write `proof.md`, fill the [Markdown form](plugins/math-research-workflow/skills/math-research-workflow/references/result-record.md#markdown) and save a private draft before binding. The adjacent `verification.md` records the author’s verification status, scope and Lean build outcome.
 - **Lean is optional.** Attach just the `.lean` sources and describe the build. You can submit uncompiled code or report a failed build. The desk accepts the author's note without testing manuscript coverage.
 - **Review later.** Read the note in 交付核对 or on the PR. When needed, select a version and claim to review. Records refer to particular materials and do not expire with time.
 - **Reuse.** Open 资产检索 → 命题与复用 to trace each source back to its article and export premise sources even if the article has no Lean file. The [CLI](cli/README.md) can transfer the same materials between projects.
@@ -26,7 +26,7 @@ On Windows use `MathDesk.exe --cli` instead of the Python entry. Omit `--compact
 
 **Two results share a survey section?** [Preview them together](desktop/README.md#按整稿交付) with their common premises. Check which papers should carry each notation. Follow flagged file references to the exact line before creating a branch. A ready batch keeps its component articles out of the pending list. Moving an unchanged citation between the central index and an article does not require a new proof version. Resolve competing edits to the same section first. Local reading links stay on this machine. For fast Lean diagnostics, use [develop check](plugins/lean-verify/skills/lean-verify/references/v2-development.md#quick-compiler-feedback).
 
-**Receiving a route?** Goals, conditions and examples must match the sender’s statements. Sync missing questions first. A condition is not a proof dependency.
+**Receiving a route?** The same ID can refer to a different question. Compare the registered statement and the source passage before accepting a transfer. Older packages without the author’s page version are identified. Open conditions stay separate from proof premises.
 
 ## Start with a question
 
