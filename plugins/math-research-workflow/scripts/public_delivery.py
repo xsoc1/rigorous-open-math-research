@@ -198,13 +198,15 @@ def render(Root, Book, Rows, Topics, Link):
 				Dest = "#question-"+Key
 			else:
 				raise ValueError("choose a readable proof or note for "+Key)
-		return "]("+Dest+")"
+		return Dest
 
 	def relative(Match):
 		Prefix = Body[Match.start(1):Match.end(1)]
 		Target = Body[Match.start(2):Match.end(2)]
+		if(Anchor:=Link.fullmatch("]("+Target.strip("<>")+")")):
+			return Prefix+target(Anchor)
 		Dest = urlsplit(Target.strip("<>"))
-		if(Dest.scheme or Dest.netloc or not Dest.path):
+		if(not S.get("path","").startswith("research/survey/") or Dest.scheme or Dest.netloc or not Dest.path):
 			return Prefix+Target
 		File = posixpath.normpath(posixpath.join(posixpath.dirname(S["path"]),unquote(Dest.path)))
 		return Prefix+Dest._replace(path=url(File)).geturl()
@@ -214,9 +216,7 @@ def render(Root, Book, Rows, Topics, Link):
 			Parts.append("## "+S["title"])
 		if(S["text"]):
 			Body = S["text"]
-			if(S.get("path","").startswith("research/survey/")):
-				Body = manuscript_checks.replace_links(Body,manuscript_checks.DESTINATION,relative)
-			Parts.append(manuscript_checks.replace_links(Body,Link,target))
+			Parts.append(manuscript_checks.replace_links(Body,manuscript_checks.DESTINATION,relative))
 	if(Questions):
 		Parts.append("## "+("相关问题" if Chinese else "Questions"))
 		for Key,Q in Questions.items():

@@ -1,7 +1,7 @@
 """Plan reviewed survey edits by heading; apply only to a fresh checkout of the pinned base."""
 from functools import cached_property
 import re
-from collections import defaultdict
+from collections import defaultdict, deque
 
 from agent_review import ensure
 import project_modules as modules
@@ -51,13 +51,17 @@ def appendix_plan(View, Keys, Survey, *, Portable=False):
 	for Title in Titles:
 		Body = View.survey.basis[Title][0]
 		Prose = manuscript_checks.prose(Body)
-		Links = notes.LINK.findall(Prose)
-		Used = {K for T,K in Links if T=="claim"}
+		Marks = deque(sorted(notes.chapter_marks(Prose)))
+		Used = {K for _,(T,K) in Marks if T=="claim"}
 		if(Portable and not Used & Selected):
 			continue
 		Notation = manuscript_checks.prose(Body,KeepMath=True) if len(Used)>1 else Body
-		Blocks = [(Notation[M.start():M.end()],notes.LINK.findall(M[0])) for M in
-			re.finditer(r"[^\n]+(?:\n(?![ \t]*\n)[^\n]+)*",Prose)]
+		Blocks = []
+		for M in re.finditer(r"[^\n]+(?:\n(?![ \t]*\n)[^\n]+)*",Prose):
+			Here = []
+			while(Marks and Marks[0][0]<M.end()):
+				Here.append(Marks.popleft()[1])
+			Blocks.append((Notation[M.start():M.end()],Here))
 		InSection = defaultdict(set)
 		for _,Here in Blocks:
 			Near = {K for T,K in Here if T=="claim"}
@@ -167,7 +171,7 @@ class Survey:
 				continue
 			if(Name not in self.direct_links):
 				Raw = notes.read(self.view.root,Name) or b""
-				Links = notes.LINK.findall(manuscript_checks.prose(Raw.decode("utf-8-sig"))) if b"](#" in Raw else []
+				Links = notes.chapter_links(Raw.decode("utf-8-sig"))
 				self.direct_links[Name] = [(Kind,K) for Kind,K in Links if Kind in GROUP]
 			yield from self.direct_links[Name]
 
@@ -395,12 +399,18 @@ class Survey:
 def inputs(Root, Basis):
 	Body,Focus,Map,Seen = Basis
 	Items = {}
+	Index = None
 	for Key,Item in Seen.items():
 		Files = {N:state.file_hash(local(Root,N)) if isinstance(V,list) else V for N,V in Item["files"].items()}
 		Value = Item["item"]
-		if(Key.startswith("claim-") and "reading_refs" in Value):
-			# Carriage metadata can move to a shared ledger. Definitions are compared separately.
-			Value = {K:V for K,V in Value.items() if K!="reading_refs"}
+		if(Key.startswith("claim-")):
+			if("reading_refs" in Value):
+				Value = {K:V for K,V in Value.items() if K!="reading_refs"}
+			if(any(L["type"]=="corrects" for L in Value.get("links",[]))):
+				from flow_materials import history_form
+				if(Index is None):
+					Index = notes.claims(Root)
+				Value = history_form(Value,Index)
 		Items[Key] = dict(Item,item=Value,files=Files)
 	return Body,Focus,Map,Items
 
@@ -422,3 +432,111 @@ def excerpts(Old, Main, Author):
 
 def blockers(Plan):
 	return "；".join(I["title"]+"："+I["reason"] for I in Plan if "reason" in I)
+
+
+def reserved(Name):
+	Path = Name.casefold()
+	return modules.SECTION.fullmatch(Path) or (Path.startswith(modules.SURVEY) and Path.endswith(".sync.json"))
+
+
+def belongs(Page, Roots, Known):
+	Owner = Page.removeprefix(modules.SURVEY).removesuffix(".md")
+	return Owner in Roots or not any(Owner.casefold()==K.casefold() for K in Known)
+
+
+def chapter_owner(Name, Text, Roots, Records):
+	"""A transferable section must name the selected work, not simply mention its subject."""
+	ensure(modules.SECTION.fullmatch(Name),"随稿综述须使用独立章节："+Name)
+	Title,Body = notes.split_chapter(Text,Name)
+	Links = list(notes.chapter_links(Body))
+	Used = {K for T,K in Links if T=="claim"}
+	ensure(Body and Used & set(Roots) and Used<=Records.keys(),"综述未独立关联所选稿件："+Name)
+	Definitions = {(G,K) for R in Records.values() for G,Items in R.get("research",{}).items() for K in Items}
+	for T,K in Links:
+		if(T in GROUP):
+			ensure((GROUP[T],K) in Definitions,"请先将综述附录随稿登记："+K)
+	return Title
+
+
+def offer(Group):
+	"""Export only current, standalone author sections on an explicit co-writing request."""
+	Book = Group.view.survey
+	Offered = {}
+	for Item in Book.sections:
+		Page,Title = Item["path"],Item["title"]
+		if(Page==notes.PAPER):
+			continue
+		Names = {K for T,K in notes.chapter_links(Item["text"]) if T=="claim"}
+		if(not Names.intersection(Group.keys) or not Names<=Group.records.keys()):
+			continue  # A cross-paper overview is not an independently transferable section.
+		if(not belongs(Page,Group.keys,Group.view.raw)):
+			continue
+		if(Page in Group.paths or Page.casefold() in Book.protected):
+			raise ValueError("综述已作为原件登记，请先核对："+Page)
+		ensure(not Item["issues"],"请先核对并同步综述："+Title)
+		public.require_shared(Group.root,[Page,Book.sync_path(Page)])
+		Group.add(Page,"chapter")
+		Text = Group.paths[Page].decode("utf-8-sig")
+		ensure(Text==Book.version(Page,Title),"综述已变化："+Title)
+		ensure(Title==chapter_owner(Page,Text,Group.keys,Group.records),"章节标题不一致："+Page)
+		Offered[Page] = dict(title=Title,basis=state.digest(state.json_bytes(inputs(Group.root,Book.basis[Title]))))
+	ensure(Offered,"没有可随稿发送的独立综述节；可取消合稿选项，仅发送成果")
+	Group.hints = [H for H in Group.hints if H.get("target") not in Offered]
+	return Offered
+
+
+def check_chapters(Manifest, Blobs, Other):
+	Chapters = Manifest.get("chapters",{})
+	ensure(isinstance(Chapters,dict) and not Other.intersection(Chapters),"随稿综述与原件冲突")
+	Titles = set()
+	for Page,Entry in Chapters.items():
+		ensure(Page in Blobs and isinstance(Entry,dict) and set(Entry)=={"title","basis"},"综述清单不完整")
+		Text = Blobs[Page].decode("utf-8-sig")
+		Title = chapter_owner(Page,Text,Manifest["roots"],Manifest["records"])
+		ensure(Title==Entry["title"] and Title not in Titles,"综述标题不符或重复："+Title)
+		Titles.add(Title)
+		state.require_hash(Entry["basis"])
+		for _,_,Path in checks.document_links(Text,Page):
+			if(not isinstance(Path,tuple)):
+				ensure(Path in Other and Path in Blobs,"综述引用了未随稿交付的文件："+Page)
+	return Chapters
+
+
+def check_destination(View, Manifest, Blobs):
+	Chapters = Manifest.get("chapters",{})
+	ensure(Chapters,"作者未附综述小节，可取消合稿选项，仅接收成果")
+	ensure(View.modular and local(View.root,notes.PAPER).is_file(),"本项目尚未启用分节综述，可仅接收成果")
+	Book = Survey(View)
+	Existing = {S["title"]:S for S in Book.sections}
+	Known = View.raw.keys() | Manifest["records"].keys()
+	for Page,Meta in Chapters.items():
+		ensure(belongs(Page,Manifest["roots"],Known),"章节路径属于其他命题，不能接入："+Page)
+		Sync = Book.sync_path(Page)
+		public.require_shared(View.root,[Page,Sync])
+		Title = Meta["title"]
+		ensure(not {Page.casefold(),Sync.casefold()} & Book.protected,"已有绑定原件，不能接入同名综述："+Page)
+		if(Title in Existing):
+			Section = Existing[Title]
+			ensure(Section["path"]==Page and not Section["issues"] and notes.read(View.root,Page)==Blobs[Page],
+				"本机已有同名或待核对的综述，保留原文："+Title)
+			ensure(state.digest(state.json_bytes(inputs(View.root,Book.basis[Title])))==Meta["basis"],
+				"两端综述依据不同："+Title)
+		else:
+			ensure(not local(View.root,Page).exists() and not local(View.root,Sync).exists(),
+				"本机已有同名章节或同步记录，保留原件："+Page)
+
+
+def accept_chapters(Root, Chapters):
+	"""Generate acknowledgements against the actual receiving tree, inside the intake rollback."""
+	Updates,Basis = {},{}
+	Titles = [I["title"] for I in Chapters.values()]
+	Book = notes.survey(Root,notes.load(Root)[1],notes.claims(Root),Titles,Updates,Basis=Basis)
+	Pages = {S["title"]:S["path"] for S in Book["sections"]}
+	for Page,Entry in Chapters.items():
+		Title = Entry["title"]
+		ensure(Pages.get(Title)==Page and state.digest(state.json_bytes(inputs(Root,Basis[Title])))==Entry["basis"],
+			"综述所依赖的原件或关联已变化，请核对："+Title)
+	ensure(all(Old is None and Name.removesuffix(".sync.json")+".md" in Chapters
+		for Name,(_,Old) in Updates.items()),"不能覆盖已有的综述同步记录")
+	with state.registration((local(Root,N),Raw,None) for N,(Raw,_) in Updates.items()):
+		pass

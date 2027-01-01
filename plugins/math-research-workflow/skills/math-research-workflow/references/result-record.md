@@ -28,9 +28,12 @@ Save the first command's output as UTF-8 `form.md` outside the project index. Ke
 - `@@陈述`: full statement. `@@检验`: one test of the proposed reduction, only if you gave conditions.
 - `核验状态` and `Lean 编译`: choose the actual review and build outcomes. `@@范围`: one line saying what was checked. Add `@@依据` for citations and details. When attaching an existing note, do not request a second one.
 - `Lean 源码`: one line per source, project-relative path with an optional `| Namespace.lemma`. A single file in the adjacent `verification/` directory is offered for confirmation. List every intended file; never treat “compiled” as “passed”.
+- `随稿数据`: repeat for each supporting file, e.g. `随稿数据：verification/rows.tsv | rows 2–40`. Here `verification/` is relative to the paper. Other paths are project-relative. A link does not attach a file. A table bound to an actual proof premise travels with the premise. Do not list a file for unrelated background reading.
 - `@@综述`: optional body of one new section in a modular project with a living survey. The title, claim link, section path and sync record are generated. Use the normal `research` command for edits to existing sections.
 
-`--draft` preserves a private revision and its selected originals under `.research-state/result-drafts/`, not a claim or a review. Fix any warnings in the working files and repeat. The returned `draft` path can also be used as `--input` to bind the inspected revision if its originals are unchanged. After binding, issue a new ID linked by `corrects` for substantive revisions.
+`--draft` saves the selected originals and their context under `.research-state/result-drafts/`. Inspect line hints and attach any missing data. The `draft` path in the reply is project-relative. Pass that file to `--bind` to select this revision. Reusing the original form or stdin checks the latest local preview for that ID, including any survey section. To select an earlier preview, pass its saved file. If the question, condition, premise or files changed, compare them, edit the working copy and preview again. Recheck older drafts that lack this context. Once registered, revise under a new ID linked by `corrects`.
+
+If a long session is only filling the form, the author can pass the finished manuscript and prefilled form to a fresh context. Preserve the proof scope and the actual build outcome. This is not independent review.
 
 A short title
 should let a reader predict what is true. Prefer “光滑对称单阱也能使 λ₃/λ₂ 大于 9/4”

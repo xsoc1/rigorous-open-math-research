@@ -1,5 +1,9 @@
 # Release history
 
+## 2.45.0 · MathDesk 0.9.15 (2027-01-01)
+
+Keep draft context private, verify cited data across handoffs and CI, and import survey sections by mutual choice. Add formula snippets and recent results to question navigation.
+
 ## 2.44.0 · MathDesk 0.9.14 (2026-12-30)
 
 Share page-aware route checks and appendix ownership across the CLI, desktop and GitHub reader. Preserve draft revisions and prepare results in Markdown.

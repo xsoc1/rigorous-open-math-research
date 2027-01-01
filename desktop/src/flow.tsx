@@ -25,7 +25,7 @@ export function SourceList({items}:{items?:SourceDetail[]}){
 }
 
 export type Operation = "stage"|"publish"|"share"|"pack"|"sources"|"receive"|"register"|"borrow"|"part"|"trace"
-export type Request = {operation:Operation,owners?:Record<string,string[]>,claims?:string[],title?:string,root?:string,needs?:string[],as?:string,
+export type Request = {operation:Operation,withSurvey?:boolean,owners?:Record<string,string[]>,claims?:string[],title?:string,root?:string,needs?:string[],as?:string,
 	branch?:string,base?:string,repository?:string,link?:string}
 type Envelope = {schema:string,status:string,error?:string,operation:string}
 type Host = {config?:Config,peer?:string,confirm?:string}
@@ -73,11 +73,11 @@ type Detail = Envelope & {
 	pinnedRoutes?:string[],routeContext?:{id:string,title:string,text:string,roles:string[],pageStatus?:"pinned"|"registration"}[],sourceDetails?:SourceDetail[],supportFiles?:string[],
 	token?:string,paths?:string[],diff?:{path:string,add:string,remove:string}[],records?:RecordInfo[],claims?:string[],
 	account?:{account:string,private:boolean},repository?:string,branch?:string,body?:string,base?:string,
-	source?:{repository?:string,commit?:string,package?:string},sections?:string[],downstream?:string[],
+	chapters?:Record<string,string>,source?:{repository?:string,commit?:string,package?:string,chapters?:Record<string,string>,withSurvey?:boolean},sections?:string[],downstream?:string[],
 	reading?:{reported?:number,articles:number,lake?:LakeInfo,survey?:string[],totals?:{before:{articles:number,declarations:number},after:{articles:number,declarations:number}}},selection?:{survey?:ChapterEdit[],legacyImports?:string[],required:string[],changes:{type:string,path?:string,missing?:string[],owners?:string[],label?:string}[],imports:Record<string,string>},
 	checks?:{ok:boolean,issues:{category:string,message?:string,reason?:string,path?:string}[]},
 	supplements?:{group:"topics"|"sources"|"symbols",key:string,linkOnly:boolean,owners:string[],entry:{name?:string,title?:string,meaning?:string,version?:string,locator?:string,depends?:string[],status?:string,impact?:string,url?:string,path?:string}}[],
-	questions?:string[],missingReferences?:{path:string,target:string}[],notice?:string,toolchains?:{version:string,claims:string[]}[],
+	questions?:string[],localReferences?:{path:string,target:string}[],missingReferences?:{path:string,target:string}[],notice?:string,toolchains?:{version:string,claims:string[]}[],
 	legacyImports?:string[],attachment?:{url:string},pull?:{url:string,number:number},file?:string,directory?:string,
 	links?:{declaration:string,id?:string}[],offers?:{owner:string,declaration:string}[]
 }
@@ -119,6 +119,7 @@ function Scope({api,info:d}:{api:Actions,info:Detail}){
 	const unresolved=d.selection?.changes.filter(x=>["deferred","reference"].includes(x.type))
 	const attached=d.selection?.changes.filter(x=>x.type==="citation"&&x.owners)
 	const local=d.directory||d.file
+	const sections=Object.values(d.source?.chapters||d.chapters||{})
 	const historical=d.legacyImports||d.selection?.legacyImports
 	const lake=d.reading?.lake
 	return <>
@@ -184,6 +185,16 @@ function Scope({api,info:d}:{api:Actions,info:Detail}){
 		{d.operation==="borrow"&&<p>锁定原命题与核验依据。本项目如何满足它的假设，仍须在新证明中说明。</p>}
 		{!!d.questions?.length&&<p>关联问题：{d.questions.map((id,i)=><span key={id}>{i>0?"、":""}
 			<Proposition id={id}>{title(api,id)}</Proposition></span>)}</p>}
+		{!!sections.length&&<div className="flow-record">
+			<strong>{!d.source?"随包综述":!d.source.withSurvey?"仅收成果，未接入以下综述":d.status==="preview"?"同时接收综述":"同版综述已在项目中"}</strong>
+			{sections.map(name=><p key={name}>{name}</p>)}
+			{d.source&&!d.source.withSurvey&&<small>如需合稿，接收时勾选“同时接收综述”。同版成果不会重复登记。</small>}
+		</div>}
+		{!!d.localReferences?.length&&<details className="flow-record">
+			<summary>仅本机有同名文件 · {d.localReferences.length} 处引用</summary>
+			<p>作者未随包提供这些阅读材料，本机版本未经比对。</p>
+			{d.localReferences.map(r=><p key={r.path+":"+r.target}>{r.path} → {r.target}</p>)}
+		</details>}
 		{!!d.missingReferences?.length&&<details className="flow-record" open>
 			<summary>本机和成果包均未找到的引用 · {d.missingReferences.length}</summary>
 			{d.missingReferences.map(r=><p key={r.path+":"+r.target}>{r.path} → {r.target}</p>)}
@@ -260,13 +271,18 @@ export function useTransfer(api:Actions){
 
 export function Receive({api}:{api:Actions}){
 	const [open,show]=useState(false),[url,setUrl]=useState("")
+	const [joint,setJoint]=useState(false)
+	const transferOptions=joint?{withSurvey:true}:{}
 	const transfer=useTransfer(api)
 	return <>
-		<button className="outline" onClick={()=>show(true)}><PackageOpen/>接收成果</button>
+		<button className="outline" onClick={()=>{setJoint(false);show(true)}}><PackageOpen/>接收成果</button>
 		{open&&<Modal title="接收成果" close={()=>show(false)}>
 			<p>选择合作者发来的成果包，或粘贴指向固定提交的 GitHub 成果链接。先看差异，再决定是否接入。</p>
-			<button className="outline" onClick={()=>{show(false);transfer.run({operation:"receive"})}}><FileArchive/>选择本地 ZIP</button>
-			<form className="flow-link" onSubmit={e=>{e.preventDefault();show(false);transfer.run({operation:"receive",link:url.trim()})}}>
+			{api.data.modules&&api.data.research?.hasSurvey&&<label className="flow-check joint-chapters">
+				<input type="checkbox" checked={joint} onChange={e=>setJoint(e.target.checked)}/>同时接收综述 · 合稿时使用
+			</label>}
+			<button className="outline" onClick={()=>{show(false);transfer.run({operation:"receive",...transferOptions})}}><FileArchive/>选择本地 ZIP</button>
+			<form className="flow-link" onSubmit={e=>{e.preventDefault();show(false);transfer.run({operation:"receive",link:url.trim(),...transferOptions})}}>
 				<input aria-label="GitHub 成果链接" placeholder="https://github.com/…/blob/…/mathdesk-result.zip" value={url} onChange={e=>setUrl(e.target.value)}/>
 				<button className="primary" disabled={!url.trim()}>预检<ChevronRight/></button></form>
 			<small>若收到的是单份审稿报告，请到「审阅与讨论」核对。</small>

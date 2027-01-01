@@ -162,9 +162,20 @@ def chapters(Text):
 	return {K:chapter_body(Block) for K,Block in chapter_blocks(Text).items()}
 
 
+def chapter_marks(Visible):
+	for Dest,Positions in manuscript_checks.link_matches(Visible):
+		if(Match:=LINK.fullmatch("]("+Dest[2].strip("<>")+")")):
+			for Offset in Positions:
+				yield Offset,Match.groups()
+
+
+def chapter_links(Body):
+	return (Edge for _,Edge in chapter_marks(manuscript_checks.prose(Body)))
+
+
 def chapter_inputs(Body, Rows, Topics):
 	"""Text, proof premises and topic members watched by this chapter."""
-	Todo = LINK.findall(manuscript_checks.prose(Body))
+	Todo = list(chapter_links(Body))
 	Seen = set()
 	while(Todo):
 		Kind,Key = Todo.pop()

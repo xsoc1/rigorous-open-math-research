@@ -1,5 +1,7 @@
 """An optional, editable Markdown input for the ordinary result registration."""
 from copy import deepcopy
+from pathlib import Path
+import json
 import re
 
 import manuscript_checks
@@ -24,6 +26,7 @@ def form(Root, Row):
 	Folder = local(Root,Path.parent.relative_to(Root).as_posix()+"/verification")
 	Sources = [P.relative_to(Root).as_posix() for P in sorted(Folder.glob("*.lean")) if P.is_file()]
 	Parts.append("Lean 源码："+(Sources[0] if len(Sources)==1 else ""))
+	Parts.append("随稿数据：")
 	Existing = any((Path.parent/N).is_file() for N in verification.FILENAMES)
 	if(not Existing):
 		Parts.extend(["核验状态：","Lean 编译："+("" if Sources else "无源码")])
@@ -49,10 +52,11 @@ def parse(Root, Key, Text):
 			continue
 		Name,Separator,Value = re.sub(r"[:：]","：",Line,count=1).partition("：")
 		Name,Value = Name.strip(),Value.strip()
-		if(Name=="Lean 源码"):
+		if(Name in ("Lean 源码","随稿数据") and Separator):
 			if(Value):
-				Path,_,Place = Value.partition("|")
-				Sources.append(dict(role="lean",path=Path.strip(),locator=Place.strip() or "L1"))
+				File,_,Place = Value.partition("|")
+				Role = "lean" if Name=="Lean 源码" else "data"
+				Sources.append(dict(role=Role,path=File.strip(),locator=Place.strip() or "L1"))
 		elif(Name in ("成果编号","所属问题","待证条件","直接前提","核验状态","Lean 编译") and Name not in Meta and Separator):
 			Meta[Name] = Value
 		else:
@@ -68,14 +72,23 @@ def parse(Root, Key, Text):
 		return re.findall(r"[^,，、\s]+",Meta.get(Name,""))
 	Row = result_record.template(Root,Key,Meta.get("所属问题") or None,keys("待证条件"),keys("直接前提"))
 	Row.update(title=Lines[0][2:].strip(),text=Sections.get("陈述",""))
-	Row["files"] = Row["files"][:1]+Sources
+	Folder = Row["files"][0]["path"].removesuffix("proof.md")
+	for F in Sources:
+		if(F["role"]=="data" and F["path"].startswith("verification/")):
+			F["path"] = Folder+F["path"]
+	if(len({F["path"] for F in Sources})!=len(Sources)):
+		raise ValueError("请勿重复登记同一份随稿数据或源码")
+	Proof,Note = Row["files"]
+	Row["files"] = [Proof]+[F for F in Sources if F["role"]=="lean"]
 	if("route" in Row):
 		Row["route"]["test"] = Sections.get("检验","")
 	elif(Sections.get("检验")):
 		raise ValueError("请填写待证条件，或移除 @@检验")
 	if("范围" in Sections or "依据" in Sections or "核验状态" in Meta or "Lean 编译" in Meta):
+		Row["files"].append(Note)
 		Row["write_note"] = dict(status=Meta.get("核验状态",""),scope=Sections.get("范围",""),
 			build=Meta.get("Lean 编译",""),details=Sections.get("依据",""))
+	Row["files"].extend(F for F in Sources if F["role"]=="data")
 	if(Sections.get("综述")):
 		Row["survey_text"] = Sections["综述"]
 	return Row
@@ -114,25 +127,104 @@ def save_chapter(Root, Row, Text):
 
 
 def inspect(Name, Raw):
-	if(not Name.lower().endswith((".md",".tex",".lean",".txt"))):
+	if(not Name.lower().endswith((*manuscript_checks.MARKDOWN,".tex",".lean",".txt"))):
 		return []
 	try:
 		Body = Raw.decode("utf-16" if Raw.startswith((b"\xff\xfe",b"\xfe\xff")) else "utf-8-sig")
 	except UnicodeDecodeError:
 		return []  # A text-only advisory does not change the original's eligibility.
 	Warnings = []
-	if(Name.lower().endswith(".md")):
+	if(Name.lower().endswith(manuscript_checks.MARKDOWN)):
 		manuscript_checks.prose(Body,Warnings)
-	for N,Line in enumerate(Body.splitlines(),1):
+	Lines = Body.splitlines()
+	for N,Line in enumerate(Lines,1):
 		if(Line.endswith((" ","\t"))):
 			Warnings.append((N,"行尾有空白，提交前核对换行或 TeX 控制空格"))
-	return [dict(path=Name,line=N,reason=Why) for N,Why in sorted(Warnings)[:20]]
+	return [dict(path=Name,line=N,reason=Why,excerpt="\n".join(Lines[N-1:N+1])[:150])
+		for N,Why in sorted(Warnings)[:20]]
+
+
+def draft_basis(Root, Row, Index, Survey=None):
+	"""Reading scope is private. It is not a new version of any cited proof."""
+	import research_routes as routes
+	References = routes.page_references(Row)
+	for Key,Role in References.items():
+		# A proved endpoint is still a condition, not an extra proof premise.
+		if(Index[Key].get("binding")):
+			for F in Index[Key].get("files",[]):
+				if(F["role"] not in ("proof","data","source") or not F.get("sha256")):
+					continue
+				Item = local(Root,F["path"])
+				if(not Item.is_file() or Item.stat().st_size>8_000_000 or state.file_hash(Item)!=F["sha256"]):
+					raise ValueError(f'{Role} {Key} 的原件已变化，请核对：{F["path"]}')
+	Scopes = {K:dict(role=Role,version=routes.endpoint_version(Index[K],Index),
+		page=Row.get("route_pages",{}).get(K)) for K,Role in References.items()}
+	Parents = {K:routes.endpoint_version(Index[K],Index) for K in Row.get("needs",[])}
+	Basis = dict(references=Scopes,parents=Parents,content=Row["binding"]["content"],
+		files={F["path"]:F["sha256"] for F in Row["files"]})
+	if(Survey is not None):
+		Basis["section"] = state.digest(state.json_bytes([Row["title"],Survey]))
+	return Basis
+
+
+def draft_dir(Key):
+	return ".research-state/result-drafts/"+Key+"/"
+
+
+def check_basis(Root, Row, Index, Expected, Source=None, Survey=None):
+	"""An automatic preview must not supersede the author's saved checkpoint."""
+	Actual = draft_basis(Root,Row,Index,Survey)
+	Dir = Root/draft_dir(Row["id"])
+	if(Expected is not None):
+		compare_basis(Expected,Actual,Index)
+	# Only selecting an actual saved revision opts out of comparison with the
+	# latest checkpoint. Arbitrary JSON and stdin use the same guard as Markdown.
+	if(Source and Source!="-" and Path(Source).resolve().is_relative_to(Root/".research-state/result-drafts")):
+		if(Expected is None or Path(Source).resolve().parent!=Dir):
+			raise ValueError("旧草稿没有保存题面版本，请核对原件后用 --draft 重新预检")
+		return
+	Current = local(Root,draft_dir(Row["id"])+"current")
+	if(not Current.is_file()):
+		return
+	if(Current.stat().st_size>1_000_000):
+		raise ValueError("本地草稿记录过大，请重新预检")
+	compare_basis(json.loads(Current.read_bytes()),Actual,Index,Editing=Source is None)
+
+
+def compare_basis(Expected, Actual, Index, *, Editing=False):
+	if(Expected==Actual):
+		return
+	if(not isinstance(Expected,dict) or not all(isinstance(Expected.get(K),dict) for K in ("references","parents","files"))):
+		raise ValueError("草稿版本信息不完整，请重新预检")
+	for Group,Label in (("references","题面"),("parents","直接前提"),("files","原件")):
+		Old,New = Expected[Group],Actual[Group]
+		# Adding an attachment in the editor is deliberate; a silent change
+		# to an already selected file still needs a fresh explicit checkpoint.
+		Keys = Old.keys() & New.keys() if Editing and Group=="files" else Old.keys() | New.keys()
+		for Key in sorted(Keys):
+			if(Old.get(Key)==New.get(Key)):
+				continue
+			Role = New.get(Key,{}).get("role","") if Group=="references" else ""
+			Source = ""
+			if(Role):
+				import research_routes as routes
+				Pages = routes.question_files(Index[Key])
+				if(Pages):
+					Source = " · "+Pages[0]["path"]
+			raise ValueError(f"预检后{Label}已变化：{Role} {Key}{Source}。请对照原文，重新预检后再登记")
+	if(Expected.get("section")!=Actual.get("section")):
+		raise ValueError("随稿综述与预检版本不同，请核对正文并重新预检")
+	if(not Editing and Expected.get("content")!=Actual["content"]):
+		raise ValueError("登记内容与预检不同，请指定对应草稿文件或用 --draft 重新预检")
 
 
 def checkpoint(Root, Record, *, Save=True, Discover=True):
 	"""Snapshot only the author's selected files, before registration or sharing."""
 	import result_record as results
 	Row = deepcopy(Record)
+	Row.pop("draft_basis",None)
+	if(Row.get("kind")=="theorem"):
+		Row["kind"] = "result"
 	Key = Row["id"]
 	if("binding" in Row or not modules.CLAIM.fullmatch(modules.RESULTS+Key+"/claim.json")):
 		raise ValueError("请用新编号保存未登记的稿件")
@@ -171,19 +263,22 @@ def checkpoint(Root, Record, *, Save=True, Discover=True):
 	Test = deepcopy(Row)
 	results.bind(Test,Index,Root)
 	results.records(dict(schema="mathdesk/claims-v1",claims=[*Index.values()]))
-	Preview = dict(id=Key,files=list(Body),advice=Advice)
+	Advice.extend(verification.data_gaps(Row,Index,lambda F:Body[F["path"]]))
+	Row["draft_basis"] = draft_basis(Root,Test,Index,Row.get("survey_text"))
+	Preview = dict(id=Key,files=list(Body),advice=Advice,basis=Row["draft_basis"])
 	if(not Save):
 		return Preview
 	# Reuse unchanged material across revisions. The private draft is never a claim.
 	Raw = state.json_bytes(Row)
-	Dir = ".research-state/result-drafts/"+Key+"/"
+	Dir = draft_dir(Key)
 	Path = Dir+state.digest(Raw)+".json"
 	Contents = {Dir+"files/"+F["sha256"]:Body[F["path"]] for F in Row["files"]}
 	Contents[Path] = Raw
 	private_state(Root,Path)
 	if((Root/".git").exists()):
 		import public_delivery
-		if(set(Contents)-public_delivery.ignored(Root,Contents)):
+		Names = {*Contents,Dir+"current"}
+		if(Names-public_delivery.ignored(Root,Names)):
 			raise ValueError("草稿原件可能被 Git 跟踪，请先排除 .research-state/")
 	Writes = []
 	for Name,Data in Contents.items():
@@ -193,6 +288,12 @@ def checkpoint(Root, Record, *, Save=True, Discover=True):
 				raise ValueError("本地草稿副本已变化："+Name)
 		else:
 			Writes.append((Target,Data,None))
+	# Keep the original form / stdin path safe too; old revision files are immutable.
+	Current = local(Root,Dir+"current")
+	Scope = state.json_bytes(Row["draft_basis"])
+	Old = state.read_optional(Current)
+	if(Scope!=Old):
+		Writes.append((Current,Scope,Old))
 	with state.registration(Writes):
 		pass
 	return dict(Preview,draft=Path)

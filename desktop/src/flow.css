@@ -127,3 +127,9 @@ dialog.wide:has(.route-compare){width:min(1020px,94vw)}
 .route-compare strong{color:var(--muted);font-size:15px}
 .route-compare .md{font-size:16px;line-height:1.65}
 .route-compare .md p{margin:6px 0}
+
+.joint-chapters,.flow-branch>label.joint-chapters{display:flex;align-items:center;gap:9px;white-space:normal;margin:12px 0;color:var(--ink);font-size:15px;cursor:pointer}
+.joint-chapters input[type=checkbox]{flex:none;width:17px;height:17px;margin:0;accent-color:var(--accent)}
+.draft-hint{border-left:3px solid #bc7923;padding:3px 12px;margin:12px 0}
+.draft-hint pre{white-space:pre-wrap;overflow-wrap:anywhere;background:var(--paper);padding:0;margin:5px 0;font-size:14px}
+.draft-hint .link{text-align:left;white-space:normal;overflow-wrap:anywhere;padding:4px 0}

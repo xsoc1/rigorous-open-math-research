@@ -2,6 +2,7 @@
 from pathlib import PurePosixPath
 from contextlib import contextmanager
 import re
+import manuscript_checks
 
 DELIVERABLE = {"lemma","result","counterexample","method"}
 FILENAMES = ("verification.md","核验说明.md")
@@ -26,6 +27,50 @@ def identifies(File):
 def originals(Files):
 	"""The same selection is used to create and to read a natural-language review."""
 	return [F for F in Files if F["role"] in ("proof","source") or identifies(F)]
+
+
+def data_gaps(Row, Index, Read):
+	"""Never infer a cited data file's identity from what happens to exist locally."""
+	if(not any(identifies(F) for F in Row["files"])):
+		return
+	Bound = {F["path"] for F in Row["files"] if F.get("sha256")}
+	Parents = None
+	for F in Row["files"]:
+		Name = F["path"]
+		if(not (F["role"]=="proof" or identifies(F)) or not Name.lower().endswith(manuscript_checks.MARKDOWN)
+			or F.get("state","same")!="same" or not F.get("sha256")):
+			continue
+		Body = Read(F)
+		if(b"](" not in Body and b"]:" not in Body):
+			continue
+		import research_check
+		Folder = PurePosixPath(Name).parent
+		for Line,_,Target in research_check.document_links(Body.decode("utf-8-sig",errors="replace"),Name):
+			if(not isinstance(Target,str) or Target in Bound):
+				continue
+			Path = PurePosixPath(Target)
+			# Ordinary reading links are not evidence. The table suffix and the
+			# article's data/verification directories have an explicit meaning.
+			if(not (Path.suffix.lower() in (".tsv",".csv") or
+				any(Path.is_relative_to(Folder/N) and Path!=Folder/N for N in ("verification","data")))):
+				continue
+			if(Parents is None):
+				import result_record
+				Parents,Seen,Queue = set(),set(),list(Row.get("needs",[]))
+				while(Queue):
+					K = Queue.pop()
+					if(K in Seen or not (Parent:=Index.get(K)) or not Parent.get("binding")):
+						continue
+					Seen.add(K)
+					Parents.update(A["path"] for A in Parent["files"] if A.get("sha256"))
+					Queue.extend(result_record.evidence_needs(Parent))
+			if(Target not in Parents):
+				yield dict(path=Name,line=Line,target=Target,
+					reason="未随附依据："+Target+"。请在随稿数据或对应原件中登记；本机同名文件不能代替。")
+
+
+def gap_message(Key, Problem):
+	return f'{Key} · {Problem["path"]} L{Problem["line"]} · {Problem["reason"]}'
 
 
 def require_kind(Row, *, Historical=False, Previous=None):
@@ -67,6 +112,7 @@ def compose(Root, Row, Fields):
 		Files.append(dict(role="note",locator="核验说明",path=Name))
 	elif(len(Notes)!=1 or Notes[0]["path"]!=Name):
 		raise ValueError("请只在 proof.md 旁新建 verification.md")
+	proof_locations(Row)
 	read(Files,lambda F: Raw)
 	return Path,Raw
 
@@ -83,6 +129,15 @@ def author_note(Root, Row, Fields):
 		yield
 
 
+def proof_locations(Row):
+	Proofs = [(I,F) for I,F in enumerate(Row["files"]) if F["role"]=="proof"]
+	if(len(Proofs)==1):
+		File = Proofs[0][1]
+		if(File["path"]=="research/results/"+Row["id"]+"/proof.md" and not File.get("locator","").strip()):
+			File["locator"] = "L1"
+	return Proofs
+
+
 def prepare(Root, Row, Local, *, Discover=False):
 	"""Resolve unambiguous defaults on the unpublished row before it is bound."""
 	if("binding" in Row):
@@ -93,11 +148,7 @@ def prepare(Root, Row, Local, *, Discover=False):
 	require_kind(Row)
 	if(Row.get("kind") not in DELIVERABLE):
 		return
-	Proofs = [(I,F) for I,F in enumerate(Row["files"]) if F["role"]=="proof"]
-	if(len(Proofs)==1):
-		File = Proofs[0][1]
-		if(File["path"]=="research/results/"+Row["id"]+"/proof.md" and not File.get("locator","").strip()):
-			File["locator"] = "L1"
+	Proofs = proof_locations(Row)
 	if(any(identifies(F) for F in Row["files"])):
 		if(not Proofs):
 			raise ValueError(Row["id"]+" · files：有核验说明，请同时登记 proof 原件")

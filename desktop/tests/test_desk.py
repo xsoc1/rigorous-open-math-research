@@ -435,6 +435,70 @@ class DeskTests(unittest.TestCase):
 		self.assertEqual(self.run_op("register",**Args),"A")
 		self.assertEqual(json.loads((self.Root/Saved["draft"]).read_bytes())["text"],"For all x")
 
+	def test_previews_in_a_central_project_keep_the_question_and_table_version(self):
+		self.start()
+		def attach(Name, Role, Body):
+			P = self.Root/Name
+			P.write_bytes(Body)
+			return dict(role=Role,path=Name,stamp=str(P.stat().st_mtime_ns),locator="L1")
+		(self.Root/"question.md").write_bytes(b"Every order")
+		Records = self.Root/"state/claims.json"
+		Records.parent.mkdir(exist_ok=True)
+		Records.write_text(json.dumps(dict(schema="mathdesk/claims-v1",claims=[
+			dict(id="Q",kind="question",title="Orders",text="All orders",needs=[],
+				files=[dict(role="note",path="question.md",locator="L1")])])),encoding="utf8")
+		Proof = attach("proof.md","proof",b"# Proof\nSee [table](rows.tsv).\n")
+		Args = dict(id="R",kind="result",title="First row",text="Every row",needs=[],files=[Proof],
+			base=str((self.Root/"state/claims.json").stat().st_mtime_ns),links=[dict(type="question",id="Q")],
+			write_note=dict(status="Self",scope="Rows",build="none"))
+		Data = attach("rows.tsv","data",b"1\t2\n")
+		Preview = self.run_op("register",preview=True,**Args)
+		self.assertEqual(Preview["advice"][0]["target"],"rows.tsv")
+		with self.assertRaisesRegex(ValueError,"rows.tsv"):
+			self.run_op("register",basis=Preview["basis"],**Args)
+		Args["files"].append(Data)
+		Clean = self.run_op("register",draft=True,**Args)
+		Pathname = self.Root/"question.md"
+		Pathname.write_bytes(b"First order")
+		with self.assertRaisesRegex(ValueError,"题面"):
+			self.run_op("register",basis=Clean["basis"],**Args)
+		Args["title"] = "Revised title"
+		Automatic = self.run_op("register",preview=True,**Args)
+		with self.assertRaisesRegex(ValueError,"题面"):
+			self.run_op("register",basis=Automatic["basis"],**Args)
+		self.assertFalse((self.Root/"verification.md").exists())
+		Pathname.write_bytes(b"Every order")
+		Table = self.Root/"rows.tsv"
+		Table.write_bytes(b"1\t3\n")
+		os.utime(Table,ns=(int(Data["stamp"]),int(Data["stamp"])))
+		with self.assertRaisesRegex(ValueError,"rows.tsv"):
+			self.run_op("register",basis=Clean["basis"],**Args)
+		Automatic = self.run_op("register",preview=True,**Args)
+		with self.assertRaisesRegex(ValueError,"rows.tsv"):
+			self.run_op("register",basis=Automatic["basis"],**Args)
+		Table.write_bytes(b"1\t2\n")
+		Data["stamp"] = str(Table.stat().st_mtime_ns)
+		self.assertEqual(self.run_op("register",basis=Clean["basis"],**Args),"R")
+		self.assertNotIn("draft_basis",(self.Root/"state/claims.json").read_text(encoding="utf8"))
+
+	def test_register_route_without_note_cannot_introduce_a_cycle(self):
+		self.start()
+		Proof = self.Root/"proof.md"
+		Proof.write_bytes(b"# Conditional\n")
+		Records = self.Root/"state/claims.json"
+		Records.parent.mkdir(exist_ok=True)
+		Records.write_text(json.dumps(dict(schema="mathdesk/claims-v1",claims=[
+			dict(id=K,title=K,kind="question",text=K) for K in ("Q","C")])),encoding="utf8")
+		def add(Key, Goal, Condition):
+			self.run_op("register",id=Key,title=Key,kind="result",text="Conditional",needs=[],
+				base=str(Records.stat().st_mtime_ns),links=[dict(type="question",id=Goal)],conditions=[Condition],
+				test="Try the smallest order.",files=[dict(role="proof",path="proof.md",locator="L1",stamp=str(Proof.stat().st_mtime_ns))])
+		add("First","C","Q")
+		Before = Records.read_bytes()
+		with self.assertRaisesRegex(ValueError,"循环"):
+			add("Second","Q","C")
+		self.assertEqual(Records.read_bytes(),Before)
+
 	def test_register_note_and_source(self):
 		self.start()
 		Files = []

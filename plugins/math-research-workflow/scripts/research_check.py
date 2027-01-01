@@ -104,7 +104,7 @@ def document_links(Text, Name, Advice=None):
 
 def local_links(Root, Names, Identifiers, Advice=None):
 	for Name in sorted(Names):
-		if(not Name.endswith(".md") or Name.startswith((".github/","research/work/"))):
+		if(not Name.lower().endswith(manuscript_checks.MARKDOWN) or Name.startswith((".github/","research/work/"))):
 			continue
 		P = reading.local(Root,Name)
 		if(not P.is_file()):
@@ -299,6 +299,10 @@ def inspect(Root, Base):
 		# A correction or counterexample can point at an ambiguous old row without citing it as proof.
 		Needed = {N for R in Compared if R["id"] in Required for N in R["closure"]}
 		Messages = set()
+		for Row in Compared:
+			for P in Row["check"].get("missingData",[]):
+				Messages.add(verification_note.gap_message(Row["id"],P))
+				note("links",P["reason"],Row,Name=P["path"],Loc="L"+str(P["line"]))
 		for K in sorted(Misplaced.keys() | {R["id"] for R in Compared}):
 			Issue = results.relation_issue(Rows[K])
 			if(Issue):

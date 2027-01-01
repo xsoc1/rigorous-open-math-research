@@ -4,6 +4,7 @@ from copy import deepcopy
 from pathlib import Path, PurePosixPath
 import os
 import re
+import manuscript_checks
 from urllib.parse import quote, urlsplit
 
 import project_modules as modules
@@ -23,7 +24,7 @@ MAX_FILE = 8_000_000
 MAX_TOTAL = 64_000_000
 MAX_FILES = 768
 HISTORY_LINKS = {"corrects","related","generalizes","specializes","question"}
-TYPES = {".md",".tex",".txt",".lean",".json",".tsv",".csv",".pdf",".png",".jpg",".jpeg",".bib"}
+TYPES = {*manuscript_checks.MARKDOWN,".tex",".txt",".lean",".json",".tsv",".csv",".pdf",".png",".jpg",".jpeg",".bib"}
 REPO = re.compile(r"[\w.-]+/[\w.-]+",re.ASCII)
 
 
@@ -33,7 +34,7 @@ def material_path(Name):
 	Parts = PurePosixPath(Name)
 	ensure(len(Name)<=520,"路径过长: "+Name)
 	if(len(Parts.parts)==1):
-		ensure(Parts.suffix.lower() in (".md",".lean",".tex") and not re.fullmatch(
+		ensure(Parts.suffix.lower() in (*manuscript_checks.MARKDOWN,".lean",".tex") and not re.fullmatch(
 			r"(?:readme(?:[_.-].*)?|research_map|reproduce|research_hints|security|license|changelog)\.md",Name,re.I),
 			"请勿将项目入口作为交付原件: "+Name)
 	ensure(not set(s.casefold() for s in Parts.parts).intersection({"state","node_modules","__pycache__","secrets","work","dist","target"}),
@@ -176,6 +177,15 @@ def same_draft(Source, Edition):
 		and anchors(Source)==anchors(Edition))
 
 
+def history_form(Row, Index):
+	"""Compare both carriers using the actual source version, never a guessed draft."""
+	for L in Row.get("links",[]):
+		if(L["type"]=="corrects" and (Source:=Index.get(L["id"])) and same_draft(Source,Row)):
+			return dict(Row,links=[E for E in Row["links"] if E!=L],
+				history_links=[*Row.get("history_links",[]),dict(L,sameProof=True,version=version(Source))])
+	return Row
+
+
 def route_issues(View, Keys):
 	Selected = set(Keys)
 	for Key in Keys:
@@ -241,7 +251,7 @@ class ReferenceIndex:
 				Names.add(Path)
 		Reading.difference_update(Names)
 		for Name in sorted(Names|Reading):
-			if(Name.endswith(".md")):
+			if(Name.lower().endswith(manuscript_checks.MARKDOWN)):
 				if(Name not in self.links):
 					Text = review.read(local(View.root,Name),MAX_FILE).decode("utf-8-sig")
 					self.advice[Name] = []
@@ -478,6 +488,13 @@ class Collection:
 		Local = self.check_legacy_pages()
 		for K,R in self.records.items():
 			self.reading_edges(K,R)
+			if(not self.publish and R.get("materials")):
+				# A reading association does not opt either party into merging a chapter.
+				Reading = [F for F in R["materials"] if not modules.SECTION.fullmatch(F["path"])]
+				if(Reading):
+					R["materials"] = Reading
+				else:
+					R.pop("materials")
 			if(K in Local and R.get("route_pages")):
 				R["route_local"] = True
 			for F in R.get("files",[]):
@@ -717,7 +734,7 @@ class Collection:
 	def references(self):
 		Included = {S["path"] for S in self.survey if S["action"]!="deferred"}
 		for Name,Raw in list(self.paths.items()):
-			if(not Name.endswith(".md")):
+			if(not Name.lower().endswith(manuscript_checks.MARKDOWN)):
 				continue
 			for Dest,Pathname in local_references(Raw.decode("utf-8-sig"),Name):
 				if(Pathname in self.paths or Pathname in Included or any(Pathname==modules.RESULTS+K+"/claim.json" for K in self.records)):

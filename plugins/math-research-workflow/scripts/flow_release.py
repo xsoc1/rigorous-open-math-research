@@ -423,7 +423,7 @@ def assemble(View, Group, Folder, Branch):
 		for Key in Group.inherited:
 			ensure(not Target.reason(Key,Inherited=True) and same_version(View.rows[Key],Target.rows[Key]),"主线前提需复查："+Key)
 		Existing = set(Group.inherited)-Target.shareable
-		Writes,Old,Added = proposal(Target,Group.records,Group.paths,Inherited=Existing)
+		Writes,Old,Added = proposal(Target,Group.records,Group.paths,Inherited=Existing,Chapters=Group.chapters)
 		commit_additions(Target,Writes,Old,Inherited=Existing)
 	with modules.snapshot():
 		Pages = update_readers(Folder,Group)

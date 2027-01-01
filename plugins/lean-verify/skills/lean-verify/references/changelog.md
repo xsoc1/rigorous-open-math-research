@@ -1,5 +1,9 @@
 # Release history
 
+## 2.45.0 · MathDesk 0.9.15 (2027-01-01)
+
+Pair with the data-aware result form. Lean sources and supporting tables keep distinct roles; compiler and review scope are unchanged.
+
 ## 2.44.0 · MathDesk 0.9.14 (2026-12-30)
 
 Paired with the new draft and source registration form. Compiler checks and existing evidence retain their original scope.

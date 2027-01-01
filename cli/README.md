@@ -17,7 +17,9 @@ Windows 也可从解压目录使用 `mathdesk.cmd` (需 Python 启动器); 在 L
 - 用 `mathdesk intake --project P --query "关键词"` 读取同一份前沿资料, 核查原文后再引用. 只有获准联网时才用 `--refresh`. 用 `mathdesk snapshot --project P --survey --reviews` 查阅工作台使用的命题、路线和核验信息, `catalogue --project P` 查看完整目录.
 - `mathdesk record --project P --input handoff.json` 记录有意义的进展. 用 `mathdesk delivery --project P --claim ID` 查缺口. `mathdesk result P --evidence ID` 查看依据及范围. 当 `localSources.problems` 非空时, 取回同版源码再复用; `recorded` 只说明原来核过哪一版. 组装候选和作者核验不授予证明等级.
 - 已准备依赖时，用 `mathdesk develop --project P --output LOGS --direct check --file Proof.lean` 试编。输出目录在项目外；不生成保存回执或核验等级。
-- 写完 `proof.md` 后，用 `mathdesk result P --template ID --markdown` 生成[登记表](plugins/math-research-workflow/skills/math-research-workflow/references/result-record.md#markdown)。`--draft ID --input FILE` 预检并保存本地稿；`--bind ID --input FILE` 才登记。两者都接受原 JSON 或 `--input -`。直接填写过的清单仍可用 `--bind ID`。核验说明写状态、范围和 Lean 编译结果；有 Lean 只交源码，复审按需进行。
+- 写完 `proof.md` 后，用 `mathdesk result P --template ID --markdown` 生成[登记表](plugins/math-research-workflow/skills/math-research-workflow/references/result-record.md#markdown)。引用本地表格时加一行 `随稿数据：verification/rows.tsv | 第 2 至 40 行`。核验说明写状态、范围和 Lean 编译结果；有 Lean 只交源码，复审按需进行。
+- `--draft ID --input FILE` 保存本地稿。核对后用 `--bind ID --input FILE` 登记，可指定预检返回的草稿文件。原 JSON、`--input -` 和已有清单的 `--bind ID` 仍可用。若题面或依据改变，请先对照原文，再重新预检。
+- `brief --project P --claim Q --compact` 给出该问题直连的近期成果和检索命令；不把进展当作前提。合稿时，在 `flow pack` 或 `flow share` 及对方 `flow receive` 的预览和确认中都加 `--with-survey`。
 
 [完整命令与数据格式](plugins/math-research-workflow/skills/math-research-workflow/references/harness.md) · [独审与封装](plugins/lean-verify/skills/lean-verify/references/v2-submission.md) · [工作流入口](agent/mathdesk/skills/mathdesk/SKILL.md)
 

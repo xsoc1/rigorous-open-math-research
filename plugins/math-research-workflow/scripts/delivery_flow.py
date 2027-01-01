@@ -23,8 +23,8 @@ FIELDS = {
 	"capabilities":(), "plan":("base","claims","repository"), "assets":("query","claims","fields"),
 	"impact":("base","claims"), "coverage":("claims",), "trace":("declaration",),
 	"register":("claims","as"), "part":("claims","root","title","needs","as"),
-	"borrow":("claims",), "pins":(), "receive":("link",),
-	"sources":("claims",), "pack":("claims","owners"), "share":("claims","repository","branch","owners"),
+	"borrow":("claims",), "pins":(), "receive":("link","withSurvey"),
+	"sources":("claims",), "pack":("claims","owners","withSurvey"), "share":("claims","repository","branch","owners","withSurvey"),
 	"stage":("claims","base","repository","branch","owners"), "publish":("claims","base","repository","branch","owners")
 }
 FILES = {"register","receive","trace"}
@@ -43,7 +43,9 @@ def validate(Request, Source, Output, Confirm):
 		if(K not in Request):
 			continue
 		Value = Request[K]
-		if(K=="owners"):
+		if(K=="withSurvey"):
+			ensure(isinstance(Value,bool),"请指定是否一并传递综述小节")
+		elif(K=="owners"):
 			ensure(isinstance(Value,dict) and len(Value)<=768 and all(
 				re.fullmatch(r"(?:sym|topic|ref)-[\w.-]{1,72}",Name) and isinstance(Ids,list)
 				and len(Ids)<=256 and all(isinstance(I,str) for I in Ids) and len(Ids)==len(set(Ids))
@@ -83,7 +85,8 @@ def view(Root, Base="", Cache=None):
 
 
 def intake(View, Op, Request, Source, Confirm):
-	Origin = {}
+	Origin,Chapters,Supplied = {},{},()
+	WithSurvey = Request.get("withSurvey",False)
 	Keys = Request.get("claims")
 	if(Op=="receive"):
 		if(Source):
@@ -91,11 +94,13 @@ def intake(View, Op, Request, Source, Confirm):
 		else:
 			import flow_github
 			Raw = flow_github.download(Request["link"])
-		Manifest,Writes,Old,Added = exchange.receive(View,Raw)
+		Manifest,Writes,Old,Added = exchange.receive(View,Raw,WithSurvey=WithSurvey)
 		if(not Source):
 			ensure(flow_github.LINK.fullmatch(Request["link"])[1].casefold()==Manifest["repository"].casefold(),
 				"附件仓库与成果来源不一致，请向发送者核实")
 		Records = Manifest["records"]
+		Chapters = Manifest.get("chapters",{})
+		Supplied = set(Manifest["files"]) - (set() if WithSurvey else Chapters.keys())
 		Origin = dict(repository=Manifest["repository"],commit=Manifest["commit"],link=Request.get("link"),
 			package=state.digest(Raw),versions=Manifest["pins"])
 	else:
@@ -111,12 +116,15 @@ def intake(View, Op, Request, Source, Confirm):
 		else:
 			Records,Blobs = exchange.registration(View,Source,Keys[0],Request.get("as"))
 		Writes,Old,Added = exchange.proposal(View,Records,Blobs,Sender=Origin.get("repository",""))
-	Preview = exchange.preview(View,Op,Records,Writes,Added,Origin)
+		Supplied = Blobs
+	if(Chapters):
+		Origin.update(chapters={P:C["title"] for P,C in Chapters.items()},withSurvey=WithSurvey)
+	Preview = exchange.preview(View,Op,Records,Writes,Added,Origin,Supplied=Supplied)
 	if(not Writes):
 		return dict(Preview,status="unchanged")
 	if(Confirm):
 		ensure(Confirm==Preview["token"],"来源、项目或接入范围已变化，请重新预览")
-		exchange.commit_additions(View,Writes,Old)
+		exchange.commit_additions(View,Writes,Old,Chapters=Chapters if WithSurvey else None)
 	return dict(Preview,status="applied" if Confirm else "preview")
 
 
@@ -140,7 +148,7 @@ def outbound(View, Op, Request, Output, Confirm, Connection):
 		Status = "blocked" if not Result["checks"]["ok"] else "published" if "pull" in Result else "staged" if Output else "preview"
 		return dict(Result,status=Status)
 	Group = materials.Collection(View,Keys,Owners=Request.get("owners"))
-	Raw,Manifest = exchange.pack(Group)
+	Raw,Manifest = exchange.pack(Group,WithSurvey=Request.get("withSurvey",False))
 	Result = dict(Group.describe(),status="preview",repository=Group.repository,commit=Group.commit,
 		versions=Manifest["pins"],bytes=len(Raw))
 	if(Statements:=exchange.route_summary(Group.records,View.raw)):
@@ -236,6 +244,8 @@ def cli(Args):
 def from_args(Args):
 	FromFlags = {K:getattr(Args,K) for K in ("claims","needs","query","link","base","branch","repository","title","root","declaration","as","fields")
 		if getattr(Args,K) is not None}
+	if(getattr(Args,"withSurvey",False)):
+		FromFlags["withSurvey"] = True
 	if(Args.input):
 		ensure(not FromFlags and not Args.operation,"JSON 和命令行操作只选择一种")
 		Raw = sys.stdin.buffer.read(1_000_001) if str(Args.input)=="-" else review.read(Args.input,1_000_000)

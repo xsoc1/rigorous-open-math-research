@@ -1,6 +1,6 @@
 {
   "name": "lean-verify",
-  "version": "2.44.0",
+  "version": "2.45.0",
   "description": "Develop Lean proofs, verify selected declarations and document the compiler result, premises and axiom closure. Independent review is optional.",
   "author": {
     "name": "xsoc1"

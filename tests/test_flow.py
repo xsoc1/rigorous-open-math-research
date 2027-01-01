@@ -643,6 +643,14 @@ class FlowTests(unittest.TestCase):
 		R = P["records"]["Result"]
 		self.assertEqual(R["links"],[])
 		self.assertEqual(R["history_links"],[dict(id="Draft",type="corrects",sameProof=True,version=assets.version(Draft))])
+		self.assertEqual(materials.history_form(New,{"Draft":Draft}),R)
+		Edges = [dict(type="related",id="Q"),*New["links"]]
+		self.assertTrue(exchange.same_registration(dict(New,links=Edges),dict(New,links=Edges[::-1]),"team/math",{"Draft":Draft}))
+		self.assertTrue(exchange.same_registration(R,New,"team/math",{"Draft":Draft}))
+		Mistake = dict(R,history_links=[dict(R["history_links"][0],version="d"*64)])
+		self.assertFalse(exchange.same_registration(Mistake,New,"team/math",{"Draft":Draft}))
+		Plain = {K:V for K,V in New.items() if K!="formal"}
+		self.assertEqual(materials.history_form(Plain,{"Draft":Draft})["history_links"],R["history_links"])
 		self.assertTrue(assets.same_version(New,R))
 		self.assertNotIn("Draft",P["records"])
 		View.raw["Draft"] = Draft
@@ -1310,9 +1318,9 @@ class NoteTest(unittest.TestCase):
 		self.sibling("Other")
 		Chapter = self.root/"research/survey/bounds.md"
 		Chapter.parent.mkdir()
-		Chapter.write_text("## Bounds\n[X](#sym-x) [Root](#claim-Root)\n\n"
+		Chapter.write_text("## Bounds\n[X][xs] [Root](#claim-Root)\n\n"
 			"[Y](#sym-y) [Other](#claim-Other) [source](#ref-article)\n\n"
-			"[both](#sym-z) [root](#claim-Root) [other](#claim-Other)\n",encoding="utf8")
+			"[both](#sym-z) [root](#claim-Root) [other](#claim-Other)\n\n[xs]: #sym-x\n",encoding="utf8")
 		notes.apply(self.root,dict(sync=["Bounds"],symbols={K:dict(name=K,meaning=K) for K in "xyz"},
 			sources=dict(article=dict(title="Article",claims=["Root"],depends=["Root"],url="https://example.org",
 				status="used",locator="1",version="v1",impact="bounds"))))
@@ -1543,6 +1551,174 @@ $x [real](missing.md)"""
 			(1,"proof.md","docs/proof.md"),(3,"appendix.md","docs/appendix.md")])
 		self.assertEqual(Warnings[0][0],4)
 
+	def test_draft_keeps_its_actual_premise_and_not_its_title(self):
+		import result_form
+		self.assertEqual(self.manuscript("无源码").returncode,0)
+		Where = self.folder/"claim.json"
+		Parent = json.loads(Where.read_bytes())
+		P = self.folder.parent/"Next"/"proof.md"
+		P.parent.mkdir()
+		P.write_bytes(b"# Next\nProof.\n")
+		Row = dict(id="Next",kind="lemma",title="Next",text="Next step",needs=["Root"],files=[
+			dict(role="proof",path="research/results/Next/proof.md",locator="L2")],
+			write_note=dict(status="Author",scope="Paper",build="none"))
+		First = result_form.checkpoint(self.root,Row)
+		Args = [sys.executable,"-I","-B","-X","utf8",str(SOURCE/"cli/mathdesk.py"),"result",str(self.root),
+			"--bind","Next","--input",str(self.root/First["draft"])]
+		Revised = dict(Parent,text="For positive integers.")
+		del Revised["binding"]
+		records.bind(Revised,{})
+		Where.write_bytes(records.state.json_bytes(Revised))
+		Bad = subprocess.run(Args,capture_output=True)
+		self.assertNotEqual(Bad.returncode,0)
+		self.assertIn("直接前提",(Bad.stdout+Bad.stderr).decode())
+		self.assertFalse((P.parent/"verification.md").exists())
+		Where.write_bytes(records.state.json_bytes(dict(Parent,title="Better title")))
+		subprocess.run(Args,capture_output=True,check=True)
+		self.assertNotIn("draft_basis",json.loads((P.parent/"claim.json").read_bytes()))
+
+	def test_json_defaults_are_the_same_for_preflight_and_registration(self):
+		(self.folder/"proof.md").write_bytes(b"# Title\nProof.\n")
+		Row = dict(id="Root",kind="result",text="A statement.",title="Title",needs=[],
+			files=[dict(role="proof",path="research/results/Root/proof.md")],
+			write_note=dict(status="Self",scope="Paper",build="none"))
+		def submit(Mode, Object):
+			return subprocess.run([sys.executable,"-I","-B","-X","utf8",str(SOURCE/"cli/mathdesk.py"),
+				"result",str(self.root),Mode,"Root","--input","-"],input=records.state.json_bytes(Object),capture_output=True)
+		Draft = json.loads(submit("--draft",Row).stdout)
+		Saved = json.loads((self.root/Draft["draft"]).read_bytes())
+		self.assertEqual(Saved["files"][0]["locator"],"L1")
+		self.assertNotEqual(submit("--bind",dict(Saved,text="Edited.")).returncode,0)
+		self.assertFalse((self.folder/"claim.json").exists())
+		Success = submit("--bind",Row)
+		self.assertEqual(Success.returncode,0,Success.stderr)
+
+	def test_explicit_tables_and_pinned_parent_are_not_local_substitutes(self):
+		import result_form
+		Table = self.folder/"a table.tsv"
+		Table.write_bytes(b"x\ty\n1\t2\n")
+		Name = "research/results/Root/a table.tsv"
+		self.assertEqual(self.manuscript("无源码",Extra=[dict(path=Name,role="data",locator="All")]).returncode,0)
+		F = self.folder.parent/"Next"/"proof.md"
+		F.parent.mkdir()
+		F.write_bytes(b"# Next\n[table][a][read](read.md)\n[a]: ../Root/a%20table.tsv\n\n[reading](read.md)\n"
+			b"\n`[example](fake.csv)`\n[remote](https://example.org/y.csv)\n")
+		Form = "# Next\n成果编号：Next\n核验状态：自查\nLean 编译：无源码\n@@陈述\nAll terms.\n@@范围\nPaper."
+		def preview(Fields):
+			return result_form.checkpoint(self.root,result_form.parse(self.root,"Next",Form.replace("@@陈述",Fields+"\n@@陈述")),Save=False)
+		self.assertEqual([I["target"] for I in preview("")["advice"]],[Name])
+		self.assertFalse(preview("直接前提：Root")["advice"])
+		self.assertFalse(preview("随稿数据："+Name)["advice"])
+		Changed = F.with_suffix(".markdown")
+		Changed.write_bytes(b"# Proof\n> [Rows](\n>   <../Root/a table.tsv>)\n")
+		Row = result_form.parse(self.root,"Next",Form)
+		Row.pop("write_note")
+		Row["files"][0]["path"] = Changed.relative_to(self.root).as_posix()
+		Row["files"][1]["path"] = "research/results/Next/review-note.md"
+		shutil.copyfile(self.folder/"verification.md",F.parent/"review-note.md")
+		Problem = result_form.checkpoint(self.root,Row,Save=False)["advice"][0]
+		self.assertEqual((Problem["target"],Problem["line"]),(Name,2))
+		Q = self.folder.parent/"Q/claim.json"
+		Q.parent.mkdir()
+		Q.write_bytes(records.state.json_bytes(dict(id="Q",kind="question",title="Goal",text="Does it follow?")))
+		Row = result_form.parse(self.root,"Next",Form.replace("@@陈述","所属问题：Q\n待证条件：Root\n@@陈述")+" \n@@检验\nWhen does this apply?")
+		Preview = result_form.checkpoint(self.root,Row,Save=False)
+		self.assertEqual(Preview["basis"]["parents"],{})
+		(self.folder/"proof.md").write_bytes(b"# Altered\n")
+		with self.assertRaisesRegex(ValueError,"Root/proof.md"):
+			result_form.checkpoint(self.root,Row,Save=False)
+
+	def test_joint_section_is_additive_and_both_ends_choose(self):
+		import research_notes as notes
+		for Root in (self.root,self.dest):
+			Intro = Root/notes.PAPER
+			Intro.parent.mkdir()
+			Intro.write_bytes(b"# Study\n")
+			notes.apply(Root,dict(sync="*"))
+		self.assertEqual(self.manuscript("无源码").returncode,0)
+		self.sibling("Other")
+		Page = "research/survey/Root.md"
+		Pathname = self.root/Page
+		Pathname.parent.mkdir(exist_ok=True)
+		Pathname.write_bytes(b"## Bound\n\n[Proof][r] [symbol][s]\n\n[r]: #claim-Root\n[s]: #sym-x\n[unused]: #claim-Other\n")
+		(Pathname.parent/"Combined.md").write_bytes(b"## Mixed\n\n[A](#claim-Root)\n\n> [B][b][A](#claim-Root)\n>\n> [b]: #claim-Other\n")
+		(Pathname.parent/"other.md").write_bytes(b"## Other\n\n[Proof](#claim-Root)\n")
+		notes.apply(self.root,dict(sync="*",symbols=dict(x=dict(name="x",meaning="a real number"))))
+		for Include in (False,True):
+			Zip = self.base/("joint.zip" if Include else "solo.zip")
+			Pack = self.flow("pack",Fields=dict(withSurvey=Include),Output=Zip)
+			self.assertEqual(Pack["status"],"saved",Pack)
+			with ZipFile(Zip) as Z:
+				self.assertEqual([N for N in Z.namelist() if "/survey/" in N],["files/"+Page] if Include else [])
+		def receive(Include, Token=None):
+			return flow.execute(self.dest,dict(schema=flow.SCHEMA,operation="receive",withSurvey=Include),
+				Source=Zip,Confirm=Token)
+		Read = receive(False)
+		Joint = receive(True)
+		self.assertNotIn(Page,Read["paths"])
+		self.assertIn(Page,Joint["paths"])
+		self.assertEqual(receive(False,Joint["token"])["status"],"blocked")
+		self.assertFalse((self.dest/"research/results/Root/claim.json").exists())
+		self.assertEqual(receive(False,Read["token"])["status"],"applied")
+		self.assertFalse((self.dest/Page).exists())
+		Preview = receive(True)
+		self.assertEqual(Preview["added"],[])
+		self.assertEqual(receive(True,Preview["token"])["status"],"applied")
+		self.assertEqual((self.dest/Page).read_bytes(),Pathname.read_bytes())
+		self.assertTrue((self.dest/Page).with_suffix(".sync.json").is_file())
+		self.assertEqual(receive(True)["status"],"unchanged")
+		self.assertFalse(notes.summary(self.dest)["revisit"])
+		Book = notes.survey(self.dest,notes.load(self.dest)[1],notes.claims(self.dest))
+		self.assertIn(b"[r]: ../research/results/Root/proof.md",
+			notes.public_delivery.render(self.dest,Book,notes.claims(self.dest),{},notes.LINK))
+
+	def test_chapter_namespace_does_not_authorize_unrequested_data(self):
+		Shelf = self.root/"research/survey"
+		Shelf.mkdir()
+		(Shelf/"table.tsv").write_bytes(b"x\ty\n")
+		self.assertEqual(self.manuscript("无源码",Extra=[dict(path="research/survey/table.tsv",role="data",locator="L1")]).returncode,0)
+		Zip = self.base/"paper.zip"
+		self.assertEqual(self.flow("pack",Output=Zip)["status"],"saved")
+		self.assertIn("research/survey/table.tsv",self.flow("receive",Root=self.dest,Source=Zip)["paths"])
+		Group = materials.Collection(flow.view(self.root),["Root"])
+		for Name in ("Other.md","Root.sync.json"):
+			Group.paths["research/survey/"+Name] = b"local"
+			with self.assertRaisesRegex(ValueError,"综述或同步记录"):
+				exchange.pack(Group)
+			Group.paths.pop("research/survey/"+Name)
+
+	def test_question_brief_prefers_recent_results_not_a_proof_cone(self):
+		import math_harness
+		self.assertEqual(self.manuscript("无源码").returncode,0)
+		Q = self.folder.parent/"Order"/"claim.json"
+		Q.parent.mkdir()
+		(Q.parent/"question.md").write_bytes(b"All orders")
+		Q.write_bytes(records.state.json_bytes(dict(id="Order",title="Orders",kind="question",text="All orders",files=[
+			dict(role="note",path="research/results/Order/question.md",locator="L1")])))
+		for Key in ("Root","Zed","First"):
+			if(Key!="Root"):
+				self.sibling(Key)
+			P = self.folder.parent/Key/"claim.json"
+			P.write_bytes(records.state.json_bytes(dict(json.loads(P.read_bytes()),links=[dict(type="question",id="Order")])))
+			self.git("add","research")
+			self.git("commit","-qm",Key)
+		self.sibling("Unrelated",["Root"])
+		Brief = math_harness.compact(math_harness.brief(self.root,Claim="Order"))["question_work"]
+		self.assertEqual(Brief["count"],3)
+		self.assertEqual([R["id"] for R in Brief["results"]],["First","Zed"])
+		self.assertEqual(Brief["query"][-2:],["--query","Order"])
+		self.assertTrue((self.root/Brief["original"]).is_file())
+		self.assertNotIn("question_work",math_harness.brief(self.root,Claim="First"))
+
+	def test_swallowed_paragraph_advice_leaves_real_links_visible(self):
+		import result_form
+		Bad = "# Proof\n$$\nx+y\n>\nSee [table](x.tsv).\n\n$$\nx $z$\n"
+		Hints = result_form.inspect("proof.md",Bad.encode())
+		self.assertEqual([H["line"] for H in Hints],[2,7])
+		self.assertIn("x+y",Hints[0]["excerpt"])
+		self.assertEqual(list(research_check.document_links(Bad,"proof.md")),[(5,"x.tsv","x.tsv")])
+		self.assertFalse(result_form.inspect("proof.md",b"> $$\n> x\n> $$\n\n~~~\n$$\n>\n~~~\n$$\nx\n> 0\n$$\n"))
+
 	def test_markdown_draft_edits_before_binding_and_writes_only_one_survey(self):
 		import research_notes as notes
 		Intro = self.root/notes.PAPER
@@ -1581,9 +1757,25 @@ $x [real](missing.md)"""
 		self.assertNotEqual(submit("--bind",Form+"\n## Duplicate\n").returncode,0)
 		self.assertFalse((self.folder/"claim.json").exists())
 		self.assertFalse((self.folder/"verification.md").exists())
+		Condition = self.folder.parent/"Condition"/"question.md"
+		Condition.write_bytes(b"Order one only")
+		Wrong = submit("--bind")
+		self.assertNotEqual(Wrong.returncode,0)
+		self.assertIn("Condition/question.md",(Wrong.stderr+Wrong.stdout).decode())
+		self.assertFalse((self.folder/"verification.md").exists())
+		Condition.write_bytes(b"All positive orders")
+		self.assertEqual(submit("--draft",Form.replace("Sign argument.","Updated argument.")).returncode,0)
+		Earlier = submit("--bind")
+		self.assertNotEqual(Earlier.returncode,0)
+		self.assertIn("综述",(Earlier.stdout+Earlier.stderr).decode())
+		self.assertFalse((self.root/"research/survey/Root.md").exists())
+		self.assertEqual(submit("--draft",Form.replace(r"$x\ge0$",r"$x>0$")).returncode,0)
+		self.assertNotEqual(submit("--bind").returncode,0)  # Same originals, different form.
+		self.assertEqual(submit("--draft").returncode,0)
 		Ok = submit("--bind")
 		self.assertEqual(Ok.returncode,0,Ok.stderr)
 		Row = json.loads((self.folder/"claim.json").read_bytes())
+		self.assertNotIn("draft_basis",Row)
 		self.assertEqual(Row["text"],r"$x\ge0$")
 		self.assertEqual(Row["needs"],[])
 		self.assertEqual(set(Row["route_pages"]),{"Condition","Question"})

@@ -8,11 +8,13 @@ import json
 import os
 from pathlib import Path
 import re
+import subprocess
 import sqlite3
 import sys
 
 import issue_assignments
 import lean_step
+import project_modules as modules
 import public_delivery
 import reading_materials
 from reading_materials import local, require_text
@@ -328,6 +330,47 @@ def import_warnings(Entry):
 			yield f'本次交接引用 {I["path"]}，第 {I["revision"]} 次交接的原件{Why}'
 
 
+def question_work(Root, Rows, Focus):
+	"""Two reading pointers, not more proof dependencies or inferred grades."""
+	import verification_note
+	Index = {R["id"]:R for R in Rows}
+	if(Index.get(Focus,{}).get("kind") not in ("question","open")):
+		return
+	Items = {}
+	for R in Rows:
+		if(R["kind"] not in verification_note.DELIVERABLE or R.get("aliasOf") or not R.get("binding")):
+			continue
+		if(not any(L["type"]=="question" and L["id"]==Focus for L in R.get("links",[]))):
+			continue
+		Proof = next((F["path"] for F in R.get("files",[]) if F["role"]=="proof"),None)
+		if(Proof):
+			Items[R["id"]] = dict(id=R["id"],title=R["title"][:100],proof=Proof)
+	if(not Items):
+		return
+	# Use the existing ledger order without Git. A bounded local history also
+	# works in fresh checkouts, where all modification times are the same.
+	Order = {}
+	if(len(Items)>2 and (Root/".git").exists() and modules.enabled(Root)):
+		import research_check
+		try:
+			Recent = research_check.git(Root,"log","-n","16","--format=","--no-merges","--no-renames",
+				"--no-ext-diff","--no-textconv","--name-only","-z","--",modules.RESULTS+"*/claim.json")
+		except (OSError,ValueError,subprocess.TimeoutExpired):
+			Recent = b""
+		for Pathname in Recent.split(b"\0"):
+			M = modules.CLAIM.fullmatch(Pathname.decode("utf8","replace"))
+			if(M and M[1] in Items):
+				Order.setdefault(M[1],Items[M[1]])
+	Order.update(reversed(list(Items.items())))
+	import research_routes
+	Pages = research_routes.question_files(Index[Focus])
+	Work = dict(question=Focus,count=len(Items),results=list(Order.values())[:2],
+		query=["flow","assets","--project",".","--query",Focus])
+	if(Pages):
+		Work["original"] = Pages[0]["path"]
+	return Work
+
+
 def brief(Root, Count=1, Capture=None, *, Claim=None, Cache=None):
 	Report = history(Root, Count, Capture=Capture)
 	Pages, Warnings = {}, []
@@ -370,6 +413,8 @@ def brief(Root, Count=1, Capture=None, *, Claim=None, Cache=None):
 			if((Root/".git").exists() and Report["research"]["survey"] and not Report["research"]["revisit"]
 				and not local(Root,public_delivery.PAGE).is_file()):
 				Warnings.append("GitHub survey missing; rebuild locally with research --github.")
+		if(Focus and (Work:=question_work(Root,Rows,Focus))):
+			Report["question_work"] = Work
 	except (OSError,ValueError,TypeError,AttributeError,KeyError) as Error:
 		Warnings.append("Could not inspect research index: "+str(Error))
 	try:
@@ -444,6 +489,7 @@ def parser(Program=None):
 	Flow.add_argument("--output",type=Path,help="new local ZIP or staging directory outside the project")
 	Flow.add_argument("--confirm",help="apply only the exact preview with this token")
 	Flow.add_argument("--claim",dest="claims",action="append")
+	Flow.add_argument("--with-survey",dest="withSurvey",action="store_true",help="pack, share or accept selected standalone survey chapters for a joint manuscript")
 	Flow.add_argument("--need",dest="needs",action="append")
 	for Name in ("query","link","base","branch","repository","title","root","declaration","as","fields"):
 		Flow.add_argument("--"+Name)

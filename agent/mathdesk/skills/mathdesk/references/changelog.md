@@ -1,5 +1,9 @@
 # MathDesk
 
+## 0.9.15
+
+Compare drafts with the original question and premises, attach cited data, and opt into joint survey sections. Locate broken displays and recent results by question.
+
 ## 0.9.14
 
 Check cited question pages, retain references across individual and joint transfers, and inspect private drafts before registering a Markdown form.

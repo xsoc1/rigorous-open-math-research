@@ -157,9 +157,18 @@ def register(Root, Request):
 			return result_form.checkpoint(Root,Row,Save=Request.get("draft") is True,Discover=False)
 		with verification_note.author_note(Root,Row,Request.get("write_note")):
 			verification_note.prepare(Root,Row,library.checked)
-			results.bind(Row,{R["id"]:R for R in All["claims"]},Root)
-			if("route" in Row):
-				results.records(dict(All,claims=[*All["claims"],Row]))
+			Index = {R["id"]:R for R in All["claims"]}
+			results.bind(Row,Index,Root)
+			if(Row["kind"] in verification_note.DELIVERABLE):
+				import result_form
+				result_form.check_basis(Root,Row,Index,Request.get("basis"))
+				if("route" in Row or Needs or any(verification_note.identifies(F) for F in Row["files"])):
+					for Item in results.checked_rows(Root,dict(All,claims=[*All["claims"],Row]),Key):
+						if(Problems:=Item["check"].get("missingData")):
+							raise ValueError(verification_note.gap_message(Item["id"],Problems[0]))
+						for F in Item["files"]:
+							if(F["state"]!="same"):
+								raise ValueError(Item["id"]+" · 请核对原件："+F["path"])
 			Data["claims"].append(Row)
 			Body = research_state.json_bytes(Row if Modular else Data)
 			if(len(Body)>1_000_000):

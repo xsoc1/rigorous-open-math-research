@@ -17,9 +17,13 @@
 
 **先让读者看到问题.** 总览从 `state/overview.md` 读取研究目标和数学背景, 再显示选中的命题. 按 [math-writing 约定](../plugins/math-research-workflow/skills/math-research-workflow/references/mathematical-writing.md) 写清量词、假设和已知结论的限度. 改变目标时保留原稿与成立范围, 更新总览和接续位置. 背景只写问题的由来和主要困难, 进展另放接续页. 计算表和证书先用 `purpose` 交代判定目标、表格读法和推论边界. 局部结果按实际范围登记。
 
-**新稿登记。** 用 `mathdesk result P --template ID --markdown` 获取[登记表](../plugins/math-research-workflow/skills/math-research-workflow/references/result-record.md#markdown)。`--question` 选目标，`--condition` 选待证条件，`--need` 选已用前提。作者填写陈述、检验、核验范围和选填综述，自己确认编译状态。`--draft ID --input FILE` 先在本机保留当前稿及原件，定位排版问题；`--bind ID --input FILE` 才登记。原 JSON 和已写入清单的 `--bind ID` 继续可用。若有新综述节，只同步本节。
+**新稿登记。** `mathdesk result P --template ID --markdown` 生成[登记表](../plugins/math-research-workflow/skills/math-research-workflow/references/result-record.md#markdown)。`--question` 选目标，`--condition` 选待证条件，`--need` 选实际用到的前提。引用本地表格时，列为随稿数据，或指出已经固定该表的证明前提。只填写作者实际核验的范围与编译结果。
 
-**合稿与接收。** `flow plan` 标出待同步文件、引用位置和排版提示。单篇传递、合稿共用文献与记号归属规则。预览和确认时核对路线目标、条件、实例的登记及所引题面。旧件只保存登记时，首次接收固定本地对照版，不声称原作者核过这份原文。接收与 GitHub 增量检查都能发现仅改题面的情况。路线不引入证明前提；独审范围仍由审阅原件决定。
+**从草稿到提交。** `--draft ID --input FILE` 留下私稿和本次依据，排版提示列出行号和片段。收到题面变更时先对照目标、条件、原件和直接前提，必要时改稿，重新预检。`--bind ID --input FILE` 才登记。原 JSON 和已写清单的 `--bind ID` 继续可用。已登记版本不因新草稿而改变。
+
+**合稿与接收。** `flow plan` 列出提交范围和引用位置。单篇发送默认只带成果及其依据。合稿时，发送和接收双方显式[选用独立综述节](../plugins/math-research-workflow/skills/math-research-workflow/references/result-flow.md#joint-section)，收件方按本机原件重算同步记录。旧包缺少作者题面版本时只核对已有登记；若缺了证明引用的数据，请作者登记原件后重发。本机同名表不能填补缺件。
+
+**接续问题。** `mathdesk brief --project P --claim Q --compact` 分列题面与至多两项直连成果。沿 `question_work.query` 查询其余条目；是否用作证明前提由实际推导决定。
 
 **命题复核和附录。** 提交时信任作者登记。随 proof.md 写 verification.md，分三行写核验状态、核验范围、Lean 编译。无 Lean 写无源码；若有，仅交 .lean 源码，写明是否编译及结果，编译产物留在本机。无需全文覆盖检查和预先独审，按需复审具体命题。 保留引用原文、版本、位置与用途。旧版报告只对当时的材料有效，不设时间期限。
 

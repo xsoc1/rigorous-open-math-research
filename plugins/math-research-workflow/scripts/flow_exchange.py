@@ -4,6 +4,7 @@ from pathlib import Path, PurePosixPath
 import io
 import json
 import re
+import manuscript_checks
 import tempfile
 from zipfile import ZipFile, ZipInfo, ZIP_DEFLATED, BadZipFile
 
@@ -128,13 +129,21 @@ def compare_pages(View, Row):
 			Row.update(route_pages=Pages,route_local=True)
 
 
-def pack(Group):
+def pack(Group, *, WithSurvey=False):
 	ensure(not Group.publish,"发布差异不能代替跨机原件")
+	Chapters = flow_survey.offer(Group) if WithSurvey else {}
+	for Name in Group.paths:
+		ensure(Name in Chapters or not flow_survey.reserved(Name),"综述或同步记录不能作为普通附件发送："+Name)
+	ensure(len(Group.paths)==len({P.casefold() for P in Group.paths}),"文件名大小写冲突")
 	Refuted = refuted(Group.records)
 	Manifest = dict(schema=FORMAT,repository=Group.repository,commit=Group.commit,roots=Group.keys,
 		records=Group.records.copy(),pins={K:version(Group.records[K]) for K in Group.records},
 		context={K:context_pin(Group.view.raw[K],Refuted) for K in Group.context},
 		files={N:state.digest(Raw) for N,Raw in Group.paths.items()})
+	if(Chapters):
+		Manifest["chapters"] = Chapters
+		Group.chapters = {Page:Meta["title"] for Page,Meta in Chapters.items()}
+		check_inventory(Manifest,Group.paths)
 	# Include only the statement, never a private proof or a local path. The
 	# recipient removes this transport field before cataloguing the version.
 	for Key,Row in Group.records.items():
@@ -164,7 +173,7 @@ def unpack(Raw):
 				review.safe_name(Entry.filename)
 			ensure(len({E.filename.casefold() for E in Entries})==len(Entries),"核验包包含重名文件")
 			P = review.parse(Z.read("manifest.json"))
-			ensure(set(P)=={"schema","repository","commit","roots","records","pins","context","files"} and P["schema"]==FORMAT,
+			ensure(set(P)-{"chapters"}=={"schema","repository","commit","roots","records","pins","context","files"} and P["schema"]==FORMAT,
 				"不是可接收的成果包，普通审阅包请在审阅与讨论中打开")
 			ensure(isinstance(P["roots"],list) and P["roots"] and isinstance(P["records"],dict)
 				and set(P["roots"])<=P["records"].keys() and P["pins"].keys()==P["records"].keys(),"成果索引不完整")
@@ -201,6 +210,12 @@ def dependencies(View, Additions, Inherited=()):
 
 def same_registration(Existing, Incoming, Sender, Index):
 	"""Borrowing moves external links into provenance. Match that representation only at its source."""
+	if(Existing.get("links")!=Incoming.get("links")
+		or any(H.get("sameProof") for R in (Existing,Incoming) for H in R.get("history_links",[]))):
+		from flow_materials import history_form
+		Existing,Incoming = history_form(Existing,Index),history_form(Incoming,Index)
+		if(Existing.get("history_links")!=Incoming.get("history_links")):
+			return False
 	if(not Existing.get("borrowed") or not Incoming.get("route_context")):
 		return reviewed_same(Existing,Incoming)
 	Record = sources_for(Existing).get(Sender)
@@ -223,7 +238,7 @@ def same_registration(Existing, Incoming, Sender, Index):
 	return reviewed_same(Existing,dict(Incoming,links=Keep))
 
 
-def proposal(View, Records, Files, *, Inherited=(), Sender=""):
+def proposal(View, Records, Files, *, Inherited=(), Sender="", Chapters=()):
 	"""Additive registry adapter for both layouts. No in-place rewriting of issued identifiers."""
 	Writes = {}
 	Root = View.root
@@ -327,6 +342,8 @@ def proposal(View, Records, Files, *, Inherited=(), Sender=""):
 		if(P.exists()):
 			ensure(P.is_file() and review.read(P,MAX_FILE)==Body,"同路径原件内容不同，原件保留："+Name)
 		else:
+			if(flow_survey.reserved(Name)):
+				ensure(Name in Chapters,"新增综述只能按合稿选项接收，同步记录须在本机生成："+Name)
 			Writes[Name] = Body
 	ensure(len({N.casefold() for N in Writes})==len(Writes),"接收路径冲突")
 	with tempfile.TemporaryDirectory() as Tmp:
@@ -353,6 +370,9 @@ def proposal(View, Records, Files, *, Inherited=(), Sender=""):
 		IndexFile.parent.mkdir(parents=True,exist_ok=True)
 		review.fresh_file(IndexFile,state.json_bytes(Book))
 		Checked = [R for R in records.checked_rows(Folder,Catalog,list(Records)) if R["id"] not in Inherited]
+		for R in Checked:
+			if(Problems:=R["check"].get("missingData")):
+				raise ValueError(verification_note.gap_message(R["id"],Problems[0]))
 		for R in Checked:
 			ensure(R["id"] not in View.disputed and R["id"] not in View.returns,"先处理该版异议")
 			ensure(R.get("binding",{}).get("version")==2,R["id"]+" · 未登记本版原件")
@@ -437,7 +457,8 @@ def check_inventory(P, Blobs):
 			Matches = {N for N in Blobs if ("/"+N).endswith("/"+relative_module(Mod))}
 			Queue.extend(Matches-Inputs)
 			Inputs.update(Matches)
-	ensure(set(Blobs)<=Allowed,"包中夹带无关文件")
+	Chapters = flow_survey.check_chapters(P,Blobs,Allowed)
+	ensure(set(Blobs)-Chapters.keys()<=Allowed,"包中夹带无关文件")
 
 
 def draft_projection(Row, Key):
@@ -532,11 +553,17 @@ def resolve_context(View, Manifest):
 			R.pop("history_links",None)
 
 
-def receive(View, Raw):
+def receive(View, Raw, *, WithSurvey=False):
 	Manifest,Blobs = unpack(Raw)
 	check_inventory(Manifest,Blobs)
+	Chapters = Manifest.get("chapters",{})
+	if(WithSurvey):
+		flow_survey.check_destination(View,Manifest,Blobs)
+	else:
+		for Page in Chapters:
+			del Blobs[Page]
 	resolve_context(View,Manifest)
-	Writes,Old,Added = proposal(View,Manifest["records"],Blobs,Sender=Manifest["repository"])
+	Writes,Old,Added = proposal(View,Manifest["records"],Blobs,Sender=Manifest["repository"],Chapters=Chapters)
 	return Manifest,Writes,Old,Added
 
 
@@ -693,7 +720,7 @@ def registration(View, Pathname, Key, As=None):
 	return {New:Row},Blobs
 
 
-def commit_additions(View, Writes, Old, *, Inherited=()):
+def commit_additions(View, Writes, Old, *, Inherited=(), Chapters=None):
 	"""Write immutable originals first. Every central ledger participates in the same rollback."""
 	Root = View.root
 	if(not Writes):
@@ -719,6 +746,8 @@ def commit_additions(View, Writes, Old, *, Inherited=()):
 				if(Added):
 					Rows = records.checked_rows(Root,Data,Added)
 					require_scope(Root,[R for R in Rows if R["id"] not in Inherited])
+				if(Chapters):
+					flow_survey.accept_chapters(Root,Chapters)
 
 
 def source_id(Upstream):
@@ -810,7 +839,7 @@ def proof_changes(View, Old, Row, Writes):
 	return Changes
 
 
-def preview(View, Operation, Entries, Writes, Added, Source):
+def preview(View, Operation, Entries, Writes, Added, Source, *, Supplied=()):
 	"""Readable intake impact. The token binds the exact input and the local destination."""
 	from flow_assets import descendants
 	Summary,Origins,Downstream,Questions = [],set(),set(),set()
@@ -854,12 +883,16 @@ def preview(View, Operation, Entries, Writes, Added, Source):
 			if(flow_survey.claim_inputs(Inputs) & Origins):
 				Sections.append(Title)
 	# Reading links may be optional. Surface missing targets without gathering other files.
-	Missing = set()
+	Supplied = set(Supplied) | {F["path"] for R in Entries.values() for F in R["files"]}
+	Missing,LocalOnly = set(),set()
 	for Name,Raw in Writes.items():
-		if(Name.endswith(".md")):
+		if(Name.lower().endswith(manuscript_checks.MARKDOWN)):
 			for _,Target in local_references(Raw.decode("utf-8-sig"),Name):
-				if(Target not in Writes and not local(View.root,Target).exists()):
-					Missing.add((Name,Target))
+				if(Target not in Writes):
+					if(not local(View.root,Target).exists()):
+						Missing.add((Name,Target))
+					elif(Target not in Supplied):
+						LocalOnly.add((Name,Target))
 	Result = dict(source=Source,claims=list(Entries),added=Added,records=Summary,downstream=sorted(Downstream),
 		sections=Sections,paths=sorted(Writes),total=sum(len(Raw) for Raw in Writes.values()))
 	if(any(R.get("research") for R in Entries.values())):
@@ -887,6 +920,8 @@ def preview(View, Operation, Entries, Writes, Added, Source):
 		Result["routeContext"] = route_summary(Entries,{**View.raw,**Entries})
 	if(Questions):
 		Result["questions"] = sorted(Questions)
+	if(LocalOnly):
+		Result["localReferences"] = [dict(path=N,target=T) for N,T in sorted(LocalOnly)]
 	if(Missing):
 		Result["missingReferences"] = [dict(path=N,target=T) for N,T in sorted(Missing)]
 	Result["token"] = token(dict(operation=Operation,destination=str(View.root),summary=Result,records=Entries,pages=View.intake_pages),Writes)

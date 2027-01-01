@@ -790,6 +790,16 @@ def resolve(Root, Rows, Checked, Catalogue=None):
 	for Row in Rows:
 		for F in Row["files"]:
 			F["state"] = file_state(F["path"],F.get("sha256"),F["state"])
+	def checked_bytes(File):
+		Digest,Body = Bound[File["path"]]
+		if(Digest!=File["sha256"]):
+			raise ValueError("复核记录已变更")
+		return Body
+	MissingData = {}
+	for Row in Rows:
+		if(Row["kind"] in verification_note.DELIVERABLE and Row.get("binding")):
+			if(Problems:=list(verification_note.data_gaps(Row,Registered,checked_bytes))):
+				MissingData[Row["id"]] = Problems
 	for Row in Rows:
 		Row["issues"] = []
 		Row["closure"] = []
@@ -813,6 +823,7 @@ def resolve(Root, Rows, Checked, Catalogue=None):
 				Row["issues"].append(Key+" 已撤回, 暂停引用")
 			if(not Node["files"] and (Key!=Row["id"] or not Node.get("proposal") and Node["kind"]!="question")):
 				Row["issues"].append(Key+" 未登记原件")
+			Row["issues"].extend(verification_note.gap_message(Key,P) for P in MissingData.get(Key,()))
 			if(Node["gap"]):
 				Row["issues"].append(Key+" · "+Node["gap"])
 			for F in Node["files"]:
@@ -823,12 +834,9 @@ def resolve(Root, Rows, Checked, Catalogue=None):
 				visit(Parent)
 			Active.remove(Key)
 		visit(Row["id"])
-	def checked_bytes(File):
-		Digest,Body = Bound[File["path"]]
-		if(Digest!=File["sha256"]):
-			raise ValueError("复核记录已变更")
-		return Body
 	assess(Rows,lambda F:json.loads(checked_bytes(F)),Registered,lambda N,D:file_state(N,D,None),Bound)
+	for Key,Problems in MissingData.items():
+		Lookup[Key]["check"]["missingData"] = Problems
 	review_evidence.annotate(Root,Rows,checked_bytes)
 
 
@@ -935,6 +943,9 @@ def candidate(Root, Key, Source):
 	else:
 		with Path(Source).open("rb") as Stream:
 			Raw = Stream.read(1_000_001)
+		Saved = Path(Source).resolve()
+		if(Saved.is_relative_to(Root/".research-state/result-drafts") and Saved.name!=state.digest(Raw)+".json"):
+			raise ValueError("本地草稿副本已变化，请用原登记表重新预检")
 	if(len(Raw)>1_000_000):
 		raise ValueError("单条登记超过 1 MB")
 	Name = modules.RESULTS+Key+"/claim.json"
@@ -1012,6 +1023,7 @@ def main():
 	Incoming = candidate(Root,Args.bind,Args.input) if Args.input is not None else None
 	NoteFields = Incoming.pop("write_note",None) if Incoming is not None else None
 	Survey = Incoming.pop("survey_text",None) if Incoming is not None else None
+	Basis = Incoming.pop("draft_basis",None) if Incoming is not None else None
 	with state.writer_lock(local(Root,".research-state/claims.lock")), modules.snapshot():
 		Files = modules.files(Root)
 		Name = modules.RESULTS+Args.bind+"/claim.json"
@@ -1036,6 +1048,8 @@ def main():
 		Index = {R["id"]:R for R in Data["claims"]}
 		check(Data["schema"]=="mathdesk/claims-v1" and len(Index)==len(Data["claims"]))
 		Row = Index[Args.bind]
+		if(Incoming is None):
+			Basis = Row.pop("draft_basis",None)
 		# A draft may carry the reading list once. Never sign it or export it.
 		Materials = [] if Modular else Row.pop("materials",[])
 		if(Modular):
@@ -1049,6 +1063,7 @@ def main():
 				for Group,Items in Draft["research"].items():
 					for K in Items:
 						research_notes.validate(Root,Group,Book[Group][K],Keys)
+			Draft.pop("draft_basis",None)
 			Row["files"] = Draft.get("files",[])
 			reading_materials.manifest_rows(Root,"state/materials.json",8_000_000,reading_materials.SCHEMA,"items")
 			if(Draft.get("materials")):
@@ -1083,9 +1098,14 @@ def main():
 					raise ValueError("预检后原件已变化，请从当前原稿重新核对："+F["path"])
 			attach_review_sources(Root,Row)
 			bind(Row,Index,Root)
+			if(Row["kind"] in verification_note.DELIVERABLE):
+				import result_form
+				result_form.check_basis(Root,Row,Index,Basis,Args.input,Survey)
 			Body = state.json_bytes(dict(Draft,**Row) if Modular else Legacy)
 			check(len(Body)<=1_000_000)
 			Info = evidence(Root,Data,Args.bind)[Args.bind]
+			if(Info.get("missingData")):
+				raise ValueError(verification_note.gap_message(Args.bind,Info["missingData"][0]))
 			if(Incoming is not None and Info.get("code")!="reported"):
 				Reason = (Info.get("issues") or Info.get("appendix",{}).get("missing") or ["请附核验说明 verification.md"])[0]
 				raise ValueError(Args.bind+" · 成果未登记："+Reason)

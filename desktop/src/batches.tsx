@@ -86,12 +86,14 @@ function Branch({api,claims,hold,config,base,appendix=[]}:{api:Actions,claims:st
 	const transfer=useTransfer(api)
 	const [branch,edit]=useState("codex/"+(claims.length>1?"joint-":"result-")+claims[0].replace(/[^a-zA-Z0-9._-]/g,"-").toLowerCase())
 	const [chosen,setOwners]=useState<Record<string,string[]>>({})
+	const [joint,setJoint]=useState(false)
+	const transferOptions=joint?{withSurvey:true}:{}
 	const options=appendix.filter(a=>!a.explicit&&(a.optional||a.options.length>1))
 	const complete=options.every(a=>a.optional||(chosen[a.key]||a.owners).length>0)
 	const placement=Object.keys(chosen).length?{owners:chosen}:{}
 	const canStage=base&&!hold
 	const send=(operation:"publish"|"share")=>transfer.run({operation,claims,repository:config?.repo,branch:operation==="share"?branch.trim()+"-package":branch.trim(),
-		...placement,...(operation==="publish"?{base}:{})},{config})
+		...placement,...(operation==="publish"?{base}:transferOptions)},{config})
 	return <div className="flow-branch">
 		{!hold&&options.length>0&&<details className="appendix-owners" open>
 			<summary>附录随哪些稿件提交？</summary>
@@ -107,11 +109,15 @@ function Branch({api,claims,hold,config,base,appendix=[]}:{api:Actions,claims:st
 				</div>
 			})}
 		</details>}
+		{api.data.modules&&api.data.research?.hasSurvey&&<label className="flow-check joint-chapters">
+			<input type="checkbox" checked={joint} onChange={e=>setJoint(e.target.checked)}/>
+			导出或分享成果包时，附上本稿的独立综述小节
+		</label>}
 		{(canStage||config)&&<label>新分支<input value={branch} onChange={e=>edit(e.target.value)} spellCheck={false}/></label>}
 		<div className="inline">
 			{config&&canStage&&<button className="primary" disabled={transfer.busy||!branch.trim()||!complete} onClick={()=>send("publish")}><GitPullRequest/>准备草稿 PR</button>}
 			{canStage&&<button className={config?"outline":"primary"} disabled={transfer.busy||!branch.trim()||!complete} onClick={()=>transfer.run({operation:"stage",claims,base,branch:branch.trim(),...placement})}><GitBranch/>预检本地分支</button>}
-			<button className="outline" disabled={transfer.busy||!complete} onClick={()=>transfer.run({operation:"pack",claims,...placement})}><FileArchive/>导出成果包</button>
+			<button className="outline" disabled={transfer.busy||!complete} onClick={()=>transfer.run({operation:"pack",claims,...placement,...transferOptions})}><FileArchive/>导出成果包</button>
 			{config&&<button className="outline" disabled={transfer.busy||!branch.trim()||!complete} onClick={()=>send("share")}><Send/>生成回传链接</button>}
 			{!config&&api.data.git&&<button className="link" onClick={()=>api.go("board")}>连接 GitHub</button>}
 		</div>
