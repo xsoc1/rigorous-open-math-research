@@ -27,12 +27,14 @@ def central_item(Row):
 
 def attach(Root, Rows):
 	Owners = [R for R in Rows.values() if "reading_refs" in R]
+	Ledgers = {}
 	if(not Owners):
-		return
+		return Ledgers
 	Data = notes.load(Root)[1]
 	Materials = {M["path"]:M for M in reading.manifest_rows(Root,MATERIALS,8_000_000,reading.SCHEMA,"items")}
 	for R in Owners:
 		Links = R.pop("reading_refs")
+		Ledgers[R["id"]] = {MATERIALS if G=="materials" else notes.INDEX for G,Items in Links.items() if Items}
 		ensure(Links.keys()<={*modules.GROUPS,"materials"},"原项目的阅读索引不完整")
 		Groups = {G:{N:Data[G][N] for N in Links[G]} for G in modules.GROUPS if G in Links}
 		if(Groups):
@@ -41,6 +43,7 @@ def attach(Root, Rows):
 			M = Materials[Path]
 			ensure(R["id"] in M["claims"],"阅读关联已变化："+Path)
 			R.setdefault("materials",[]).append({K:V for K,V in M.items() if K!="claims"})
+	return Ledgers
 
 
 def include_supplements(Root, Records, Book=None):

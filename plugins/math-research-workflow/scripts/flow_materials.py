@@ -1,6 +1,7 @@
 """Select complete, independently checkable units. Never copy a research branch wholesale."""
 from collections import defaultdict
 from copy import deepcopy
+from typing import NamedTuple
 from pathlib import Path, PurePosixPath
 import os
 import re
@@ -11,6 +12,7 @@ import project_modules as modules
 import flow_survey
 import public_delivery as public
 import research_check as checks
+from research_kernel import HISTORY_LINKS, archived_link, edges
 import research_notes as notes
 import research_routes as routes
 import research_state as state
@@ -23,7 +25,6 @@ from flow_assets import version, seal_file, source_details
 MAX_FILE = 8_000_000
 MAX_TOTAL = 64_000_000
 MAX_FILES = 768
-HISTORY_LINKS = {"corrects","related","generalizes","specializes","question"}
 TYPES = {*manuscript_checks.MARKDOWN,".tex",".txt",".lean",".json",".tsv",".csv",".pdf",".png",".jpg",".jpeg",".bib"}
 REPO = re.compile(r"[\w.-]+/[\w.-]+",re.ASCII)
 
@@ -181,8 +182,11 @@ def history_form(Row, Index):
 	"""Compare both carriers using the actual source version, never a guessed draft."""
 	for L in Row.get("links",[]):
 		if(L["type"]=="corrects" and (Source:=Index.get(L["id"])) and same_draft(Source,Row)):
-			return dict(Row,links=[E for E in Row["links"] if E!=L],
-				history_links=[*Row.get("history_links",[]),dict(L,sameProof=True,version=version(Source))])
+			Archived = archived_link(Row,L,sameProof=True,version=version(Source))
+			Projected = dict(Row,links=[E for E in Row["links"] if E!=L],
+				history_links=[*Row.get("history_links",[]),Archived])
+			routes.retain_links(Projected)
+			return Projected
 	return Row
 
 
@@ -206,9 +210,8 @@ def route_issues(View, Keys):
 def check_refutations(View, Keys):
 	"""A shared ID alone cannot establish which statement was refuted."""
 	for Key in Keys:
-		for Link in View.rows[Key].get("links",[]):
-			Target = Link["id"]
-			if(Link["type"]=="refutes" and Target in View.before):
+		for Kind,Target in edges(View.rows[Key],"revision"):
+			if(Kind=="refutes" and Target in View.before):
 				Before,Local = View.before[Target],View.rows[Target]
 				ensure(records.signature(Before)==records.signature(Local) and Before.get("binding")==Local.get("binding"),
 					Key+" · 反例针对的陈述与主线版本不同，请先核对："+Target)
@@ -372,30 +375,62 @@ def reference_issues(View, Keys, Survey, Appendix, Advice=None):
 	return list(View.reference_index.issues(Keys,Survey,Appendix,Advice if Advice is not None else []))
 
 
+class Selection(NamedTuple):
+	"""Decision shared by the list, single and joint handoffs and staging.
+
+	File materialization and the isolated Git check are intentionally later.
+	There is no submitted or trusted 'ready' field in a project.
+	"""
+	roots: list
+	closure: list
+	included: list
+	inherited: list
+	survey: list
+	appendix: list
+	issues: list
+	advice: list
+	blocker: str
+
+
+def select(View, Keys, *, Publish, WithParts=True, SourcesOnly=False):
+	ensure(Keys and all(K in View.rows for K in Keys),"请选择已登记的成果")
+	Roots = list(dict.fromkeys(Keys))
+	All = View.closure(Roots,WithParts,SourcesOnly=SourcesOnly,Publish=Publish)
+	Inherited = [K for K in All if Publish and View.integrated(K)]
+	Included = sorted(set(All)-set(Inherited))
+	ensure(Included,"这些版本已在基线中")
+	if(SourcesOnly):
+		return Selection(Roots,All,Included,Inherited,[],[],[],[],"")
+	if(Publish):
+		check_refutations(View,Included)
+	Survey = flow_survey.select(View,Included,Portable=not Publish)
+	Appendix = flow_survey.appendix_plan(View,Included,Survey,Portable=not Publish)
+	Advice = []
+	Issues = reference_issues(View,Included,Survey,Appendix,Advice) if Publish else []
+	return Selection(Roots,All,Included,Inherited,Survey,Appendix,Issues,Advice,flow_survey.blockers(Survey))
+
+
 class Collection:
-	"""Closed selection of proof records plus the necessary, explicitly identified files."""
-	def __init__(self, View, Keys, *, Publish=False, Repository="", WithParts=True, SourcesOnly=False, Owners=None):
-		ensure(Keys and all(k in View.rows for k in Keys),"请选择已登记的成果")
+	"""Materialize exactly one decision, with closed and explicitly authorized files."""
+	def __init__(self, View, Keys, *, Publish=False, Repository="", WithParts=True, SourcesOnly=False, Owners=None, Plan=None):
 		self.view = View
 		self.root = View.root
 		self.publish = Publish
 		self.owners = Owners or {}
-		self.keys = list(dict.fromkeys(Keys))
-		self.all = View.closure(self.keys,WithParts,SourcesOnly=SourcesOnly,Publish=Publish)
+		self.plan = Plan or select(View,Keys,Publish=Publish,WithParts=WithParts,SourcesOnly=SourcesOnly)
+		self.keys = self.plan.roots
+		self.all = self.plan.closure
+		self.inherited = self.plan.inherited
+		self.selected = self.plan.included
 		import proof_delivery
 		proof_delivery.require_lists(View.root,[View.rows[K] for K in self.all if View.rows[K].get("formal")])
-		self.inherited = [K for K in self.all if Publish and View.integrated(K)]
 		self.inherited_files = {F["path"] for K in self.inherited for F in View.rows[K]["files"] if F["role"]=="lean"}
-		self.selected = sorted(set(self.all)-set(self.inherited))
-		ensure(self.selected,"这些版本已在基线中")
-		if(Publish):
-			check_refutations(View,self.selected)
 		self.records = {K:deepcopy(View.raw[K]) for K in self.selected}
 		self.paths = {}
 		self.reasons = defaultdict(set)
 		self.verified = {}
 		self.chapters = {}
-		self.survey = []
+		self.survey = self.plan.survey
 		self.hints = []
 		self.imports = {}
 		self.external = set()
@@ -437,7 +472,7 @@ class Collection:
 		Keep = []
 		for Link in Record.get("links",[]):
 			Other = Link["id"]
-			if(Other not in self.records and Other not in self.view.before):
+			if(Other not in self.records and (not self.publish or Other not in self.view.before)):
 				self.context.add(Other)
 				if(self.publish):
 					ensure(Link["type"] in HISTORY_LINKS,
@@ -445,19 +480,20 @@ class Collection:
 					Source = self.view.raw[Other]
 					if(Link["type"]=="corrects" and same_draft(Source,Record)
 						and all(F["state"]=="same" for F in self.view.rows[Other]["files"])):
-						Record.setdefault("history_links",[]).append(dict(Link,sameProof=True,version=version(Source)))
+						Record.setdefault("history_links",[]).append(archived_link(Record,Link,sameProof=True,version=version(Source)))
 						self.hints.append(dict(type="same-proof",claim=Key,id=Other))
 						continue
 					Location = next((f["path"] for f in Source.get("files",[]) if f["role"]=="proof"),"")
 					Url = self.pinned_link(Location)
 					ensure(self.commit,"请先在研究分支保存所引版本："+Other)
 					Anchor = dict(url=Url) if Url else dict(commit=self.commit,path=Location)
-					Record.setdefault("history_links",[]).append(dict(Link,**Anchor,version=version(Source)))
+					Record.setdefault("history_links",[]).append(archived_link(Record,Link,**Anchor,version=version(Source)))
 					self.hints.append(dict(type="history",claim=Key,id=Other,**Anchor))
 					continue
 			Keep.append(Link)
 		if("links" in Record):
 			Record["links"] = Keep
+			routes.retain_links(Record)
 		if("route_pages" in Record):
 			Record["route_pages"] = {K:V for K,V in Record["route_pages"].items() if K in routes.page_references(Record)}
 			if(not Record["route_pages"]):
@@ -761,11 +797,11 @@ class Collection:
 		View = self.view
 		Have = set(self.records)|View.before.keys()
 		Choices = self.owners.copy()
-		Appendix = flow_survey.appendix_plan(View,self.selected,self.survey,Portable=not self.publish)
-		if(self.publish):
-			for Issue in reference_issues(View,self.selected,self.survey,Appendix):
-				Loc = f" ({Issue['path']}:{Issue['line']})" if "path" in Issue else ""
-				raise ValueError(Issue["reason"]+Loc)
+		Appendix = self.plan.appendix
+		if(self.plan.issues):
+			Issue = self.plan.issues[0]
+			Loc = f" ({Issue['path']}:{Issue['line']})" if "path" in Issue else ""
+			raise ValueError(Issue["reason"]+Loc)
 		for Part in Appendix:
 			Token,Group,Key = Part["key"],Part["group"],Part["id"]
 			Owners = sorted(Choices.pop(Token,Part["owners"]))
@@ -777,7 +813,7 @@ class Collection:
 			Item = deepcopy(View.survey.data[Group][Key])
 			if(self.publish):
 				ensure(not set(Item.get("depends",[]))-Have,"本节引用依赖未交付的声明："+Key)
-			if(not View.survey.known.get((Group,Key))):
+			if(Key not in View.survey.module_definitions[Group]):
 				public.require_shared(self.root,[notes.INDEX])
 			for Owner in Owners:
 				self.records[Owner].setdefault("research",{}).setdefault(Group,{})[Key] = deepcopy(Item)
@@ -805,8 +841,7 @@ class Collection:
 
 	def collect(self):
 		import flow_catalogue
-		self.survey = flow_survey.select(self.view,self.selected,Portable=not self.publish)
-		Problems = flow_survey.blockers(self.survey)
+		Problems = self.plan.blocker
 		ensure(not Problems,"请先处理综述："+Problems)
 		flow_catalogue.include_supplements(self.root,self.records,self.view.survey.data)
 		self.attach_appendix()
@@ -824,7 +859,8 @@ class Collection:
 		self.collect_imports()
 		Entries = {(Group,Id) for R in self.records.values() for Group,Items in R.get("research",{}).items() for Id in Items}
 		Owners = public.records_for(self.root,self.records.keys()|self.context,Entries)
-		public.require_shared(self.root,[*self.paths,*Owners])
+		Ledgers = {N for K in self.records for N in self.view.ledgers.get(K,())}
+		public.require_shared(self.root,[*self.paths,*Owners,*Ledgers])
 		ensure(len(self.paths)==len({p.casefold() for p in self.paths}),"文件名大小写冲突")
 		if(self.publish):
 			for Name in list(self.paths):

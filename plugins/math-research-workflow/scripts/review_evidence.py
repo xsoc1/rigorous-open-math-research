@@ -8,6 +8,7 @@ from urllib.parse import unquote, urlsplit
 import lean_step
 import research_notes
 import verification_note
+from research_kernel import reviewed_scope
 
 LEVELS = {"unreviewed":"未外部复核","natural":"已自然语言复核","lean":"已 Lean 复核"}
 STANDARD = {"propext":"命题外延性","Classical.choice":"经典选择公理","Quot.sound":"商类型的相容性"}
@@ -232,7 +233,7 @@ def formal(Row, Packet, File, Out, Read):
 			Out["reports"].append(reference(Title,Spec["declaration"],Record["path"],Detail=Reason))
 		for Key, Flag in (("reduction","routeReviewed"),("challenges","challengesReviewed")):
 			if(Key in Row):
-				Row["check"][Flag] = (Root.get(Key)==Row[Key]
+				Row["check"][Flag] = (not Row.get("route_issue") and reviewed_scope(Key,Root.get(Key),Row[Key])
 					and any(V["id"]==Key+":"+Spec["root"] and V["verdict"]=="APPROVED"
 						for V in Reports["review"]["claim_results"]))
 		if("quantifiers" in Decl and Row["check"]["code"] in ("strict","external")):

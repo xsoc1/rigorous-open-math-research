@@ -4,7 +4,7 @@ from contextlib import contextmanager
 import re
 import manuscript_checks
 
-DELIVERABLE = {"lemma","result","counterexample","method"}
+from research_kernel import DELIVERABLE
 FILENAMES = ("verification.md","核验说明.md")
 REQUIRED = {"核验状态":"status","核验范围":"scope","Lean 编译":"compile"}
 FIELDS = {**REQUIRED,"Verification status":"status","Scope":"scope",

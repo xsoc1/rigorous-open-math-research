@@ -68,7 +68,7 @@ type RecordInfo={verification?:Verification,id:string,title:string,text:string,n
 type LakeInfo = {status:"configured",command:string,added:string[],targets:string[]}|{status:"manual",reason:string}
 type RouteDifference={id:string,role:string,current:string,incoming:string,page?:boolean,original?:boolean}
 type Detail = Envelope & {
-	routeDifference?:RouteDifference,
+	plan?:"prepared"|"reused"|"stateless"|"rebuilt",routeDifference?:RouteDifference,
 	appendixDifference?:{owner:string,key:string,changes:{label:string,current:string,incoming:string}[]},
 	pinnedRoutes?:string[],routeContext?:{id:string,title:string,text:string,roles:string[],pageStatus?:"pinned"|"registration"}[],sourceDetails?:SourceDetail[],supportFiles?:string[],
 	token?:string,paths?:string[],diff?:{path:string,add:string,remove:string}[],records?:RecordInfo[],claims?:string[],
@@ -146,7 +146,7 @@ function Scope({api,info:d}:{api:Actions,info:Detail}){
 		{d.operation==="share"&&d.status==="preview"&&<p>将原件上传到独立附件分支，生成可交给合作者的链接。能访问该仓库的人都能下载。</p>}
 		{!!d.pinnedRoutes?.length&&<p>为同版旧稿补记路线版本：{d.pinnedRoutes.map(k=>title(api,k)).join("、")}</p>}
 		{!!d.routeContext?.length&&<details className="flow-record">
-			<summary>{d.operation==="pack"||d.operation==="share"?"随包附上的路线陈述":"已核对路线陈述"} · {d.routeContext.length} 项</summary>
+			<summary>{d.operation==="pack"||d.operation==="share"?"随稿核对的陈述":"已核对所引陈述"} · {d.routeContext.length} 项</summary>
 			{d.routeContext.map(i=><section key={i.id}><strong>{i.roles.join("、")} · {i.title}</strong>
 				{i.pageStatus&&<small>{i.pageStatus==="pinned"?"题面版本已记录":"仅核对登记，旧版未附原作者的题面版本"}</small>}
 				<Markdown text={i.text}/></section>)}
@@ -208,6 +208,8 @@ function Scope({api,info:d}:{api:Actions,info:Detail}){
 			{d.offers?.map(i=><p key={i.declaration}>可从《{title(api,i.owner)}》登记分项：{i.declaration}</p>)}</>}
 		{d.checks&&(d.checks.ok?<p className="flow-ok"><CheckCircle2/>隔离候选通过交付检查 · 基线 {d.base?.slice(0,9)}</p>:
 			<div className="alert">{d.checks.issues.map((i,n)=><p key={n}>{i.message||i.reason||i.category} {i.path}</p>)}</div>)}
+		{d.plan==="prepared"&&<small>确认时会核对所选稿件、依据和主线版本；有变动需重新预检。</small>}
+		{d.plan==="reused"&&<small>已沿用预览中的交付计划，并重新检查实际交付文件。</small>}
 		{d.reading&&<p>新增 {d.reading.articles} 篇正文 · {d.claims?.length} 项登记 · 沿用 {d.selection?.required.length||0} 项主线前提</p>}
 		{!!d.reading?.reported&&<p>随稿核验说明 · {d.reading.reported} 篇</p>}
 		{d.reading?.totals&&<p>独立核验记录：{d.reading.totals.before.articles} → {d.reading.totals.after.articles} 篇，{d.reading.totals.before.declarations} → {d.reading.totals.after.declarations} 条不同声明</p>}

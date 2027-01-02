@@ -1,6 +1,6 @@
 {
   "productName": "MathDesk",
-  "version": "0.9.15",
+  "version": "0.10.0",
   "identifier": "org.xsoc1.mathdesk",
   "build": {
     "frontendDist": "../dist"

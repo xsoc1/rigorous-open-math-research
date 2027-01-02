@@ -4,7 +4,7 @@ from collections import defaultdict
 
 import review_evidence
 import verification_note
-from result_record import RELATION_HINTS, evidence_needs, relation_issue, relation_sources, signature
+from research_kernel import RELATION_HINTS, evidence_needs, relation_issue, relation_sources, reduction_key, revision_targets, signature
 
 QUANTIFIER = re.compile(r"\\(?:forall|exists|nexists)(?![a-zA-Z])!?|[∀∃∄]!?|对任意|对于任意|对每个|存在唯一|存在")
 QUANTIFIERS = {r"\forall":"∀",r"\exists":"∃",r"\exists!":"∃!",r"\nexists":"∄",
@@ -54,7 +54,7 @@ def change_tags(A, B, Paths):
 	for Field,Label in (("kind","类别"),("aliasOf","别名"),("gap","缺口"),("formal","形式化范围"),("author_ids","署名")):
 		if(A.get(Field)!=B.get(Field)):
 			Tags.append(Label)
-	if(A.get("reduction")!=B.get("reduction") or A.get("route")!=B.get("route")):
+	if(any(reduction_key(A.get(K))!=reduction_key(B.get(K)) for K in ("route","reduction"))):
 		Tags.append("拆题与适用条件")
 	if(A.get("contribution")!=B.get("contribution") or A.get("proposal",{}).get("uses")!=B.get("proposal",{}).get("uses")):
 		Tags.append("路线采纳与署名")
@@ -115,6 +115,16 @@ def history_issues(Old, New, Required, Paths):
 				for Target,Role in routes.references(Original).items():
 					if(routes.endpoint_version(Old[Target],Old)!=routes.endpoint_version(New[Target],New)):
 						yield Key,f"原路线{Role} {Target} 的陈述或前提已变化，先保留旧版并另立新条目"
+		if(not Retired and Original.get("binding")):
+			Prior,Next = revision_targets(Original),revision_targets(Current)
+			Roles = {Kind for Kind,_ in Prior}
+			if(not Prior<=Next or any(Kind in Roles for Kind,_ in Next-Prior)):
+				yield Key,"原反例或修订所指的条目改变，请保留旧版并另立新条目"
+			for Kind,Target in Next-Prior:
+				if(Kind+":"+Target not in Current.get("relation_versions",{})):
+					yield Key,f"新增 {Kind}:{Target} 必须固定所指版本，请通过地图登记"
+			if(any(Current.get("relation_versions",{}).get(K)!=V for K,V in Original.get("relation_versions",{}).items())):
+				yield Key,"请保留所引陈述的版本，变更反例或修订对象时另立条目"
 		if(not Retired and "route_context" in Original and Original["route_context"]!=Current.get("route_context")):
 			yield Key,"请保留原路线所指版本，适用范围改变时请另立修订版"
 		if(not Retired and "route_pages" in Original and (Original["route_pages"]!=Current.get("route_pages")
@@ -219,8 +229,6 @@ def compare(Old, New, Paths=(), Sources=(), *, Lean=()):
 		for K,R in Index.items():
 			for Parent in evidence_needs(R):
 				Parents[Parent].add(K)
-	def corrections(R):
-		return {(L["type"],L["id"]) for L in R.get("links",[]) if L["type"] in ("corrects","refutes")}
 	for K in Old.keys()|New.keys():
 		A,B = Old.get(K),New.get(K)
 		Tags = change_tags(A,B,Paths)
@@ -228,7 +236,7 @@ def compare(Old, New, Paths=(), Sources=(), *, Lean=()):
 			Tags.append("Lean 依据")
 		if(K in Changed and "引用" not in Tags):
 			Tags.append("引用")
-		for _,Prior in corrections(A or {})^corrections(B or {}):
+		for _,Prior in revision_targets(A or {})^revision_targets(B or {}):
 			Notices[Prior].add(K)
 			if("修订关系" not in Tags):
 				Tags.append("修订关系")

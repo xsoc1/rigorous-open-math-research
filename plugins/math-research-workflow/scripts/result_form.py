@@ -5,10 +5,14 @@ import json
 import re
 
 import manuscript_checks
+from research_kernel import LINKS, reduction_key
 import project_modules as modules
 import research_state as state
 import verification_note as verification
 from reading_materials import local, private_state, reader_file, reader_path
+
+
+LINK_FIELDS = {K:LINKS[K][0] for K in ("refutes","corrects","related","source","generalizes","specializes")}
 
 
 def form(Root, Row):
@@ -23,6 +27,10 @@ def form(Root, Row):
 	Goal = next((L["id"] for L in Row["links"] if L["type"]=="question"),"")
 	Conditions = Row.get("route",{}).get("conditions",[])
 	Parts = ["# "+Title,"成果编号："+Row["id"],"所属问题："+Goal,"待证条件："+"、".join(Conditions),"直接前提："+"、".join(Row["needs"])]
+	for Kind,Label in LINK_FIELDS.items():
+		Ids = [L["id"] for L in Row["links"] if L["type"]==Kind]
+		if(Ids):
+			Parts.append(Label+"："+"、".join(Ids))
 	Folder = local(Root,Path.parent.relative_to(Root).as_posix()+"/verification")
 	Sources = [P.relative_to(Root).as_posix() for P in sorted(Folder.glob("*.lean")) if P.is_file()]
 	Parts.append("Lean 源码："+(Sources[0] if len(Sources)==1 else ""))
@@ -57,7 +65,7 @@ def parse(Root, Key, Text):
 				File,_,Place = Value.partition("|")
 				Role = "lean" if Name=="Lean 源码" else "data"
 				Sources.append(dict(role=Role,path=File.strip(),locator=Place.strip() or "L1"))
-		elif(Name in ("成果编号","所属问题","待证条件","直接前提","核验状态","Lean 编译") and Name not in Meta and Separator):
+		elif(Name in ("成果编号","所属问题","待证条件","直接前提","核验状态","Lean 编译",*LINK_FIELDS.values()) and Name not in Meta and Separator):
 			Meta[Name] = Value
 		else:
 			raise ValueError("未知或重复的登记栏："+Name)
@@ -72,6 +80,12 @@ def parse(Root, Key, Text):
 		return re.findall(r"[^,，、\s]+",Meta.get(Name,""))
 	Row = result_record.template(Root,Key,Meta.get("所属问题") or None,keys("待证条件"),keys("直接前提"))
 	Row.update(title=Lines[0][2:].strip(),text=Sections.get("陈述",""))
+	for Kind,Label in LINK_FIELDS.items():
+		Row["links"].extend(dict(type=Kind,id=Other) for Other in keys(Label))
+	if(keys(LINK_FIELDS["refutes"])):
+		if("route" in Row):
+			raise ValueError("请把反例与待证的条件归约分开登记")
+		Row["kind"] = "counterexample"
 	Folder = Row["files"][0]["path"].removesuffix("proof.md")
 	for F in Sources:
 		if(F["role"]=="data" and F["path"].startswith("verification/")):
@@ -147,7 +161,7 @@ def inspect(Name, Raw):
 def draft_basis(Root, Row, Index, Survey=None):
 	"""Reading scope is private. It is not a new version of any cited proof."""
 	import research_routes as routes
-	References = routes.page_references(Row)
+	References = routes.context_targets(Row)
 	for Key,Role in References.items():
 		# A proved endpoint is still a condition, not an extra proof premise.
 		if(Index[Key].get("binding")):
@@ -157,11 +171,17 @@ def draft_basis(Root, Row, Index, Survey=None):
 				Item = local(Root,F["path"])
 				if(not Item.is_file() or Item.stat().st_size>8_000_000 or state.file_hash(Item)!=F["sha256"]):
 					raise ValueError(f'{Role} {Key} 的原件已变化，请核对：{F["path"]}')
-	Scopes = {K:dict(role=Role,version=routes.endpoint_version(Index[K],Index),
-		page=Row.get("route_pages",{}).get(K)) for K,Role in References.items()}
+	Pages = {Key.split(":",1)[1]:V["page"] for Key,V in Row.get("relation_versions",{}).items() if "page" in V}
+	Pages.update(Row.get("route_pages",{}))
+	Scopes = {K:dict(role=Role,version=routes.endpoint_version(Index[K],Index),page=Pages.get(K))
+		for K,Role in References.items()}
 	Parents = {K:routes.endpoint_version(Index[K],Index) for K in Row.get("needs",[])}
 	Basis = dict(references=Scopes,parents=Parents,content=Row["binding"]["content"],
 		files={F["path"]:F["sha256"] for F in Row["files"]})
+	if("route" in Row):
+		Basis["route"] = reduction_key(Row["route"])
+	if("relation_versions" in Row):
+		Basis["relations"] = Row["relation_versions"]
 	if(Survey is not None):
 		Basis["section"] = state.digest(state.json_bytes([Row["title"],Survey]))
 	return Basis
@@ -212,6 +232,12 @@ def compare_basis(Expected, Actual, Index, *, Editing=False):
 				if(Pages):
 					Source = " · "+Pages[0]["path"]
 			raise ValueError(f"预检后{Label}已变化：{Role} {Key}{Source}。请对照原文，重新预检后再登记")
+	if(Expected.get("relations")!=Actual.get("relations")):
+		Old,New = Expected.get("relations",{}),Actual.get("relations",{})
+		Key = next(K for K in sorted(Old.keys()|New.keys()) if Old.get(K)!=New.get(K))
+		raise ValueError(f"预检所指的版本或关系不同：{Key}，请核对原文后重新预检")
+	if(Expected.get("route")!=Actual.get("route")):
+		raise ValueError("目标、条件、实例或检验问题与预检版本不同，请重新预检")
 	if(Expected.get("section")!=Actual.get("section")):
 		raise ValueError("随稿综述与预检版本不同，请核对正文并重新预检")
 	if(not Editing and Expected.get("content")!=Actual["content"]):

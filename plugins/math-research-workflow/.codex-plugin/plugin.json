@@ -1,6 +1,6 @@
 {
   "name": "math-research-workflow",
-  "version": "2.45.0",
+  "version": "2.46.0",
   "description": "Research mathematics, maintain sources and hand off proofs with short verification notes. Use the skill, JSON CLI or optional MCP tools.",
   "author": {
     "name": "xsoc1"

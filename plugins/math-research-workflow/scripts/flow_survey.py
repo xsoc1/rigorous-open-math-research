@@ -10,6 +10,7 @@ from reading_materials import local
 import research_check as checks
 import manuscript_checks
 import research_notes as notes
+from research_kernel import edges, normalized_links
 import research_state as state
 
 
@@ -142,7 +143,8 @@ class Survey:
 		self.basis = {}
 		self.reading_matches = {}
 		self.direct_links = {}
-		self.data = notes.load(View.root)[1]
+		self.module_definitions = {}
+		self.data = notes.load(View.root,self.module_definitions)[1]
 		self.known = defaultdict(set)
 		for ID,Row in View.raw.items():
 			for Data in (Row.get("research",{}),self.data.get("supplements",{}).get(ID,{}).get("refs",{})):
@@ -234,7 +236,7 @@ class Survey:
 	def select(self, Keys):
 		View = self.view
 		Selected = set(Keys)
-		Targets = {L["id"] for K in Keys for L in View.rows[K].get("links",[]) if L["type"] in ("corrects","refutes")}
+		Targets = {Target for K in Keys for _,Target in edges(View.rows[K],"revision")}
 		Rows = []
 		Ahead = set()
 		if(Targets & View.before.keys()):

@@ -158,7 +158,7 @@ def question_changes(Root, Rows, Old, Base, *, Paths=None, Tree=None, Keys=None)
 	for K,R in Rows.items():
 		if(Keys is not None and K not in Keys):
 			continue
-		for Target,Role in routes.page_references(R).items():
+		for Target,Role in routes.context_targets(R).items():
 			Files = routes.question_files(Old.get(Target,{}))
 			if(Files and (Paths is None or any(F["path"] in Paths for F in Files))):
 				Used.setdefault(Target,[]).append((K,Role))

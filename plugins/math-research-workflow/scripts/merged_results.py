@@ -165,6 +165,8 @@ def reuse(Root, Key):
 			version=R.get("binding",{}).get("content"),level=Info.get("tierLabel","未外部复核"),scope=Info.get("scope",""),
 			verification=Info["label"],appendix=appendix(Info)))
 		Reasons.extend(R["issues"])
+		if(R.get("route_issue")):
+			Reasons.append(R["route_issue"])
 		if(R.get("aliasOf") or not R.get("binding") or not Proofs or not R["text"].strip()):
 			Reasons.append(K+" · 缺独立绑定的陈述或证明定位")
 		if(Info.get("tier")=="lean" and R.get("binding",{}).get("version")!=2):

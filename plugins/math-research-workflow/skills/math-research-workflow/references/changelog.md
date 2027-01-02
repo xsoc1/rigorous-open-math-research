@@ -1,5 +1,9 @@
 # Release history
 
+## 2.46.0 · MathDesk 0.10.0 (2027-01-02)
+
+Share proof identity, context and delivery planning across adapters. Confirm against live inputs and inspect an isolated checkout even when reusing a plan.
+
 ## 2.45.0 · MathDesk 0.9.15 (2027-01-01)
 
 Keep draft context private, verify cited data across handoffs and CI, and import survey sections by mutual choice. Add formula snippets and recent results to question navigation.

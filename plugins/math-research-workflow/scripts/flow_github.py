@@ -88,7 +88,11 @@ def push(Folder, Info, Branch, Title, Parent=None):
 	else:
 		Head = git(Folder,"rev-parse","HEAD")
 		git(Folder,*Settings,"push","--porcelain",Remote,"HEAD:"+Target,Timeout=200)
-	ensure(gh("repos/"+Repo+"/git/ref/heads/"+Branch)["object"]["sha"]==Head,"请核对远端分支版本")
+	try:
+		ensure(gh("repos/"+Repo+"/git/ref/heads/"+Branch)["object"]["sha"]==Head,"远端分支已变化")
+	except (OSError,ValueError,KeyError,TypeError,subprocess.TimeoutExpired) as Error:
+		State = "已有同版提交" if Existing else "推送已返回成功"
+		raise ValueError(f"{Repo}:{Branch} · {State} {Head}，远端版本未确认，请先回查分支："+str(Error)[:200]) from Error
 	return Head
 
 
@@ -96,17 +100,25 @@ def send_pull(Folder, Info, Detail):
 	ensure(Detail["checks"]["ok"] and Detail["checks"]["review"],"只提交整批检查通过的成果")
 	Repo,Branch = Info["repository"],Detail["branch"]
 	Head = push(Folder,Info,Branch,Detail["title"],Detail["base"])
-	Owner = Repo.split("/")[0]
-	Endpoint = "repos/"+Repo+"/pulls"
-	check_target(Info,Detail["base"])
+	# The branch now exists. A later timeout or base change must not look like
+	# a failed push, and an uncertain POST must not trigger another write.
 	from urllib.parse import urlencode
-	Items = gh(Endpoint+"?"+urlencode(dict(state="all",head=Owner+":"+Branch,base=Info["base"])))
-	if(not Items):
-		Data = dict(head=Branch,base=Info["base"],title=Detail["title"],body=Detail["body"],draft=True)
-		Items = [gh(Endpoint,"--method","POST","--input","-",Data=state.json_bytes(Data))]
-	ensure(len(Items)==1 and Items[0]["state"]=="open" and Items[0]["head"]["sha"]==Head
-		and Items[0]["base"]["sha"]==Detail["base"],"分支已推送，请在 GitHub 核对已有 PR")
-	return dict(head=Head,url=Items[0]["html_url"],number=Items[0]["number"],draft=Items[0]["draft"])
+	Endpoint = "repos/"+Repo+"/pulls"
+	Query = Endpoint+"?"+urlencode(dict(state="all",head=Repo.split("/")[0]+":"+Branch,base=Info["base"]))
+	try:
+		check_target(Info,Detail["base"])
+		Items = gh(Query)
+		if(not Items):
+			Data = dict(head=Branch,base=Info["base"],title=Detail["title"],body=Detail["body"],draft=True)
+			try:
+				Items = [gh(Endpoint,"--method","POST","--input","-",Data=state.json_bytes(Data))]
+			except (OSError,ValueError,subprocess.TimeoutExpired):
+				Items = gh(Query)
+		ensure(len(Items)==1 and Items[0]["state"]=="open" and Items[0]["head"]["sha"]==Head
+			and Items[0]["base"]["sha"]==Detail["base"],"未找到唯一的同版开放 PR")
+		return dict(head=Head,url=Items[0]["html_url"],number=Items[0]["number"],draft=Items[0]["draft"])
+	except (OSError,ValueError,KeyError,TypeError,subprocess.TimeoutExpired) as Error:
+		raise ValueError(f"分支 {Repo}:{Branch} 已推送至 {Head}。PR 未确认，请先按分支核对远端："+str(Error)[:200]) from Error
 
 
 def send_package(Raw, Info, Branch):

@@ -18,13 +18,13 @@ import research_state as state
 import result_record as records
 import review_evidence
 import verification_note
-import flow_survey
+import stage_receipt
 import proof_delivery
 from agent_review import ensure
 from reading_materials import local
 from flow_assets import Library, paper_axioms, parts, proof_key, seal_file, same_version
-from flow_materials import Collection, check_refutations, reference_issues
-from flow_exchange import proposal, commit_additions, token
+from flow_materials import Collection, select
+from flow_exchange import proposal, commit_additions
 
 
 def new_handoffs(View):
@@ -44,32 +44,20 @@ def new_handoffs(View):
 
 
 def batch(View, Roots, Repo="", Detailed=False):
-	All = View.closure(Roots,Publish=bool(View.base))
-	Include = [K for K in All if not View.integrated(K)]
-	ensure(Include,"这些版本已在主线中")
-	if(View.base):
-		check_refutations(View,Include)
-	Survey = flow_survey.select(View,Include,Portable=not View.base)
-	Problems = flow_survey.blockers(Survey)
-	Entry = dict(roots=Roots,state="candidate" if View.base else "portable",
-		claims=Include,required=sorted(set(All)-set(Include)),details={},
-		articles=len({proof_key(View.rows[K]) or K for K in Include}),
-		external=[K for K in All if paper_axioms(View.rows[K])])
-	if(Survey):
-		Entry["survey"] = Survey
-	if(Appendix:=flow_survey.appendix_plan(View,Include,Survey,Portable=not View.base)):
-		Entry["appendix"] = Appendix
-	if(View.base):
-		Advice = []
-		Refs = reference_issues(View,Include,Survey,Entry.get("appendix",[]),Advice)
-		if(Advice):
-			Entry["advice"] = Advice
-		if(Refs):
-			Entry.update(state="references",references=Refs,reason=Refs[0]["reason"])
-	if(Problems):
-		Entry.update(state="survey",reason=Problems)
-	elif(Detailed and View.base and not Entry.get("references")):
-		Entry["details"] = Collection(View,Roots,Publish=True,Repository=Repo).describe()
+	Choice = select(View,Roots,Publish=bool(View.base))
+	Entry = dict(roots=Choice.roots,state="candidate" if View.base else "portable",
+		claims=Choice.included,required=Choice.inherited,details={},
+		articles=len({proof_key(View.rows[K]) or K for K in Choice.included}),
+		external=[K for K in Choice.closure if paper_axioms(View.rows[K])])
+	for Field in ("survey","appendix","advice"):
+		if(Items:=getattr(Choice,Field)):
+			Entry[Field] = Items
+	if(Choice.issues):
+		Entry.update(state="references",references=Choice.issues,reason=Choice.issues[0]["reason"])
+	if(Choice.blocker):
+		Entry.update(state="survey",reason=Choice.blocker)
+	elif(Detailed and View.base and not Choice.issues):
+		Entry["details"] = Collection(View,Roots,Publish=True,Repository=Repo,Plan=Choice).describe()
 	return Entry
 
 
@@ -415,9 +403,8 @@ def check_files(Root, Base):
 		steps={K:V["state"] for K,V in Report["checks"].items()},issues=Reasons)
 
 
-def assemble(View, Group, Folder, Branch):
-	checkout(Group,Folder,Branch)
-	public.protect(Folder)
+def assemble(View, Group, Folder):
+	"""Build the derived index and reader pages once for this selection."""
 	with modules.snapshot():
 		Target = Library(Folder)
 		for Key in Group.inherited:
@@ -431,12 +418,56 @@ def assemble(View, Group, Folder, Branch):
 	if(Pages.get("lake",{}).get("added")):
 		Generated.append("lakefile.toml")
 	Generated += [Name[:-3]+".sync.json" for Name in Group.chapters]
+	return Added,Pages,Generated
+
+
+def check_index(Folder, Files, Originals):
+	"""Filters and EOL conversion can change a blob even when git diff is clean."""
+	Wanted = set(Files)
+	Tree = {}
+	for Entry in checks.git(Folder,"ls-files","--stage","-z").split(b"\0"):
+		if(Entry):
+			Meta,Name = Entry.split(b"\t",1)
+			Name = Name.decode()
+			if(Name in Wanted):
+				Mode,Oid,Stage = Meta.decode().split()
+				ensure(Stage=="0","暂存文件仍有冲突："+Name)
+				Tree[Name] = (Mode,"blob",Oid)
+	ensure(Tree.keys()==Wanted,"暂存文件与候选清单不一致")
+	Batch,Size = [],0
+	for Name in Files:
+		Batch.append(Name)
+		Size += local(Folder,Name).stat().st_size
+		if(Size>=20_000_000 or Name==Files[-1]):
+			for Pathname,Body in checks.read_blobs(Folder,Tree,Batch).items():
+				Actual = local(Folder,Pathname).read_bytes()
+				# A generated reader page may use a checkout-specific line ending.
+				# Byte-bound attachments do not have this freedom.
+				Reading = Pathname in (notes.PAPER,public.PAGE,"REPRODUCE.md","research_map.md") or modules.SECTION.fullmatch(Pathname)
+				if(Reading and Pathname not in Originals and Actual.replace(b"\r\n",b"\n")==Body):
+					continue
+				ensure(Actual==Body,"Git 暂存改变了原件字节，请先核对换行和 .gitattributes："+Pathname)
+			Batch,Size = [],0
+
+
+def inspect_candidate(View, Group, Folder, Branch, Added, Pages, Generated):
+	"""A plan is never a check result. Inspect the exact checkout on both paths."""
 	# Use exact paths, including names with spaces, and check ignored files explicitly.
 	Names = sorted({N for N in Generated if local(Folder,N).is_file()})
+	# A globally ignored new file must be checked before adding it to an index.
+	public.require_shared(Folder,Names)
 	for I in range(0,len(Names),60):
 		git(Folder,"--literal-pathspecs","add","--",*Names[I:I+60])
 	Files = sorted(public.git_paths(Folder,"diff","--cached","--no-renames","--name-only","-z",View.base))
 	ensure(Files and set(Files)<=set(Names),"请核对实际变动范围")
+	Shared = set(Files)
+	if(public.PAGE in Files):
+		Shared.add(notes.PAPER)
+		Body = local(Folder,public.PAGE).read_text(encoding="utf-8-sig")
+		Shared.update(N for _,_,N in checks.document_links(Body,public.PAGE) if isinstance(N,str))
+		public.require_shared(Folder,Shared)
+	public.require_shared(View.root,Shared)
+	check_index(Folder,Files,Group.paths)
 	Checks = check_files(Folder,View.base)
 	ensure(set(Added)<=set(Checks["review"]),"检查范围没有覆盖全部交付项")
 	ensure(not git(Folder,"diff","--name-only") and not git(Folder,"ls-files","--others","--exclude-standard"),"候选仍有未纳入的文件")
@@ -480,7 +511,6 @@ def assemble(View, Group, Folder, Branch):
 			Stats.append(dict(path=Name,add=Plus,remove=Minus,roles=sorted(Group.reasons.get(Name,()))))
 	Preview = dict(diff=Stats,repository=Group.repository,branch=Branch,base=View.base,source=Group.commit,
 		title=Title,body="\n".join(Body),paths=Files,claims=Added,checks=Checks,reading=Pages,selection=Description)
-	Preview["token"] = token(Preview,{N:local(Folder,N).read_bytes() for N in Files})
 	return Preview
 
 
@@ -494,19 +524,24 @@ def stage(View, Keys, Repository, Branch, Output=None, Confirm=None, Account=Non
 		# Windows TEMP may use an 8.3 alias. Resolve the trusted root before
 		# checking any case-sensitive, project-relative material paths.
 		Folder = Path(Tmp).resolve(strict=True)/"proposed"
-		Detail = assemble(View,Group,Folder,Branch)
+		Identity = stage_receipt.identity(Group,Branch,Account)
+		Slot = stage_receipt.location(View.plan_home,View.root)
+		checkout(Group,Folder,Branch)
+		public.protect(Folder)
+		Saved = stage_receipt.restore(Slot,Confirm,Identity,Group,Folder)
+		Changes = Saved or assemble(View,Group,Folder)
+		Detail = inspect_candidate(View,Group,Folder,Branch,*Changes)
 		if(Account):
 			import flow_github
 			if(any(Note["type"] in ("link","history") for Note in Group.hints)):
 				Remote = flow_github.gh("repos/"+Account["repository"]+"/git/commits/"+Group.commit)
 				ensure(Remote["sha"]==Group.commit,"请先把引用的历史版本推送到同一仓库")
 			Detail["account"] = Account
-			Detail["token"] = state.digest(state.json_bytes([Detail["token"],Account]))
-			if(Confirm):
-				ensure(Confirm==Detail["token"],"账号、主线或候选已变化，请重新确认")
-				Detail["pull"] = flow_github.send_pull(Folder,Account,Detail)
+		Stored = stage_receipt.seal(Slot,Identity,Detail,Group,Folder,Confirm)
+		Detail["plan"] = "reused" if Saved else "prepared" if Stored else "rebuilt" if Confirm else "stateless"
+		if(Account and Confirm):
+			Detail["pull"] = flow_github.send_pull(Folder,Account,Detail)
 		if(Output):
-			ensure(Confirm==Detail["token"],"本批材料或基线已变化，重新预览")
 			ensure(Detail["checks"]["ok"],"交付检查仍有缺件")
 			# No absolute paths from the research checkout are written to the candidate.
 			ensure(not Output.exists(),"目标目录已存在")

@@ -28,6 +28,7 @@ Save the first command's output as UTF-8 `form.md` outside the project index. Ke
 - `@@陈述`: full statement. `@@检验`: one test of the proposed reduction, only if you gave conditions.
 - `核验状态` and `Lean 编译`: choose the actual review and build outcomes. `@@范围`: one line saying what was checked. Add `@@依据` for citations and details. When attaching an existing note, do not request a second one.
 - `Lean 源码`: one line per source, project-relative path with an optional `| Namespace.lemma`. A single file in the adjacent `verification/` directory is offered for confirmation. List every intended file; never treat “compiled” as “passed”.
+- `反例针对：Q` declares a counterexample to Q. `修订：T` identifies the earlier result T. Put either optional field above `@@陈述`. Use `相关结果：A、B` for reading links. Changing their order does not change the registration. Do not use these fields to name premises.
 - `随稿数据`: repeat for each supporting file, e.g. `随稿数据：verification/rows.tsv | rows 2–40`. Here `verification/` is relative to the paper. Other paths are project-relative. A link does not attach a file. A table bound to an actual proof premise travels with the premise. Do not list a file for unrelated background reading.
 - `@@综述`: optional body of one new section in a modular project with a living survey. The title, claim link, section path and sync record are generated. Use the normal `research` command for edits to existing sections.
 

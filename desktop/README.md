@@ -1,6 +1,6 @@
-# MathDesk 0.9.15 · Windows 数学研究台
+# MathDesk 0.10.0 · Windows 数学研究台
 
-**[下载 MathDesk 0.9.15 · Windows x64](https://github.com/xsoc1/rigorous-open-math-research/releases/download/mathdesk-v0.9.15/MathDesk.exe)** · [0.9.15 版本说明](https://github.com/xsoc1/rigorous-open-math-research/releases/tag/mathdesk-v0.9.15) · 仅供个人研究学习使用.
+**[下载 MathDesk 0.10.0 · Windows x64](https://github.com/xsoc1/rigorous-open-math-research/releases/download/mathdesk-v0.10.0/MathDesk.exe)** · [0.10.0 版本说明](https://github.com/xsoc1/rigorous-open-math-research/releases/tag/mathdesk-v0.10.0) · 仅供个人研究学习使用.
 
 直接运行这一个文件, 即可离线阅读内置示例或打开已有项目. 从 0.8.5 或更早版本升级时, 先右键托盘图标选 **退出 MathDesk**, 再用下载的 EXE 替换原文件. 从 0.8.6 起, 可在软件内更新到后续正式版.
 
@@ -37,7 +37,7 @@
 
 ## 单文件版的命令行
 
-不打开窗口时, 直接给 EXE 指定命令. 图形界面只在双击或提供一个现有目录的绝对路径时打开. 原来的 `--cli` 和 `--plugin-root` 都保留. 若机器不需要图形程序, 可用 [MathDesk-CLI.zip](https://github.com/xsoc1/rigorous-open-math-research/releases/download/mathdesk-v0.9.15/MathDesk-CLI.zip) 里的 `python -I -B -X utf8 cli/mathdesk.py` 替换下面的 `.\MathDesk.exe`. 两种入口共用项目读取、交付和核验逻辑.
+不打开窗口时, 直接给 EXE 指定命令. 图形界面只在双击或提供一个现有目录的绝对路径时打开. 原来的 `--cli` 和 `--plugin-root` 都保留. 若机器不需要图形程序, 可用 [MathDesk-CLI.zip](https://github.com/xsoc1/rigorous-open-math-research/releases/download/mathdesk-v0.10.0/MathDesk-CLI.zip) 里的 `python -I -B -X utf8 cli/mathdesk.py` 替换下面的 `.\MathDesk.exe`. 两种入口共用项目读取、交付和核验逻辑.
 
 在放置 `MathDesk.exe` 的目录打开 PowerShell. 将示例中的项目路径换成实际目录. 管道让 PowerShell 等待命令完成并显示结果:
 
@@ -57,7 +57,7 @@
 
 首次启动将版本文件释放到 `%LOCALAPPDATA%\MathDesk\bin`, 更新后的公开资料在同级 `public` 目录. 本地项目和独立工作区不会随 EXE 复制. 使用 Windows 10/11 x64 的 WebView2 和 .NET Framework 4.8. 自带隔离 Python、PyYAML 和备用 MinGit; 优先用现有 Git. GitHub 操作另需用户授权的 gh, 编译证明另需相应版本 Lean/Lake. 运行程序不需要安装 Node 或 Rust.
 
-[项目许可及适用范围](https://github.com/xsoc1/rigorous-open-math-research/tree/mathdesk-v0.9.15#许可与来源)见仓库首页. 程序包同时附带 LICENSE 和 LICENSE-LEGACY-MIT. 第三方组件保留原许可, 见随包 third-party.txt、runtime/LICENSE.txt 及 git/LICENSE.txt. [MinGit 上游和源码](https://github.com/git-for-windows/git/releases/tag/v2.56.1.windows.2)与[构建脚本](https://github.com/git-for-windows/build-extra). 研究地图移植自 [math-notes 的绘图实现](https://github.com/xsoc1/math-notes/blob/46e9960/.github/pages/graph.js), 只使用当前项目的命题与实际登记的关系.
+[项目许可及适用范围](https://github.com/xsoc1/rigorous-open-math-research/tree/mathdesk-v0.10.0#许可与来源)见仓库首页. 程序包同时附带 LICENSE 和 LICENSE-LEGACY-MIT. 第三方组件保留原许可, 见随包 third-party.txt、runtime/LICENSE.txt 及 git/LICENSE.txt. [MinGit 上游和源码](https://github.com/git-for-windows/git/releases/tag/v2.56.1.windows.2)与[构建脚本](https://github.com/git-for-windows/build-extra). 研究地图移植自 [math-notes 的绘图实现](https://github.com/xsoc1/math-notes/blob/46e9960/.github/pages/graph.js), 只使用当前项目的命题与实际登记的关系.
 
 ## 按整稿交付
 
@@ -91,10 +91,13 @@ Lean 编译：无源码
 
 **核对这次改动**：点“检查并保留草稿”。工作台在可能漏掉结束符的公式旁显示行号和片段。排版提示可以确认后继续；题面或直接前提变化时，先对照原文，再重新检查。草稿只留在本机，改动已登记的结论时另立条目，用“修订”关联。
 
+**反例或修订**：用“反例针对的命题”或“修订原稿”选择原陈述。即使题号不变，改动量词或题面也需要核对。单纯调整相关阅读的顺序，不必另立版本。
+
 **证明引用了表格**：核对提示的路径，点击“附上随稿数据”选择原件。若这份表已经随证明前提登记，请选择对应前提。接收方电脑上碰巧有同名文件，不能说明作者使用了这一版。CLI 也可以用 [Markdown 登记表](../plugins/math-research-workflow/skills/math-research-workflow/references/result-record.md#markdown) 或原 JSON 入口。
 
 - **准备 PR**：预览交付分支，核对文件、综述和主线已有的前提。连接 GitHub 后可提出草稿 PR；确认分支、权限和差异后再发送。
 - **分享**：导出成果包。引文明示的关联随稿带出，共用的记号按实际归属勾选。若题面、记号或引文版本不同，先对照两边的原文。缺少作者题面版本的旧包显示“仅核对登记”。
+- **确认交付**：工作区可保留本项目最近一次预览生成的文字。确认时重新核对版本、账号和选件，检查隔离目录中的交付文件。若提示版本不符，先对照原文再预览。
 - **合稿**：若对方也要提交你的综述小节，导出或分享时勾选“附上本稿的独立综述小节”。对方勾选“同时接收综述”，预览篇名后确认。只收过证明时，仍可用原包补收小节。已有不同稿件时保留本地版本。
 - **复用**：在“资产检索 → 命题与复用”看原文和核验范围。可以锁定版本引入别的项目，或只导出源码。本篇没有 Lean 文件时，可点“导出前提源码”。导出不改变本篇的核验状态。
 - **读旧稿**：保留旧版证据及其适用范围。旧报告中已核对的分项仍可按原前提单独引用。若看到“源码待恢复”，按所列路径找回同版文件。

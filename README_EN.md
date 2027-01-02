@@ -2,7 +2,7 @@
 
 [中文](README.md) | [Use and migration](docs/v2.0-guide.md) | [Implementation and validation](docs/v2.0-implementation-status.md)
 
-**[Download MathDesk 0.9.15 · Windows x64](https://github.com/xsoc1/rigorous-open-math-research/releases/download/mathdesk-v0.9.15/MathDesk.exe)** · [Headless CLI](https://github.com/xsoc1/rigorous-open-math-research/releases/download/mathdesk-v0.9.15/MathDesk-CLI.zip) · [Release notes](https://github.com/xsoc1/rigorous-open-math-research/releases/tag/mathdesk-v0.9.15) · For personal research and study.
+**[Download MathDesk 0.10.0 · Windows x64](https://github.com/xsoc1/rigorous-open-math-research/releases/download/mathdesk-v0.10.0/MathDesk.exe)** · [Headless CLI](https://github.com/xsoc1/rigorous-open-math-research/releases/download/mathdesk-v0.10.0/MathDesk-CLI.zip) · [Release notes](https://github.com/xsoc1/rigorous-open-math-research/releases/tag/mathdesk-v0.10.0) · For personal research and study.
 
 Researchers read proofs, choose routes and review contributions. External agents use the same project files and evidence checks without starting the desktop, installing separate skills or connecting an MCP server.
 
@@ -17,7 +17,7 @@ On Windows use `MathDesk.exe --cli` instead of the Python entry. Omit `--compact
 - **Read a proof.** Run `MathDesk.exe` and try the cycle graph example, or open a project folder. Coming from 0.8.5 or earlier? Quit from the system tray and replace the EXE once. Later releases install through **更新并重启** (Update and restart) without resetting your workspace. [Quick start (Chinese)](desktop/README.md#开始阅读)
 - **Find the next gap.** In 研究地图 → 追踪主问题, switch between goals and hover over a route to see its conditions. Compare a counterexample with the exact statement it challenges in 反例对照. [Share a reduction](plugins/math-research-workflow/skills/math-research-workflow/references/topic-pr.md#可核验的拆题)
 - **Propose an idea.** Under [研究贡献 → 路线提案](desktop/README.md#路线提案与证明组装), describe a goal, approach, conditions and first test. Others can take it further.
-- **Submit a result.** Write `proof.md` and use the [Markdown form](plugins/math-research-workflow/skills/math-research-workflow/references/result-record.md#markdown) to state the claim and the scope of your checks. List cited local tables under `随稿数据`. If the question, conditions or a premise changed after preview, compare the sources and preview again.
+- **Submit a result.** Write `proof.md`, then use the [Markdown form](plugins/math-research-workflow/skills/math-research-workflow/references/result-record.md#markdown) to state the claim and what you checked. Use `反例针对` for the statement a counterexample refutes and `直接前提` for premises you used. Recheck the original if a target changed after preview.
 - **Lean is optional.** Attach just the `.lean` sources and describe the build. You can submit uncompiled code or report a failed build. The desk accepts the author's note without testing manuscript coverage.
 - **Review later.** Read the note in 交付核对 or on the PR. When needed, select a version and claim to review. Records refer to particular materials and do not expire with time.
 - **Reuse.** Open 资产检索 → 命题与复用 to trace each source back to its article and export premise sources even if the article has no Lean file. The [CLI](cli/README.md) can transfer the same materials between projects.
@@ -25,6 +25,8 @@ On Windows use `MathDesk.exe --cli` instead of the Python entry. Omit `--compact
 - **Connect an agent.** Use 接入助手 → 复制接入说明, or give the agent the command and the task. The same panel lets you select a text-only [writing standard](https://github.com/xsoc1/math-writing). The [public digest](https://github.com/xsoc1/math-frontier-digest) is a discovery source for agents, not a verdict.
 
 **Two results share a survey section?** [Preview them together](desktop/README.md#按整稿交付) with their common premises. Check which papers should carry each notation. Follow flagged file references to the exact line before creating a branch. A ready batch keeps its component articles out of the pending list. Moving an unchanged citation between the central index and an article does not require a new proof version. Resolve competing edits to the same section first. Local reading links stay on this machine. For fast Lean diagnostics, use [develop check](plugins/lean-verify/skills/lean-verify/references/v2-development.md#quick-compiler-feedback).
+
+**What changed?** MathDesk checks the proof, its context and the files being delivered separately. Reordering reading links does not require a new proof. Confirmation checks the selected inputs again and validates the actual staged files.
 
 **Co-writing?** Include the paper’s survey section when exporting. The recipient can accept it now or later, with a fresh sync record in their project. Leave this off to reuse just the result. Both parties need 0.9.15 or later for the optional section.
 
@@ -111,6 +113,8 @@ The frozen [L1](benchmarks/codex-20260906-l1/CONCLUSIONS.md) and [Q9](benchmarks
 The [Fuse / Prove2Me report](docs/lean-verification-platform-research-2026-09-09.md) informs the design. Local implementation does not imply production integration with either service or independent reproduction of the complete Kakeya or FLT formalizations.
 
 ## Development
+
+[Research kernel (Chinese)](docs/research-kernel.md): how proof identity, context and delivery plans differ, and how to test a relation across adapters.
 
 When cloning with Git on Windows, enable long paths for archived review packets: `git -c core.longpaths=true clone https://github.com/xsoc1/rigorous-open-math-research.git`. CI sets the same option through the Git process environment.
 

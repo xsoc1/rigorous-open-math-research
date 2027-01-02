@@ -386,7 +386,7 @@ class FlowTests(unittest.TestCase):
 			A=dict(file="A.lean",source_inputs=Inputs,premises={})))
 		save("LEAN.json",json.dumps(Packet),"build")
 		Row = dict(id="A",formal=dict(root="A"),files=Files)
-		View = SimpleNamespace(root=self.Root,reported=set(),tree={},rows={"A":Row},raw={"A":Row},
+		View = SimpleNamespace(root=self.Root,reported=set(),tree={},ledgers={},rows={"A":Row},raw={"A":Row},
 			before={},closure=lambda Keys,Parts,*,SourcesOnly,Publish:list(Keys))
 		Bundle = materials.Collection(View,["A"])
 		self.assertEqual(set(Bundle.paths),{F["path"] for F in Files})
@@ -657,6 +657,20 @@ class FlowTests(unittest.TestCase):
 		View.rows["Draft"] = dict(files=[dict(role="proof",state="same")])
 		exchange.resolve_context(View,dict(P,context={}))
 		self.assertEqual(R,New)
+		# A correction and a counterexample can share a paper without sharing targets.
+		import research_routes
+		View.raw["Q"] = dict(id="Q",kind="question",text="Question",files=[])
+		Mixed = deepcopy(New)
+		Mixed["links"].append(dict(type="refutes",id="Q"))
+		research_routes.pin_links(self.Root,Mixed,View.raw)
+		Pinned = deepcopy(Mixed["relation_versions"])
+		Peer = SimpleNamespace(root=self.Root,raw={"Q":View.raw["Q"]},rows={"Q":dict(files=[])})
+		Pack = dict(Original,records={"Result":Mixed})
+		exchange.resolve_context(Peer,Pack)
+		self.assertIn("refutes:Q",Mixed["relation_versions"])
+		exchange.resolve_context(View,dict(Pack,context={}))
+		self.assertEqual(Mixed["relation_versions"],Pinned)
+		research_routes.check_links(self.Root,Mixed,View.raw)
 		Analytic = dict(R,links=[],history_links=[dict(id="Draft",type="corrects",sameProof=True,version=assets.version(Draft))])
 		Analytic.pop("formal")
 		exchange.resolve_context(View,dict(P,context={},records={"Result":Analytic}))

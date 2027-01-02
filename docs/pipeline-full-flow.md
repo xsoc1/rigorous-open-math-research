@@ -19,9 +19,13 @@
 
 **新稿登记。** `mathdesk result P --template ID --markdown` 生成[登记表](../plugins/math-research-workflow/skills/math-research-workflow/references/result-record.md#markdown)。`--question` 选目标，`--condition` 选待证条件，`--need` 选实际用到的前提。引用本地表格时，列为随稿数据，或指出已经固定该表的证明前提。只填写作者实际核验的范围与编译结果。
 
-**从草稿到提交。** `--draft ID --input FILE` 留下私稿和本次依据，排版提示列出行号和片段。收到题面变更时先对照目标、条件、原件和直接前提，必要时改稿，重新预检。`--bind ID --input FILE` 才登记。原 JSON 和已写清单的 `--bind ID` 继续可用。已登记版本不因新草稿而改变。
+**从草稿到提交。** `--draft ID --input FILE` 保存私稿。若证明否定 Q，在表头写 `反例针对：Q`；若修订 T，写 `修订：T`。检查指向的陈述和所附文件，改稿后重新预检。`--bind ID --input FILE` 才登记。原 JSON 和已有清单的 `--bind ID` 仍可用。
+
+**三个版本分别核对。** 证明版本记录陈述、原件及使用的前提。上下文版本记录问题、条件、反例或修订所指的陈述；修改被否定的命题，不能照用原反例。交付版本只涉及这一批实际选择的登记、资料、综述以及相应主线。相关阅读调序不要求新建数学版本。旧记录按已有证据读取，不补造作者当时见过的内容。
 
 **合稿与接收。** `flow plan` 列出提交范围和引用位置。单篇发送默认只带成果及其依据。合稿时，发送和接收双方显式[选用独立综述节](../plugins/math-research-workflow/skills/math-research-workflow/references/result-flow.md#joint-section)，收件方按本机原件重算同步记录。旧包缺少作者题面版本时只核对已有登记；若缺了证明引用的数据，请作者登记原件后重发。本机同名表不能填补缺件。
+
+**从计划到确认。** `flow plan` 的候选清单与实际交付使用同一组选稿规则。工作区可以暂存这一批的派生文本。确认时重读所选原件与版本，在干净的目标基线上检查实际文件。收到变更提示时，先核对差异再重新预览；不复用过去的验收结果。详见[本地分支](../plugins/math-research-workflow/skills/math-research-workflow/references/result-flow.md#confirmed-plan)。
 
 **接续问题。** `mathdesk brief --project P --claim Q --compact` 分列题面与至多两项直连成果。沿 `question_work.query` 查询其余条目；是否用作证明前提由实际推导决定。
 

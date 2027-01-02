@@ -1,5 +1,9 @@
 # MathDesk
 
+## 0.10.0
+
+Use one claim model across registration and delivery. Detect changes to counterexample and revision targets; accept reordered reading links.
+
 ## 0.9.15
 
 Compare drafts with the original question and premises, attach cited data, and opt into joint survey sections. Locate broken displays and recent results by question.

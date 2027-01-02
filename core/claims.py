@@ -11,7 +11,6 @@ from result_record import ROLES, artifact, links, unit
 
 import library
 import public_delivery
-import verification_note
 import review_evidence as provenance
 import math_harness as harness
 import research_state
@@ -147,7 +146,7 @@ def register(Root, Request):
 				raise ValueError("请选择可读的非空原件")
 			if(str(Item.stat().st_mtime_ns)!=Ref["stamp"]):
 				raise ValueError("原件已经变化, 请重新核对: "+Name)
-			Row["files"].append(dict(path=Name,role=Role,locator=str(Ref.get("locator","")),sha256=research_state.file_hash(Item)))
+			Row["files"].append(dict(path=Name,role=Role,locator=str(Ref.get("locator",""))))
 		if(not Row["files"]):
 			raise ValueError("至少绑定一份原件")
 		if(Request.get("draft") or Request.get("preview")):
@@ -155,25 +154,10 @@ def register(Root, Request):
 			if(Request.get("write_note") is not None):
 				Row["write_note"] = Request["write_note"]
 			return result_form.checkpoint(Root,Row,Save=Request.get("draft") is True,Discover=False)
-		with verification_note.author_note(Root,Row,Request.get("write_note")):
-			verification_note.prepare(Root,Row,library.checked)
-			Index = {R["id"]:R for R in All["claims"]}
-			results.bind(Row,Index,Root)
-			if(Row["kind"] in verification_note.DELIVERABLE):
-				import result_form
-				result_form.check_basis(Root,Row,Index,Request.get("basis"))
-				if("route" in Row or Needs or any(verification_note.identifies(F) for F in Row["files"])):
-					for Item in results.checked_rows(Root,dict(All,claims=[*All["claims"],Row]),Key):
-						if(Problems:=Item["check"].get("missingData")):
-							raise ValueError(verification_note.gap_message(Item["id"],Problems[0]))
-						for F in Item["files"]:
-							if(F["state"]!="same"):
-								raise ValueError(Item["id"]+" · 请核对原件："+F["path"])
-			Data["claims"].append(Row)
-			Body = research_state.json_bytes(Row if Modular else Data)
-			if(len(Body)>1_000_000):
-				raise ValueError("清单已到大小上限")
-			research_state.atomic_write(Target,Body,research_state.NEW_FILE if Old is None else Old)
+		Data["claims"].append(Row)
+		Catalog = dict(All,claims=[*All["claims"],Row]) if All["claims"] is not Data["claims"] else Data
+		results.register(Root,Row,Catalog,Target,Old,library.checked,Module={} if Modular else None,
+			Ledger=Data,Note=Request.get("write_note"),Basis=Request.get("basis"))
 	return Key
 
 

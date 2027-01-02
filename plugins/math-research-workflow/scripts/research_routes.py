@@ -5,16 +5,8 @@ import re
 import research_state as state
 
 
-def references(Row):
-	"""Map endpoints are reading context. They never enter the proof graph."""
-	Rule = Row.get("route") or Row.get("proposed_route")
-	if(not Rule):
-		return {}
-	Refs = {Rule["goal"]:"目标"}
-	Refs.update((K,"条件") for K in Rule["conditions"])
-	if("example" in Rule):
-		Refs[Rule["example"]] = "实例"
-	return Refs
+from research_kernel import (context_edges, context_targets, edges, endpoint_version, page_references,
+	references, reduction_key)
 
 
 def question_files(Row):
@@ -23,12 +15,6 @@ def question_files(Row):
 		return []
 	Notes = [F for F in Row.get("files",[]) if F["role"]=="note"]
 	return [F for F in Notes if F["path"].split("/")[-1]=="question.md"] or Notes
-
-
-def page_references(Row):
-	"""A retained question link has a reading version, not a proof edge or a route."""
-	Questions = {L["id"]:"所属问题" for L in Row.get("links",[]) if L.get("type")=="question"}
-	return {**Questions,**references(Row)}
 
 
 def page_text(File, Raw):
@@ -90,7 +76,57 @@ def page_versions(Root, Row, Index):
 	return {K:V for K in page_references(Row) if (V:=page_version(Root,Index[K]))}
 
 
-def freeze(Root, Row, Index):
+def link_targets(Row):
+	"""Live editorial targets not already covered by a route or question page."""
+	for Kind,Key in edges(Row,"revision"):
+		yield Kind,Key
+	for Kind,Key in edges(Row,"question"):
+		if(Key not in Row.get("route_pages",{}) and Key not in Row.get("route_context",{})):
+			yield Kind,Key
+
+
+def link_versions(Root, Row, Index):
+	Pins = {}
+	for Kind,Key in link_targets(Row):
+		if(Key not in Index):
+			raise ValueError(Row["id"]+" · 缺少所指陈述："+Key)
+		Target = Index[Key]
+		Pin = dict(version=endpoint_version(Target,Index))
+		if(Page:=page_version(Root,Target)):
+			Pin["page"] = Page
+		Pins[Kind+":"+Key] = Pin
+	return Pins
+
+
+def pin_links(Root, Row, Index):
+	"""Only registration can vouch for the version the author actually saw."""
+	if(Values:=link_versions(Root,Row,Index)):
+		Row["relation_versions"] = Values
+
+
+def check_links(Root, Row, Index):
+	if("relation_versions" not in Row):
+		return  # Historical records did not attest to these versions.
+	Saved = Row["relation_versions"]
+	Current = link_versions(Root,Row,Index)
+	# A new edge may be attached to a legacy entry. Do not invent old attestations.
+	for Key,Pin in Saved.items():
+		if(Current.get(Key)!=Pin):
+			raise ValueError(f'{Row["id"]} · {Key} 所指的陈述、前提或题面与登记版本不同，请核对原件')
+
+
+def retain_links(Row):
+	"""When a link moves into a history record it is no longer a live edge."""
+	if("relation_versions" in Row):
+		Live = {Kind+":"+Key for Kind,Key in link_targets(Row)}
+		Remaining = {K:V for K,V in Row["relation_versions"].items() if K in Live}
+		if(Remaining):
+			Row["relation_versions"] = Remaining
+		else:
+			del Row["relation_versions"]
+
+
+def freeze(Root, Row, Index, *, Register=False):
 	"""Add page versions outside the legacy statement pin and proof signature."""
 	if("route" in Row):
 		check_pins(Row,Index)
@@ -103,9 +139,17 @@ def freeze(Root, Row, Index):
 			Row["route_pages"] = Pages
 			if(Row.get("borrowed")):
 				Row["route_local"] = True
+		if(Register):
+			pin_links(Root,Row,Index)
+		else:
+			check_links(Root,Row,Index)
 
 
 def page_issue(Root, Row, Index):
+	try:
+		check_links(Root,Row,Index)
+	except (OSError,ValueError) as Error:
+		return str(Error)
 	if("route_pages" not in Row):
 		return ""
 	try:
@@ -115,24 +159,6 @@ def page_issue(Root, Row, Index):
 	except (OSError,ValueError) as Error:
 		return f"{Row['id']} · 路线{Role} {K} 的题面无法核对：{Error}"
 	return ""
-
-
-def endpoint_version(Row, Index=None):
-	import result_record as results
-	Content = results.signature(Row)
-	if(Row.get("binding") and Row["binding"].get("content")!=Content):
-		raise ValueError(Row["id"]+" · 路线条目的陈述与原绑定版本不同")
-	Parents = Row.get("binding",{}).get("parents",{})
-	if(Index is not None and (Row.get("needs") or Parents)):
-		# A stated prerequisite is not necessarily a bound proof. Compare its
-		# actual meaning too; a missing binding does not imply an empty list.
-		if(any(K not in Index for K in Row.get("needs",[]))):
-			raise ValueError(Row["id"]+" · 请先补齐路线条目所引的原件")
-		Current = {K:results.signature(Index[K]) for K in Row.get("needs",[])}
-		if(Row.get("binding") and Current!=Parents):
-			raise ValueError(Row["id"]+" · 路线条目的直接前提已变化")
-		Parents = Current
-	return state.digest(state.json_bytes([Content,sorted(Parents.items())])) if Parents else Content
 
 
 def borrowed_issue(Row, Index):
@@ -163,7 +189,7 @@ def difference(Key, Local, Base):
 	A,B = Local[Key],Base[Key]
 	if(not A.get("route") and not B.get("route")):
 		return ""
-	if(A.get("route")!=B.get("route")):
+	if(reduction_key(A.get("route"))!=reduction_key(B.get("route"))):
 		return Key+" · 请核对两个版本的路线所指条目"
 	for K,Role in references(A).items():
 		if(K not in Local or K not in Base or endpoint_version(Local[K],Local)!=endpoint_version(Base[K],Base)):
@@ -201,7 +227,7 @@ def bind(Rows, Index=None):
 	Graph = {}
 	for Row in Rows:
 		if(Row["kind"]=="counterexample"):
-			Targets = sorted({Link["id"] for Link in Row.get("links",[]) if Link["type"]=="refutes"})
+			Targets = sorted({K for Kind,K in edges(Row,"revision") if Kind=="refutes"})
 			if(Targets):
 				Row["challenges"] = [dict(id=K,text=Index[K]["text"]) for K in Targets]
 		if("route" not in Row):
@@ -257,7 +283,7 @@ def objections(Rows, Affected=()):
 	Disputed = set(Affected)
 	for R in Rows:
 		if(R.get("challenges")):
-			Active = (reviewed(R) and R["check"]["code"]=="strict" and
+			Active = (not R.get("route_issue") and reviewed(R) and R["check"]["code"]=="strict" and
 				bool(R["check"].get("challengesReviewed")) and R["id"] not in Disputed)
 			yield dict(id=R["id"],targets=[C["id"] for C in R["challenges"]],verified=Active)
 
@@ -426,10 +452,11 @@ def connect(Root, Update, Materials=None):
 			Changed = route_credit.update(Row,Raw,ById,Update)
 		elif("route" in Update):
 			Field = "proposed_route" if Row["kind"]=="open" else "route"
-			if(Field in Raw and Raw[Field]!=Update["route"]):
+			if(Field in Raw and reduction_key(Raw[Field])!=reduction_key(Update["route"])):
 				raise ValueError("existing route differs; review the change in "+Name)
 			Changed = Field not in Raw
-			Raw[Field] = Update["route"]
+			if(Changed):
+				Raw[Field] = Update["route"]
 		else:
 			Ids = Update["refutes"]
 			if(Row["kind"]!="counterexample" or not isinstance(Ids,list) or not Ids or
@@ -441,7 +468,11 @@ def connect(Root, Update, Materials=None):
 				raise ValueError("existing targets differ; review the change in "+Name)
 			Changed = not Prior
 			if(Changed):
-				Raw["links"] = Raw.get("links",[])+[dict(type="refutes",id=K) for K in Ids]
+				if(Issue:=page_issue(Root,Raw,ById)):
+					raise ValueError(Issue)
+				Added = [dict(type="refutes",id=K) for K in Ids]
+				Raw["links"] = Raw.get("links",[])+Added
+				Raw.setdefault("relation_versions",{}).update(link_versions(Root,dict(links=Added),ById))
 		# Check the combined graph before writing either the relationship or the reading links.
 		Checked = results.records(Data)
 		if("route" in Update):

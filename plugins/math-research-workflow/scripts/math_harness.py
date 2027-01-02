@@ -483,7 +483,7 @@ def parser(Program=None):
 	Flow = Sub.add_parser("flow",help="preview a delivery, verify a return or reuse a pinned result (flow capabilities)")
 	Flow.add_argument("operation",nargs="?",help="plan, coverage, assets, impact, trace, sources, pack, receive, register, part, borrow, pins, stage, publish or share")
 	Flow.add_argument("--project",type=Path)
-	Flow.add_argument("--workspace",type=Path,help="local workspace for a confirmed registration")
+	Flow.add_argument("--workspace",type=Path,help="trusted local workspace for registration and reusable delivery previews")
 	Flow.add_argument("--input",type=Path,help="mathdesk/flow-v1 JSON request, or - for stdin; use instead of operation flags")
 	Flow.add_argument("--from",dest="source",type=Path,help="selected file or source project")
 	Flow.add_argument("--output",type=Path,help="new local ZIP or staging directory outside the project")

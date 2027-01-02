@@ -76,6 +76,11 @@ jobs:
         run: python -X utf8 tests/smoke_recovery_status.py
       - name: Test the headless distribution without a desktop session
         run: python -X utf8 tests/test_mathdesk.py
+      - name: Test shared claim rules through the editor, CLI and trusted reader
+        run: |
+          python -X utf8 tests/test_kernel.py
+          python -X utf8 tests/test_research_check.py
+          python -X utf8 -m unittest discover -s desktop/tests -p "test_desk.py"
       - name: Check delivery previews and pinned asset boundaries
         run: python -X utf8 tests/test_flow.py
       - name: Check local storage, interrupted operations and recovery boundaries

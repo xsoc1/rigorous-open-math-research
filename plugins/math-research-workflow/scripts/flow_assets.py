@@ -10,6 +10,7 @@ import proof_delivery as delivery
 import research_check as checks
 import research_state as state
 import result_record as results
+from research_kernel import edges, same_version, version
 import review_handoff
 from reading_materials import local
 from agent_review import ensure
@@ -43,16 +44,6 @@ def parts(Row, Index):
 
 def paper_axioms(Row):
 	return sorted({A for Entry in Row["check"]["appendix"].get("coverage",[]) for A in Entry["external"]})
-
-
-def version(Row):
-	return Row.get("binding",{}).get("content")
-
-
-def same_version(Row, Other):
-	"""The frozen content has a separate binding for the actual direct premise versions."""
-	return bool(Row and Other and version(Row) and Row["binding"]==Other.get("binding")
-		and results.signature(Row)==results.signature(Other))
 
 
 def sources_for(Row):
@@ -115,6 +106,7 @@ class Library:
 	"""Resolve through the installed reader once per explicit request, including old catalogues."""
 	def __init__(self, Root, Base="", Cache=None, *, CheckPins=True):
 		self.root = Root
+		self.workspace = self.plan_home = Cache
 		self.intake_pages = {}
 		self.borrow_scope = {}
 		self.base = revision(Root,Base)
@@ -123,14 +115,14 @@ class Library:
 		self.raw = {R["id"]:R for R in Data["claims"]}
 		# The merged display omits module-owned citations and reading files. Export their actual owner.
 		import flow_catalogue
-		flow_catalogue.attach(Root,self.raw)
+		self.ledgers = flow_catalogue.attach(Root,self.raw)
 		self.modules,self.question = modules.unpack(modules.files(Root))
 		self.raw.update(self.modules)
 		self.rows = {R["id"]:R for R in results.checked_rows(Root,Data,"*")}
 		Rows = list(self.rows.values())
 		self.returns = review_handoff.returns(Root,Rows,Cache)
 		self.review_store = review.store(Cache,Root) if Cache else None
-		self.disputed = {L["id"] for R in Rows for L in R.get("links",[]) if L["type"]=="refutes"}
+		self.disputed = {K for R in Rows for Kind,K in edges(R,"revision") if Kind=="refutes"}
 		self.children = review_handoff.successors(Rows)
 		self.users = defaultdict(set)
 		self.pieces = defaultdict(list)

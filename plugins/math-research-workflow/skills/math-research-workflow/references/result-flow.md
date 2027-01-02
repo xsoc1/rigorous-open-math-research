@@ -98,6 +98,9 @@ mathdesk flow stage --project P --base origin/main --branch codex/bound --claim 
 mathdesk flow stage --project P --base origin/main --branch codex/bound --claim TChecked --output ../bound --confirm TOKEN
 ```
 
+<a id="confirmed-plan"></a>
+预览和确认使用同一台机器的可信工作区时，`stage` 和 `publish` 可复用已准备的派生文本。已关联的项目自动识别工作区，命令行也可在两次调用中指定同一个 `--workspace W`。每个项目只留最近一份计划，不复制附件、Git 检出和编译缓存。没有工作区或计划不可用时，在隔离目录重新组装。确认前照常检查输入；基线、原件、参与的章节、账号或选项变化时，重新预览。
+
 预演从固定基线隔离检出. 读取原件、导入模块、复核附录与已核对的相关综述节, 生成复现入口及研究地图增量. 核对 `checks`、`diff`、`selection` 和 PR 正文. 预演不运行候选代码, 不重新编译数学证明.
 
 对已有 `lakefile.toml` 和相同 Lean 版本的简单根工程, `reading.lake` 列出随本批增加的库和根目录的 `lake build` 命令. 只在候选分支追加与核验源码对应的独立模块, 不改默认目标、原依赖或工作分支配置. 自定义布局、嵌套模块、重名、前提未接入或工具链不同, 会给出人工核对原因. 使用 Python 3.10 的精简 CLI 时, 此项可选用 tomli; Windows 应用自带解析器. 在可信环境实际复现后再据此判断构建是否通过.

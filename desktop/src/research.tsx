@@ -202,7 +202,7 @@ function Register({api,close}:{api:Actions,close:()=>void})
 	const [files,setFiles]=useState<{path:string,role:string,stamp:string,locator?:string}[]>([])
 	const [links,setLinks]=useState<{type:string,id:string}[]>([])
 	const [relation,relate]=useState("question")
-	const context:Record<string,string>={question:"所属问题",condition:"待证条件",related:"相关结果",generalizes:"推广自",specializes:"特例所属",corrects:"修订",refutes:"反例针对",source:"来源",part:"局部依据"}
+	const context:Record<string,string>={question:"所属问题",condition:"待证条件",related:"相关结果",generalizes:"推广自",specializes:"特例所属",corrects:"修订原稿",refutes:"反例针对的命题",source:"来源",part:"局部依据"}
 	const conditions=links.filter(l=>l.type==="condition").map(l=>l.id)
 	const [role,setRole]=useState("proof"),[error,fail]=useState(""),[busy,setBusy]=useState(false)
 	const options=data.claims.filter(c=>c.kind!=="handoff"&&!c.origin&&data.mode==="claims")

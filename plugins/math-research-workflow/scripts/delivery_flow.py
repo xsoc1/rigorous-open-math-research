@@ -81,7 +81,10 @@ def validate(Request, Source, Output, Confirm):
 def view(Root, Base="", Cache=None):
 	Root = Path(Root).resolve(strict=True)
 	ensure(Root.is_dir() and (modules.enabled(Root) or local(Root,exchange.CLAIMS).is_file()),"请选择已登记命题的研究项目")
-	return assets.Library(Root,Base,Cache or review.registered_workspace(Root))
+	# A staging cache is a destination, not a replacement source of review authority.
+	View = assets.Library(Root,Base,review.registered_workspace(Root) or Cache)
+	View.plan_home = Cache or View.workspace
+	return View
 
 
 def intake(View, Op, Request, Source, Confirm):
@@ -206,7 +209,7 @@ def dispatch(Root, Request, Source, Output, Confirm, Cache, Connection):
 
 
 def execute(Root, Request, *, Source=None, Output=None, Confirm=None, Cache=None, Connection=None):
-	"""Each confirmed mutation starts with a fresh preview; no saving or trusting UI state."""
+	"""Recheck inputs from the selected project on every confirmation. Never trust UI state."""
 	Op = Request.get("operation") if isinstance(Request,dict) else None
 	try:
 		with modules.snapshot():
@@ -258,6 +261,6 @@ def from_args(Args):
 	Cache = getattr(Args,"workspace",None)
 	if(Cache):
 		import storage_files
-		ensure(Request["operation"]=="register","仅登记成果时指定归档工作区")
+		ensure(Request["operation"] in ("register","stage","publish"),"仅在登记或准备交付分支时指定工作区")
 		Cache = storage_files.absolute(Cache)
 	return execute(Args.project,Request,Source=Args.source,Output=Args.output,Confirm=Args.confirm,Cache=Cache)

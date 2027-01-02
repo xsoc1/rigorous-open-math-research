@@ -8,10 +8,9 @@ import research_state as state
 import project_modules as modules
 import verification_note
 
-LINKS = {"question":("所属问题","相关工作"),"related":("相关结果","相关结果"),
-	"generalizes":("推广自","推广到"),"corrects":("修订","后续修订"),
-	"refutes":("反例针对","反例"),"part":("局部依据","用于其中一步"),
-	"specializes":("特例所属","特例"),"source":("来源","引用此来源")}
+from research_kernel import (LINKS, ROLES, RELATION_HINTS, artifact, bind, check, drift, evidence_needs,
+	links, parse_record, relation_issue, relation_sources, require_relations, signature, unit)
+
 LABELS = dict(strict="严格核验",external="依赖外部假设",partial="部分核验",
 	pending="待复核",none="未形式化",reported="作者登记",stale="材料或版本不匹配",withdrawn="已撤回")
 TECHNICAL = {"build","lean","axioms","review","readback"}
@@ -50,11 +49,6 @@ def unlisted_targets(Rows, Tree):
 	return {N for N in Tree if N.rpartition("/")[0] in Parents and N not in Known and target_name(N)}
 
 
-def evidence_needs(Row):
-	"""Deliver the evidence for siblings without claiming their calls in the main theorem."""
-	return [*Row.get("needs",[]),*Row.get("paper_needs",{})]
-
-
 def paper_needs(Packet, Key):
 	if(Packet.get("review_index")!=3 or Key!=Packet["catalog_goal"]):
 		return {}
@@ -73,108 +67,6 @@ def attach_paper_needs(Row, Packet):
 		check(Row.setdefault("paper_needs",Extra)==Extra)
 	else:
 		check("paper_needs" not in Row)
-
-
-def signature(Row):
-	"""Content, proof anchors and precise formal scope; not titles or reading links."""
-	Payload = {K:Row.get(K,"") for K in ("id","kind","text","gap","formal")}
-	Payload["needs"] = Row.get("needs",[])
-	if(isinstance(Row.get("binding"),dict) and Row["binding"].get("version")==2):
-		Payload["binding_version"] = 2
-	for Field in ("author_ids","interface","paper_needs"):
-		if(Field in Row):
-			Payload[Field] = Row[Field]
-	Payload["files"] = [[F.get(K,"") for K in ("path","role","locator","sha256")] for F in Row.get("files",[])]
-	return state.digest(json.dumps(Payload,sort_keys=True,ensure_ascii=False,separators=(",",":")).encode())
-
-
-# Claim fields only: a handoff note can legitimately use a top-level refutes.
-RELATION_HINTS = {
-	"dependencies": 'dependencies → needs，直接前提写作 "needs": ["ID"]',
-	"refutes": 'refutes → links，反例写作 "links": [{"type":"refutes","id":"ID"}]'
-}
-
-
-def relation_issue(Row):
-	Hints = [Hint for Field,Hint in RELATION_HINTS.items() if Row.get(Field)]
-	return Row["id"]+" · 请核对命题字段："+"；".join(Hints) if Hints else ""
-
-
-def require_relations(Row):
-	Issue = relation_issue(Row)
-	if(Issue):
-		raise ValueError(Issue)
-
-
-def relation_sources(Index):
-	"""Only proof edges propagate an unresolved declaration. Corrections may still point to it."""
-	Bad = {K:K for K,R in Index.items() if relation_issue(R)}
-	if(not Bad):
-		return Bad
-	Users = {}
-	for K,Row in Index.items():
-		for Parent in evidence_needs(Row):
-			Users.setdefault(Parent,[]).append(K)
-	Queue = sorted(Bad)
-	for Key in Queue:
-		for Child in Users.get(Key,[]):
-			if(Child not in Bad):
-				Bad[Child] = Bad[Key]
-				Queue.append(Child)
-	return Bad
-
-
-def bind(Row, Index, Root=None):
-	require_relations(Row)
-	if("binding" in Row):
-		raise ValueError("已有版本, 请追加新条目并用 corrects 指向原条目")
-	if(not Row.get("text","").strip() or not Row.get("title","").strip()):
-		raise ValueError("缺标题或陈述")
-	if("interface" in Row):
-		from claim_changes import interface
-		interface(Row)
-	Parents = Row.get("needs",[])
-	All = evidence_needs(Row)
-	if(len(All)!=len(set(All))):
-		raise ValueError(Row["id"]+" · needs：请勿重复登记同一个前提")
-	if(any(P not in Index or P==Row["id"] for P in Parents)):
-		raise ValueError("无效的直接前提")
-	Seen = set()
-	Queue = evidence_needs(Row)
-	while(Queue):
-		P = Queue.pop()
-		if(P in Seen):
-			continue
-		Node = Index.get(P,{})
-		require_relations(Node)
-		if(Node.get("kind") in ("question","open","withdrawn","note")):
-			raise ValueError("待证问题或阅读材料不能作证明前提："+P)
-		if(not Node.get("binding") or not Node.get("files") or any(not F.get("sha256") for F in Node["files"])):
-			raise ValueError("先绑定证明前提的原件: "+P)
-		Seen.add(P)
-		Queue.extend(evidence_needs(Node))
-	if("route" in Row or any(L["type"]=="question" for L in Row.get("links",[]))):
-		import research_routes
-		research_routes.freeze(Root,Row,Index)
-	Row["binding"] = dict(version=2,parents={P:signature(Index[P]) for P in Parents})
-	Row["binding"]["content"] = signature(Row)
-
-
-def drift(Row, Index):
-	Seal = Row.get("binding")
-	if(Seal is None):
-		return bool(Row.get("formal"))
-	Parents = Row.get("needs",[])
-	if(any(K not in Index or signature(Index[K])!=Pinned for K,Pinned in Row.get("paper_needs",{}).items())):
-		return True
-	return not (isinstance(Seal,dict) and Seal.get("version") in (1,2) and Seal.get("content")==signature(Row)
-		and Seal.get("parents")=={K:signature(Index[K]) for K in Parents if K in Index}
-		and all(K in Index for K in Parents))
-
-
-def check(Test):
-	if(not Test):
-		raise ValueError("证据与登记范围不符")
 
 
 def review_sources(Packet):
@@ -629,102 +521,6 @@ def assess(Rows, Read, Registered, FileState, Bound):
 		research_routes.context(Rows)
 
 
-ROLES = {"proof":"证明", "source":"来源", "lean":"Lean 源码", "build":"编译回执",
-	"review":"独立复核", "data":"实验", "note":"原文", "axioms":"外引说明", "readback":"类型盲读"}
-
-
-def unit(Key, Title, Text="", Kind="note", **Extras):
-	return dict(id=Key, title=Title, text=Text, kind=Kind, gap="", next="", needs=[], files=[]) | Extras
-
-
-def artifact(Name, Role="note", State="unbound", Locator=""):
-	return dict(path=Name, role=Role, state=State, locator=Locator)
-
-
-def links(Refs, Keys, Key):
-	if(not isinstance(Refs,list)):
-		raise ValueError(Key+" · links 请使用列表")
-	for I,Link in enumerate(Refs):
-		Where = f"{Key} · links[{I}]"
-		if(not isinstance(Link,dict)):
-			raise ValueError(Where+" 请使用含 type 和 id 的对象")
-		if(not isinstance(Link.get("type"),str) or Link["type"] not in LINKS):
-			Hint = "，请将 rel 改为 type" if "rel" in Link else '，例如 {"type":"question","id":"Q1"}，可选 '+", ".join(LINKS)
-			raise ValueError(Where+".type 缺失或无效"+Hint)
-		if(not isinstance(Link.get("id"),str) or Link["id"] not in Keys or Link["id"]==Key):
-			raise ValueError(Where+".id 请指向其他已登记条目")
-	return Refs
-
-
-def parse_record(Record, CheckPath=None):
-	Key = Record["id"]
-	if(not isinstance(Key,str) or not re.fullmatch(r"[\w.-]{1,72}", Key)):
-		raise ValueError("清单有重复或非法编号: "+str(Key))
-	Row = unit(Key, Record["title"])
-	if(Record.get("purpose")):
-		if(isinstance(Record["purpose"],str)):
-			Row["purpose"] = Record["purpose"].strip()
-	Row.update({K:Record[K] for K in ("text","gap","next","kind","needs") if K in Record})
-	# Keep mistaken fields visible to delta checks, without inferring edges or changing signatures.
-	Row.update({K:Record[K] for K in RELATION_HINTS if Record.get(K)})
-	if(not all(isinstance(Row[K], str) for K in ("title","text","gap","next","kind"))
-		or not isinstance(Row["needs"], list) or not all(isinstance(K, str) for K in Row["needs"])):
-		raise ValueError("清单字段不正确: "+Key)
-	for F in Record.get("files", []):
-		Name = F["path"]
-		Role = F["role"]
-		Loc = F.get("locator","")
-		if(Role not in ROLES or not isinstance(Loc,str)):
-			raise ValueError("未知材料类型或位置: "+Key)
-		if(CheckPath):
-			CheckPath(Name)
-		File = artifact(Name, Role, Locator=Loc)
-		if("sha256" in F):
-			state.require_hash(F["sha256"])
-			File["sha256"] = F["sha256"]
-		Row["files"].append(File)
-	if("author_ids" in Record):
-		check(isinstance(Record["author_ids"],list) and all(isinstance(V,str) and V.strip() for V in Record["author_ids"]))
-	Row.update({K:Record[K] for K in ("formal","binding","links","aliasOf","author_ids") if K in Record})
-	if("paper_needs" in Record):
-		Extra = Record["paper_needs"]
-		check(Row.get("formal") and isinstance(Extra,dict) and Extra and not set(Extra).intersection(Row["needs"]))
-		for Digest in Extra.values():
-			state.require_hash(Digest)
-		Row["paper_needs"] = Extra
-	if(Row["kind"]!="withdrawn" and ("route" in Record or "proposed_route" in Record)):
-		# Older readers require route to belong to a theorem. A proposal stays an open note.
-		Field = "proposed_route" if Row["kind"]=="open" else "route"
-		if(Field not in Record or ("route" in Record and "proposed_route" in Record)):
-			raise ValueError(Key+" · open 用 proposed_route, 条件命题用 route, 仅写一处")
-		Row["route"] = Record[Field]
-	if("route_context" in Record and Row["kind"]!="withdrawn"):
-		if("route" not in Row or not isinstance(Record["route_context"],dict)):
-			raise ValueError(Key+" · 路线引用与条件登记不完整")
-		Row["route_context"] = Record["route_context"]
-	if("route_pages" in Record and Row["kind"]!="withdrawn"):
-		Pages = Record["route_pages"]
-		import research_routes
-		if(not isinstance(Pages,dict) or not Pages or not Pages.keys()<=research_routes.page_references(Row).keys()):
-			raise ValueError(Key+" · 请核对路线题面所指的问题")
-		for Digest in Pages.values():
-			state.require_hash(Digest)
-		Row["route_pages"] = Pages
-	if("route_local" in Record and Row["kind"]!="withdrawn"):
-		check(Record["route_local"] is True and "route_pages" in Row)
-		Row["route_local"] = True
-	if("contribution" in Record and Row["kind"]!="withdrawn"):
-		check(Row["kind"]=="open" and "proposed_route" in Record)
-		Row["contribution"] = Record["contribution"]
-	if("assembly" in Record and Row["kind"]!="withdrawn"):
-		import proof_assembly
-		Row["assembly"] = proof_assembly.contract(Record,Record["assembly"])
-	if("interface" in Record):
-		from claim_changes import interface
-		Row["interface"] = interface(Record)
-	return Row
-
-
 def records(Data, CheckPath=None):
 	if(Data.get("schema") != "mathdesk/claims-v1" or not isinstance(Data.get("claims"),list)):
 		raise ValueError("未知清单格式, 请核对 state/claims.json")
@@ -763,7 +559,7 @@ def resolve(Root, Rows, Checked, Catalogue=None):
 	Registered = {R["id"]:R for R in Catalogue} if Catalogue is not None else Lookup
 	import research_routes
 	for Row in Rows:
-		if(Issue:=research_routes.page_issue(Root,Row,Registered)):
+		if(Issue:=research_routes.page_issue(Root,Registered[Row["id"]],Registered)):
 			Row["route_issue"] = Issue
 	def file_state(Name,Digest,Default="unbound"):
 		try:
@@ -856,7 +652,7 @@ def checked_rows(Root, Data, Key):
 			if(K in Index and K not in Chosen):
 				Chosen.add(K)
 				Queue.extend(evidence_needs(Index[K]))
-		Rows = [R for R in Rows if R["id"] in Chosen]
+		Rows = [dict(R) for R in Rows if R["id"] in Chosen]
 		for R in Rows:
 			R.pop("links",None)  # Reading links are not proof dependencies.
 	resolve(Root,Rows,local,Index.values())
@@ -956,7 +752,7 @@ def candidate(Root, Key, Source):
 		Raw = state.json_bytes(result_form.parse(Root,Key,Raw.decode("utf-8-sig").lstrip()))
 	Row = modules.entry(Name,Raw)
 	if(Row.get("kind") not in verification_note.DELIVERABLE|{"theorem"} or
-		any(K in Row for K in ("binding","formal","paper_needs","reading_refs","borrowed","aliasOf","route_pages"))):
+		any(K in Row for K in ("binding","formal","paper_needs","reading_refs","borrowed","aliasOf","route_pages","relation_versions"))):
 		raise ValueError("--input 只接收未绑定的新成果；请勿附版本或复核记录")
 	if(not all(isinstance(Row.get(K),str) and Row[K].strip() for K in ("title","text"))):
 		raise ValueError(Key+" · 请填写题名与完整陈述")
@@ -968,6 +764,66 @@ def candidate(Root, Key, Source):
 	if(not modules.enabled(Root) and "research" in Row):
 		raise ValueError("当前项目用 research 命令维护共享索引")
 	return json.loads(Raw)
+
+
+def register(Root, Row, Catalog, Target, Old, Local, *, Module=None, Ledger=None,
+	Note=None, Basis=None, Source=None, Survey=None, Materials=(), Discover=False):
+	"""One commit path for desktop selections, forms and editable legacy rows.
+
+	The caller holds the project lock and has checked the destination identity.
+	An explicit CLI form submits a result; the editor also supports notes and gaps.
+	"""
+	from reading_materials import reader_file, reader_path
+	import result_form
+	Key = Row["id"]
+	Index = {R["id"]:R for R in Catalog["claims"]}
+	links(Row.get("links",[]),Index,Key)
+	if(not Row.get("files")):
+		raise ValueError(Key+" · files 请登记原件")
+	if(Source is not None):
+		parse_record(Row,lambda N:reader_path(Root,N))
+	with verification_note.author_note(Root,Row,Note):
+		verification_note.prepare(Root,Row,Local,Discover=Discover)
+		for I,F in enumerate(Row["files"]):
+			Name = F["path"]
+			Item = Local(Root,Name)
+			if(Item==Target):
+				raise ValueError(Key+" · 不能将待写入的登记文件用作原件："+Name)
+			if(Source is not None and not Name.endswith(".lean") and not reader_file(Name)):
+				raise ValueError(Key+" · 请用可阅读的成果原件，不要登记指令或机器记录："+Name)
+			if(not Item.is_file() or not 0<Item.stat().st_size<=8_000_000):
+				raise ValueError(f"{Key} · files[{I}].path 缺失、为空或过大：{Name}")
+			Value = state.file_hash(Item)
+			if(F.setdefault("sha256",Value)!=Value):
+				raise ValueError("预检后原件已变化，请从当前原稿重新核对："+Name)
+		attach_review_sources(Root,Row)
+		bind(Row,Index,Root)
+		if(Row["kind"] in verification_note.DELIVERABLE):
+			result_form.check_basis(Root,Row,Index,Basis,Source,Survey)
+		Checked = checked_rows(Root,Catalog,Key)
+		for Item in Checked:
+			if(Problems:=Item["check"].get("missingData")):
+				raise ValueError(verification_note.gap_message(Item["id"],Problems[0]))
+			if(not Discover):
+				for File in Item["files"]:
+					if(File["state"]!="same"):
+						raise ValueError(Item["id"]+" · 请核对原件："+File["path"])
+		Bound = next(R for R in Checked if R["id"]==Key)
+		Info = dict(Bound["check"],issues=Bound["issues"])
+		if(Source is not None and Info.get("code")!="reported"):
+			Reason = (Info.get("issues") or Info.get("appendix",{}).get("missing") or ["请附核验说明 verification.md"])[0]
+			raise ValueError(Key+" · 成果未登记："+Reason)
+		Body = state.json_bytes(dict(Module,**Row) if Module is not None else Ledger)
+		if(len(Body)>1_000_000):
+			raise ValueError("清单已到大小上限")
+		Writes = []
+		if(Materials):
+			import reading_materials
+			_,Writes = reading_materials.prepare_merge(Root,Materials,Key)
+		with state.registration([*Writes,(Target,Body,Old)]):
+			if(Survey is not None):
+				result_form.save_chapter(Root,Row,Survey)
+	return Info
 
 
 def main():
@@ -1077,46 +933,8 @@ def main():
 						Materials.append({K:V for K,V in Item.items() if K!="claims"})
 					else:
 						Draft.setdefault("materials",[]).append(Item)
-		links(Row.get("links",[]),Index,Args.bind)
-		if(not Row.get("files")):
-			raise ValueError(Args.bind+" · files 请登记原件")
-		if(Incoming is not None):
-			from reading_materials import reader_file, reader_path
-			parse_record(Row,lambda N:reader_path(Root,N))
-		with verification_note.author_note(Root,Row,NoteFields):
-			verification_note.prepare(Root,Row,local,Discover=True)
-			for I,F in enumerate(Row["files"]):
-				Item = local(Root,F["path"])
-				if(Item==Target):
-					raise ValueError(Args.bind+" · 不能将待写入的登记文件用作原件："+F["path"])
-				if(Incoming is not None and not F["path"].endswith(".lean") and not reader_file(F["path"])):
-					raise ValueError(Args.bind+" · 请用可阅读的成果原件，不要登记指令或机器记录："+F["path"])
-				if(not Item.is_file() or not 0<Item.stat().st_size<=8_000_000):
-					raise ValueError(f"{Args.bind} · files[{I}].path 缺失、为空或过大：{F['path']}")
-				Value = state.file_hash(Item)
-				if(F.setdefault("sha256",Value)!=Value):
-					raise ValueError("预检后原件已变化，请从当前原稿重新核对："+F["path"])
-			attach_review_sources(Root,Row)
-			bind(Row,Index,Root)
-			if(Row["kind"] in verification_note.DELIVERABLE):
-				import result_form
-				result_form.check_basis(Root,Row,Index,Basis,Args.input,Survey)
-			Body = state.json_bytes(dict(Draft,**Row) if Modular else Legacy)
-			check(len(Body)<=1_000_000)
-			Info = evidence(Root,Data,Args.bind)[Args.bind]
-			if(Info.get("missingData")):
-				raise ValueError(verification_note.gap_message(Args.bind,Info["missingData"][0]))
-			if(Incoming is not None and Info.get("code")!="reported"):
-				Reason = (Info.get("issues") or Info.get("appendix",{}).get("missing") or ["请附核验说明 verification.md"])[0]
-				raise ValueError(Args.bind+" · 成果未登记："+Reason)
-			Writes = []
-			if(Materials):
-				import reading_materials
-				_,Writes = reading_materials.prepare_merge(Root,Materials,Args.bind)
-			with state.registration([*Writes,(Target,Body,Old)]):
-				if(Survey is not None):
-					import result_form
-					result_form.save_chapter(Root,Row,Survey)
+		Info = register(Root,Row,Data,Target,Old,local,Module=Draft if Modular else None,
+			Ledger=Legacy,Note=NoteFields,Basis=Basis,Source=Args.input,Survey=Survey,Materials=Materials,Discover=True)
 	if(Info.get("code")=="reported"):
 		Note = Info["verification"]
 		print("已登记: "+Args.bind+" · "+Note["status"]+" · Lean: "+Note["compilation"])
